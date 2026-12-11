@@ -14,6 +14,7 @@ require __DIR__ . '/../bootstrap.php';
 
 use LinTune\Core\Db;
 use LinTune\Core\Signer;
+use LinTune\Core\Valkey;
 use LinTune\Domain\Compiler;
 
 $once = in_array('--once', $argv, true);
@@ -27,9 +28,19 @@ if (function_exists('pcntl_async_signals')) {
 do {
     try {
         $db = Db::connect('worker');
-        $c = new Compiler($db, new Signer());
+        $signer = new Signer();
+        $c = new Compiler($db, $signer);
         $n = $c->run();
         $c->tidy();
+        // The console cannot reach the signing service, by design; the worker
+        // records what it sees so that the health check can report it.
+        try {
+            $head = $signer->logHead();
+            $beat = ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'signer' => true, 'signing_log_entries' => (int) ($head['count'] ?? 0)];
+        } catch (Throwable) {
+            $beat = ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'signer' => false];
+        }
+        Valkey::instance()->setex('worker:heartbeat', 120, json_encode($beat));
         if ($n > 0 || $once) {
             fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " signed {$n} manifest(s)\n");
         }

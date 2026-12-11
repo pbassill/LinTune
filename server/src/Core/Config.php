@@ -5,7 +5,11 @@ declare(strict_types=1);
 
 namespace LinTune\Core;
 
-/** Loads /etc/lintune/server.php, or the file named by LINTUNE_CONFIG. */
+/**
+ * Loads the configuration file named by LINTUNE_CONFIG. Each part of the
+ * server has its own file (see packaging/config). Command-line tools default
+ * to /etc/lintune/admin.php; the web parts must name theirs.
+ */
 final class Config
 {
     private static ?array $config = null;
@@ -13,7 +17,10 @@ final class Config
     public static function load(): array
     {
         if (self::$config === null) {
-            $path = getenv('LINTUNE_CONFIG') ?: '/etc/lintune/server.php';
+            $path = getenv('LINTUNE_CONFIG') ?: (PHP_SAPI === 'cli' ? '/etc/lintune/admin.php' : '');
+            if ($path === '') {
+                throw new \RuntimeException('LINTUNE_CONFIG is not set for this part of the server');
+            }
             if (!is_file($path) || !is_readable($path)) {
                 throw new \RuntimeException('LinTune configuration not found at ' . $path);
             }
