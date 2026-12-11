@@ -12,24 +12,26 @@ use LinTune\Core\HttpError;
 use LinTune\Core\Request;
 use LinTune\Core\Response;
 use LinTune\Core\Router;
-use LinTune\Core\Signer;
 use LinTune\Core\Valkey;
 
 $req = Request::fromGlobals();
 $r = new Router();
 $r->add('GET', '/api/v1/health', function () {
-    $checks = ['database' => false, 'signer' => false, 'valkey' => Valkey::instance()->available()];
+    $checks = ['database' => false, 'valkey' => Valkey::instance()->available(), 'worker' => false, 'signer' => false];
     try {
         Db::connect('console')->query('SELECT 1');
         $checks['database'] = true;
     } catch (Throwable) {
     }
-    try {
-        (new Signer())->logHead();
-        $checks['signer'] = true;
-    } catch (Throwable) {
+    // The console cannot reach the signing service; the worker, which can,
+    // reports what it last saw. A heartbeat older than two minutes has expired.
+    $beat = json_decode((string) Valkey::instance()->get('worker:heartbeat'), true);
+    if (is_array($beat)) {
+        $checks['worker'] = true;
+        $checks['signer'] = ($beat['signer'] ?? false) === true;
+        $checks['worker_seen_at'] = $beat['at'] ?? null;
     }
-    $ok = $checks['database'] && $checks['signer'];
+    $ok = $checks['database'] && $checks['worker'] && $checks['signer'];
     return Response::json(['status' => $ok ? 'ok' : 'degraded', 'checks' => $checks], $ok ? 200 : 503);
 });
 try {

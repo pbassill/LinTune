@@ -35,7 +35,7 @@ cd core && go vet ./... && go test ./... && go build -trimpath -o ../bin/ ./cmd/
 cd server && composer install && vendor/bin/phpunit
 ```
 
-[docs/install.md](docs/install.md) describes a complete installation, including the key ceremony, and [tests/e2e](tests/e2e) holds the end-to-end test that enrols a real agent against a running server.
+`packaging/deb/build.sh` builds reproducible Debian packages and `packaging/deb/publish-repo.sh` publishes them as a signed apt repository. [docs/install.md](docs/install.md) describes a complete installation, including the key ceremony and zero-touch builds, and [tests/e2e](tests/e2e) holds the end-to-end test that builds the packages, installs the server from them, and installs and enrols a real agent from the repository.
 
 ## Security
 

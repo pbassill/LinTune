@@ -93,6 +93,18 @@ Only then does it connect again, pinning that authority and requiring TLS 1.3, a
 
 `GET /agent/v1/trust` is the one call, besides enrolment, that the server accepts without a client certificate. It is not in Appendix A of the specification, version 0.9, and is added here because without it the agent would have to send the token's secret before knowing whom it was talking to.
 
+## Installing the agent
+
+`lintune-bootstrap` installs the agent on a fresh system, before any LinTune code is present to verify anything. It runs with only what every Ubuntu installation has: Python's standard library, the `openssl` command and apt. It follows the same order of trust as enrolment.
+
+First it fetches the trust bundle and finds the root whose fingerprint the token names. It verifies the trust statement's Ed25519 signature under that root with `openssl pkeyutl -verify -rawin`. It then checks the statement's validity period, the server name and the authority's SHA-256.
+
+Next it fetches `/repo/lintune-archive-keyring.gpg` over TLS 1.3, pinned to that authority, with host name verification. It installs the keyring as the `Signed-By` key of an apt source for `/repo`, and tells apt to verify the repository's TLS against the same authority.
+
+Finally it lets apt install `lintune-agent`. Apt checks the package against the repository's signed `InRelease`. The agent then enrols as above, verifying the trust statement again for itself.
+
+The repository key is therefore trusted because it arrived over a connection authenticated by the root-signed trust statement. A later version of the trust statement may name the repository key's fingerprint directly, so that trust in the repository no longer passes through the transport authority. Adding that field is compatible with existing agents, which ignore fields they do not know.
+
 ## Calls after enrolment
 
 All other calls present the agent's client certificate. The server accepts it only if it chains to the transport authority and its SHA-256 is one the server issued to a system that is not retired, and has not been revoked or expired.

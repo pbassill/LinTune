@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -e
+if [ "$1" = configure ]; then
+    getent group lintune-signclients >/dev/null || addgroup --system --quiet lintune-signclients
+    if ! getent passwd lintune-signer >/dev/null; then
+        adduser --system --ingroup lintune-signclients --home /var/lib/lintune-signer --no-create-home --shell /usr/sbin/nologin --quiet lintune-signer
+    fi
+    install -d -m 0755 /etc/lintune
+    install -d -m 0700 -o lintune-signer -g lintune-signclients /etc/lintune/signer /var/lib/lintune-signer
+    deb-systemd-helper unmask lintune-signer.service >/dev/null || true
+    deb-systemd-helper enable lintune-signer.service >/dev/null || true
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+fi
+exit 0

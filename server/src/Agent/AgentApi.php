@@ -14,6 +14,7 @@ use LinTune\Core\Router;
 use LinTune\Core\Signer;
 use LinTune\Core\Util;
 use LinTune\Core\Valkey;
+use LinTune\Domain\Assets;
 use PDO;
 
 /**
@@ -141,8 +142,9 @@ final class AgentApi
             if ($tok['group_id'] !== null) {
                 $this->db->prepare('INSERT INTO group_members (group_id, system_id, added_at) VALUES (?,?,?)')->execute([$tok['group_id'], $systemId, Util::sql($now)]);
             }
+            $asset = Assets::linkAtEnrolment($this->db, $tok['tenant_id'], $systemId, $str('product_serial', 128));
             Audit::record($this->db, $tok['tenant_id'], 'token', $tok['id'], $tok['name'], 'system.enrolled', 'system', $systemId,
-                ['hostname' => $str('hostname', 255), 'status' => $status, 'class' => $class], $req->ip());
+                ['hostname' => $str('hostname', 255), 'status' => $status, 'class' => $class] + ($asset ? ['asset' => $asset['serial']] : []), $req->ip());
             $this->db->commit();
         } catch (\Throwable $t) {
             if ($this->db->inTransaction()) {

@@ -1,0 +1,192 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: Apache-2.0
+#
+# lintune-bootstrap: installs the LinTune agent on a freshly built Ubuntu
+# system and enrols it, trusting nothing that has not been verified against
+# the root key named in the enrolment token.
+#
+#   lintune-bootstrap --token 'lt1....'
+#   lintune-bootstrap --token-file /etc/lintune/enrol.token [--defer-enrolment]
+#
+# The order of trust is:
+#   1. The token names the server's address and the fingerprint of the
+#      LinTune root key. It is the only thing taken on faith.
+#   2. The trust statement is fetched and its Ed25519 signature checked, with
+#      openssl, against the root whose key matches the fingerprint. It names
+#      the transport certificate authority and the server names to trust.
+#   3. Every later connection pins that authority. Over it the repository's
+#      OpenPGP key is fetched, and apt verifies the agent package against it.
+#   4. The agent enrols, checking the trust statement again for itself.
+#
+# With --defer-enrolment (used by autoinstall), the agent is installed and the
+# token left in place; the lintune-enrol service enrols at first boot.
+# Needs only what every Ubuntu installation has: python3, openssl and apt.
+
+import argparse
+import base64
+import datetime
+import hashlib
+import json
+import os
+import re
+import ssl
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+
+ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+KEYRING = "/usr/share/keyrings/lintune-archive-keyring.gpg"
+SOURCES = "/etc/apt/sources.list.d/lintune.sources"
+APT_CONF = "/etc/apt/apt.conf.d/60lintune"
+CA_FILE = "/etc/lintune/ca.pem"
+TOKEN_FILE = "/etc/lintune/enrol.token"
+
+
+def fail(msg):
+    print("lintune-bootstrap: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def parse_token(token):
+    if not token.startswith("lt1."):
+        fail("this is not a LinTune enrolment token")
+    raw = token[4:]
+    try:
+        data = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+    except ValueError:
+        fail("the enrolment token is damaged")
+    url, fp = data.get("u", ""), data.get("f", "")
+    if not url.startswith("https://") or not re.fullmatch(r"[0-9a-f]{64}", fp) or not data.get("s"):
+        fail("the enrolment token is incomplete or does not use HTTPS")
+    return url.rstrip("/"), fp
+
+
+def fetch(url, context, limit=4 * 1024 * 1024):
+    req = urllib.request.Request(url, headers={"User-Agent": "lintune-bootstrap/1", "Accept": "*/*"})
+    with urllib.request.urlopen(req, context=context, timeout=30) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        fail("response from " + url + " is too large")
+    return data
+
+
+def ed25519_verify(public_key, message, signature):
+    """Verifies an Ed25519 signature with the openssl command."""
+    der = ED25519_SPKI_PREFIX + public_key
+    pem = "-----BEGIN PUBLIC KEY-----\n" + base64.b64encode(der).decode() + "\n-----END PUBLIC KEY-----\n"
+    with tempfile.TemporaryDirectory() as d:
+        paths = {n: os.path.join(d, n) for n in ("key.pem", "msg", "sig")}
+        for name, content in (("key.pem", pem.encode()), ("msg", message), ("sig", signature)):
+            with open(paths[name], "wb") as f:
+                f.write(content)
+        r = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", paths["key.pem"], "-rawin",
+                            "-in", paths["msg"], "-sigfile", paths["sig"]], capture_output=True)
+        return r.returncode == 0
+
+
+def parse_time(s):
+    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def verified_trust(url, root_fp):
+    # The first contact cannot check the server's certificate, because the
+    # authority to check it against is what is being fetched. Nothing from
+    # this response is used until its signature has been verified.
+    insecure = ssl.create_default_context()
+    insecure.check_hostname = False
+    insecure.verify_mode = ssl.CERT_NONE
+    bundle = json.loads(fetch(url + "/agent/v1/trust", insecure))
+
+    root = None
+    for r in bundle.get("roots", []):
+        key = base64.b64decode(r.get("public_key", ""))
+        if len(key) == 32 and hashlib.sha256(key).hexdigest() == root_fp:
+            root = key
+    if root is None:
+        fail("the server does not present the root named in the enrolment token")
+
+    env = bundle.get("trust_statement") or {}
+    if env.get("type") != "lintune.trust.v1":
+        fail("the trust statement has the wrong type")
+    payload = base64.b64decode(env.get("payload", ""))
+    signed = b"LinTune signed message v1\x00" + env["type"].encode() + b"\x00" + payload
+    if not ed25519_verify(root, signed, base64.b64decode(env.get("signature", ""))):
+        fail("the trust statement is not signed by the root named in the enrolment token")
+
+    ts = json.loads(payload)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if not (parse_time(ts["not_before"]) <= now < parse_time(ts["not_after"])):
+        fail("the trust statement is not currently valid; check this machine's clock")
+    host = urllib.parse.urlsplit(url).hostname
+    if host not in ts.get("server_names", []):
+        fail("the trust statement does not name " + str(host))
+    ca_pem = bundle.get("ca_pem", "")
+    m = re.search(r"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", ca_pem, re.S)
+    if not m or hashlib.sha256(base64.b64decode("".join(m.group(1).split()))).hexdigest() not in ts.get("ca_sha256", []):
+        fail("the certificate authority does not match the trust statement")
+    return ca_pem, host
+
+
+def write(path, data, mode):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data if isinstance(data, bytes) else data.encode())
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Install and enrol the LinTune agent.")
+    ap.add_argument("--token", default=os.environ.get("LINTUNE_TOKEN", ""))
+    ap.add_argument("--token-file")
+    ap.add_argument("--defer-enrolment", action="store_true", help="install only; enrol at first boot")
+    args = ap.parse_args()
+    if os.geteuid() != 0:
+        fail("run as root")
+    token = args.token
+    if args.token_file:
+        with open(args.token_file) as f:
+            token = f.read().strip()
+    if not token:
+        fail("an enrolment token is required")
+    url, root_fp = parse_token(token)
+
+    print("Verifying the LinTune server at " + url + " ...")
+    ca_pem, host = verified_trust(url, root_fp)
+    write(CA_FILE, ca_pem, 0o644)
+
+    pinned = ssl.create_default_context(cafile=CA_FILE)
+    pinned.minimum_version = ssl.TLSVersion.TLSv1_3
+    keyring = fetch(url + "/repo/lintune-archive-keyring.gpg", pinned, 64 * 1024)
+    write(KEYRING, keyring, 0o644)
+    write(SOURCES, "Types: deb\nURIs: %s/repo\nSuites: stable\nComponents: main\nSigned-By: %s\n" % (url, KEYRING), 0o644)
+    write(APT_CONF, 'Acquire::https::%s::CaInfo "%s";\n' % (host, CA_FILE), 0o644)
+
+    print("Installing the LinTune agent ...")
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    for cmd in (["apt-get", "update", "-o", "Dir::Etc::sourcelist=" + SOURCES, "-o", "Dir::Etc::sourceparts=-",
+                 "-o", "APT::Get::List-Cleanup=0"],
+                ["apt-get", "install", "-y", "--no-install-recommends", "lintune-agent"]):
+        if subprocess.run(cmd, env=env).returncode != 0:
+            fail("apt could not install the agent")
+
+    if args.defer_enrolment:
+        if args.token_file != TOKEN_FILE:
+            write(TOKEN_FILE, token + "\n", 0o600)
+        print("The agent is installed and will enrol at first boot.")
+        return
+    # The token goes by environment rather than argument, so that it does not
+    # appear in the process list.
+    r = subprocess.run(["/usr/sbin/lintune-agent", "enrol"], env=dict(os.environ, LINTUNE_TOKEN=token))
+    if r.returncode != 0:
+        fail("enrolment failed")
+    if os.path.isdir("/run/systemd/system"):
+        subprocess.run(["systemctl", "enable", "--now", "lintune-fetcher.service", "lintune-applier.service"])
+
+
+if __name__ == "__main__":
+    main()

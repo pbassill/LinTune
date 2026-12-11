@@ -13,7 +13,7 @@ BASE = 'https://localhost:8444'
 STATE = WORK + '/state.json'
 FIRST_PW, NEW_PW = 'correct horse battery staple', 'Gantry-Willow-Copper-41'
 
-ctx = ssl.create_default_context(cafile=WORK + '/signer/ca.pem')
+ctx = ssl.create_default_context(cafile='/etc/lintune/ca.pem')
 jar = http.cookiejar.CookieJar()
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k): return None
@@ -31,27 +31,37 @@ def field(html, name):
     m = re.search(r'name="%s" value="([^"]*)"' % name, html)
     return m.group(1) if m else None
 
-def totp(secret, step=0):
+def totp_at(secret, counter):
     key = base64.b32decode(secret + '=' * (-len(secret) % 8))
-    h = hmac.new(key, struct.pack('>Q', int(time.time() // 30) + step), hashlib.sha1).digest()
+    h = hmac.new(key, struct.pack('>Q', counter), hashlib.sha1).digest()
     o = h[19] & 15
     return '%06d' % ((struct.unpack('>I', h[o:o + 4])[0] & 0x7fffffff) % 1000000)
+
+def totp(secret, step=0):
+    return totp_at(secret, int(time.time() // 30) + step)
+
+LAST = {}
+def fresh(secret):
+    """A code the server will accept: one step either side of now, and never one already used."""
+    while True:
+        now = int(time.time() // 30)
+        for c in (now - 1, now, now + 1):
+            if c > LAST.get(secret, 0):
+                LAST[secret] = c
+                return totp_at(secret, c)
+        time.sleep(5)
 
 def check(label, ok, detail=''):
     print(('PASS ' if ok else 'FAIL ') + label + (' — ' + str(detail) if detail and not ok else ''))
     if not ok: failures.append(label)
 
-def signin(password, secret):
+def signin(password, secret, user='peter'):
     s, h, _ = call('/login')
-    s, h, hd = call('/login', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'peter', 'password': password})
+    s, h, hd = call('/login', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': user, 'password': password})
     if s != 303: return False
     s, h, _ = call('/mfa')
-    csrf = field(h, '_csrf')
-    for _ in range(3):  # a code already used cannot be used again: wait for the next one if need be
-        s, h, hd = call('/mfa', {'_csrf': csrf, 'code': totp(secret)})
-        if s == 303: return True
-        time.sleep(31)
-    return False
+    s, h, hd = call('/mfa', {'_csrf': field(h, '_csrf'), 'code': fresh(secret)})
+    return s == 303
 
 cmd = sys.argv[1]
 if cmd == 'setup':
@@ -69,15 +79,12 @@ if cmd == 'setup':
     check('authenticator enrolment shows a QR code', 'data-qr="otpauth://totp/' in h)
     csrf = field(h, '_csrf')
     s, h, _ = call('/mfa', {'_csrf': csrf, 'code': '000000'}); check('wrong code refused', 'not accepted' in h)
-    s, h, hd = call('/mfa', {'_csrf': csrf, 'code': totp(secret)}); check('right code accepted', s == 303)
+    s, h, hd = call('/mfa', {'_csrf': csrf, 'code': fresh(secret)}); check('right code accepted', s == 303)
     s, h, hd = call('/'); check('initial password must be changed first', hd.get('Location') == '/profile?must=1')
     s, h, _ = call('/profile'); csrf = field(h, '_csrf')
-    s, h, _ = call('/profile/password', {'_csrf': csrf, 'current': FIRST_PW, 'new': 'aaaaaaaaaaaaaa', 'again': 'aaaaaaaaaaaaaa', 'code': totp(secret, 1)})
+    s, h, _ = call('/profile/password', {'_csrf': csrf, 'current': FIRST_PW, 'new': 'aaaaaaaaaaaaaa', 'again': 'aaaaaaaaaaaaaa', 'code': fresh(secret)})
     check('weak new password refused', 'too few different' in h)
-    for _ in range(3):
-        s, h, hd = call('/profile/password', {'_csrf': csrf, 'current': FIRST_PW, 'new': NEW_PW, 'again': NEW_PW, 'code': totp(secret, 1)})
-        if s == 303: break
-        time.sleep(31)
+    s, h, hd = call('/profile/password', {'_csrf': csrf, 'current': FIRST_PW, 'new': NEW_PW, 'again': NEW_PW, 'code': fresh(secret)})
     check('password changed', s == 303)
     s, h, _ = call('/'); check('overview reachable', s == 200 and 'Overview' in h)
     s, h, _ = call('/groups'); csrf = field(h, '_csrf')
@@ -86,9 +93,10 @@ if cmd == 'setup':
     s, h, _ = call('/tokens', {'_csrf': csrf, 'name': 'e2e', 'group_id': gid, 'max_uses': '2', 'hours': '24'})
     m = re.search(r"--token '(lt1\.[A-Za-z0-9_-]+)'", h); check('enrolment token shown once', m is not None)
     s, h, _ = call('/tokens', {'name': 'forged', 'max_uses': '1', 'hours': '1'}); check('token creation without CSRF token refused', s == 400)
-    json.dump({'token': m.group(1), 'secret': secret, 'gid': gid}, open(STATE, 'w'))
+    json.dump({'token': m.group(1), 'secret': secret, 'gid': gid, 'last': LAST}, open(STATE, 'w'))
 else:
     st = json.load(open(STATE))
+    LAST.update(st.get('last', {}))
     sid = sys.argv[2]
     check('signed in again', signin(NEW_PW, st['secret']))
     if cmd == 'approve':
@@ -98,7 +106,7 @@ else:
         s, h, hd = call('/systems/' + sid + '/approve', {'_csrf': csrf}); check('system approved', s == 303 and 'm=approved' in hd.get('Location', ''))
         s, h, _ = call('/systems/' + sid + '/approve', {'_csrf': csrf}); check('approving twice refused', s == 409)
     elif cmd == 'pages':
-        for path in ['/', '/systems', '/systems?filter=server', '/systems/' + sid, '/groups', '/groups/' + st['gid'], '/tokens', '/audit', '/admins', '/profile']:
+        for path in ['/', '/systems', '/systems?filter=server', '/systems/' + sid, '/groups', '/groups/' + st['gid'], '/tokens', '/audit', '/admins', '/profile', '/asset-register', '/builds']:
             s, h, _ = call(path); check('page ' + path, s == 200 and '<b>Warning</b>' not in h and '<b>Deprecated</b>' not in h, s)
         s, h, _ = call('/audit?verify=1'); check('audit chain verifies in the console', 'chain is intact' in h)
         s, h, _ = call('/systems/' + sid); check('inventory shown', 'Installed packages' in h and 'Ubuntu' in h)
@@ -111,4 +119,56 @@ else:
         s, h, _ = call('/systems/' + sid); csrf = field(h, '_csrf')
         s, h, _ = call('/systems/' + sid + '/retire', {'_csrf': csrf, 'confirm': 'no'}); check('retirement needs confirmation', s == 400)
         s, h, hd = call('/systems/' + sid + '/retire', {'_csrf': csrf, 'confirm': 'retire'}); check('system retired', s == 303)
+    elif cmd == 'admins':
+        s, h, _ = call('/admins'); csrf = field(h, '_csrf')
+        s, h, _ = call('/admins', {'_csrf': csrf, 'username': 'sam', 'display_name': 'Sam Jones', 'email': 'sam@example.org', 'role': 'systems_admin', 'code': '000000'})
+        check('adding an administrator needs a fresh code', s == 400)
+        s, h, _ = call('/admins', {'_csrf': csrf, 'username': 'sam', 'display_name': 'Sam Jones', 'email': 'sam@example.org', 'role': 'systems_admin', 'code': fresh(st['secret'])})
+        m = re.search(r'fs-5">([a-z2-9-]{23})<', h); check('administrator added with a temporary password shown once', s == 200 and m is not None)
+        sam_id = re.search(r'href="/admins/([0-9a-f-]{36})">sam<', h).group(1)
+        peter_id = re.search(r'href="/admins/([0-9a-f-]{36})">peter<', call('/admins')[1]).group(1)
+        s, h, _ = call('/admins/' + peter_id + '/disable', {'_csrf': csrf, 'code': fresh(st['secret'])}); check('an administrator cannot disable themselves', s == 409)
+        s, h, _ = call('/admins/' + sam_id + '/role', {'_csrf': csrf, 'role': 'auditor', 'code': fresh(st['secret'])}); check('role changed', s == 303)
+        s, h, _ = call('/admins/' + sam_id + '/disable', {'_csrf': csrf, 'code': fresh(st['secret'])}); check('administrator disabled', s == 303)
+        # Sam, in a browser of his own, cannot sign in while disabled.
+        jar.clear()
+        s, h, _ = call('/login'); s, h, _ = call('/login', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'sam', 'password': m.group(1)})
+        check('disabled administrator cannot sign in', s == 401)
+        signin(NEW_PW, st['secret']); s, h, _ = call('/admins'); csrf = field(h, '_csrf')
+        s, h, _ = call('/admins/' + sam_id + '/enable', {'_csrf': csrf, 'code': fresh(st['secret'])}); check('administrator enabled', s == 303)
+        jar.clear()
+        s, h, _ = call('/login'); s, h, hd = call('/login', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'sam', 'password': m.group(1)})
+        check('new administrator signs in with the temporary password and must enrol a second factor', s == 303 and hd.get('Location') == '/mfa')
+        s, h, _ = call('/mfa'); check('new administrator is shown authenticator enrolment', 'data-qr="otpauth://' in h)
+        jar.clear(); signin(NEW_PW, st['secret'])
+    elif cmd == 'assets':
+        s, h, _ = call('/asset-register'); csrf = field(h, '_csrf')
+        s, h, hd = call('/asset-register', {'_csrf': csrf, 'serial': 'PF3XK2LM', 'group_id': st['gid'], 'primary_user': 'Jane Smith', 'hostname': 'dux-ws-014', 'notes': ''})
+        check('asset registered', s == 303)
+        s, h, _ = call('/asset-register', {'_csrf': csrf, 'serial': 'PF3XK2LM', 'group_id': '', 'primary_user': '', 'hostname': '', 'notes': ''}); check('duplicate serial refused', s == 409)
+        s, h, _ = call('/asset-register/import', {'_csrf': csrf, 'csv': 'serial,role,primary user,hostname,notes\nAB12,Duxford workstations,Ann,,\nCD34,No Such Group,Bob,,\n"EF,56",,Cat,,quoted'})
+        check('CSV import takes good lines and reports bad ones', '2 assets imported' in h and 'No Such Group' in h)
+        s, h, _ = call('/systems/' + sid); csrf = field(h, '_csrf')
+        s, h, _ = call('/systems/' + sid + '/labels', {'_csrf': csrf, 'op': 'set', 'key': 'role', 'value': 'web'}); check('label set', s == 303)
+        s, h, _ = call('/systems/' + sid + '/labels', {'_csrf': csrf, 'op': 'set', 'key': 'Bad Key', 'value': 'x'}); check('invalid label refused', s == 400)
+        s, h, _ = call('/systems/' + sid); check('label shown', 'role=web' in h)
+    elif cmd == 'build':
+        s, h, _ = call('/builds'); csrf = field(h, '_csrf'); check('builds page', s == 200)
+        s, body, hd = call('/builds', {'_csrf': csrf, 'target': 'server-2404', 'group_id': st['gid'], 'machines': '3', 'days': '2', 'hostname': 'web-01',
+                                       'admin_user': 'ops', 'admin_password': '', 'admin_ssh_key': 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGvW5iJk2s5H2b7Zr0fPq7pJ1m3dQ0aQ2y3l9u8x7cXk ops@example'})
+        check('autoinstall file downloaded', s == 200 and 'attachment' in hd.get('Content-Disposition', ''))
+        import yaml
+        doc = yaml.safe_load(body)['autoinstall']
+        check('autoinstall file is valid YAML for the installer', doc['version'] == 1 and doc['source']['id'] == 'ubuntu-server-minimal' and doc['identity']['hostname'] == 'web-01')
+        check('interim administrator gets the SSH key and no password login', doc['ssh']['authorized-keys'][0].startswith('ssh-ed25519') and doc['ssh']['allow-pw'] is False and doc['identity']['password'].startswith('$6$'))
+        boot = base64.b64decode(re.search(r'echo ([A-Za-z0-9+/=]+) \| base64 -d > /target/usr/local/sbin', '\n'.join(doc['late-commands'])).group(1))
+        check('the build embeds the published bootstrap', boot == open(sys.argv[4], 'rb').read())
+        tok = base64.b64decode(re.search(r"echo ([A-Za-z0-9+/=]+) \| base64 -d > /target/etc/lintune/enrol.token", '\n'.join(doc['late-commands'])).group(1)).decode()
+        check('the build carries a build token for this server', tok.startswith('lt1.'))
+        st['build_token'] = tok
+        s, body, _ = call('/builds', {'_csrf': csrf, 'target': 'server-2404', 'machines': '1', 'days': '1', 'admin_user': 'root', 'admin_ssh_key': 'x'}); check('root cannot be the interim administrator', s == 400)
+        s, h, _ = call('/tokens'); check('build token listed', 'badge text-bg-info">Build' in h)
+if cmd != 'setup':
+    st['last'] = LAST
+    json.dump(st, open(STATE, 'w'))
 sys.exit(1 if failures else 0)

@@ -299,7 +299,7 @@ final class Estate
     }
 
     /** Creates a token and returns the full token string, which is shown once and never stored. */
-    public function createToken(array $actor, string $name, ?string $groupId, int $maxUses, int $hours, bool $preApproved, string $ip): string
+    public function createToken(array $actor, string $name, ?string $groupId, int $maxUses, int $hours, bool $preApproved, string $ip, string $purpose = 'manual'): string
     {
         $name = trim($name);
         if ($name === '' || mb_strlen($name) > 120) {
@@ -325,11 +325,12 @@ final class Estate
         $id = Util::uuid();
         $expires = Util::now()->modify("+{$hours} hours");
         $this->db->beginTransaction();
-        $this->db->prepare('INSERT INTO enrolment_tokens (id, tenant_id, name, secret_hash, group_id, max_uses, pre_approved, expires_at, created_by, created_at)
-                            VALUES (?,?,?,?,?,?,?,?,?,?)')
-            ->execute([$id, $this->tenantId, $name, hash('sha256', $secret), $groupId, $maxUses, $preApproved ? 1 : 0, Util::sql($expires), $actor['id'], Util::sql()]);
+        $this->db->prepare('INSERT INTO enrolment_tokens (id, tenant_id, name, secret_hash, group_id, max_uses, pre_approved, purpose, expires_at, created_by, created_at)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$id, $this->tenantId, mb_substr($name, 0, 120), hash('sha256', $secret), $groupId, $maxUses, $preApproved ? 1 : 0,
+                       $purpose === 'build' ? 'build' : 'manual', Util::sql($expires), $actor['id'], Util::sql()]);
         Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'token.created', 'token', $id,
-            ['name' => $name, 'max_uses' => $maxUses, 'pre_approved' => $preApproved, 'expires_at' => Util::sql($expires)], $ip);
+            ['name' => $name, 'max_uses' => $maxUses, 'pre_approved' => $preApproved, 'purpose' => $purpose, 'expires_at' => Util::sql($expires)], $ip);
         $this->db->commit();
         return 'lt1.' . Util::base64url(Util::json(['u' => $agentUrl, 'f' => $fingerprint, 's' => $secret]));
     }

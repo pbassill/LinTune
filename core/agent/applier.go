@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/pbassill/lintune/core/protocol"
@@ -77,7 +78,7 @@ func (a *Applier) Step() (*Result, error) {
 			Tenant: a.cfg.Tenant, SystemID: a.cfg.SystemID, LastGeneration: 0, Now: a.now(),
 		}); integrity != nil {
 			log.Printf("refused a spooled manifest: %v", integrity)
-			_ = writeJSONAtomic(a.p.ApplierStatus(), applierStatus{applierState: a.state, LastRejection: integrity.Error(), LastRejectionAt: a.now()}, 0o640)
+			_ = a.writeShared(a.p.ApplierStatus(), applierStatus{applierState: a.state, LastRejection: integrity.Error(), LastRejectionAt: a.now()})
 		}
 		return nil, nil
 	}
@@ -98,10 +99,10 @@ func (a *Applier) Step() (*Result, error) {
 		}
 	}
 	name := filepath.Join(a.p.ResultsDir(), fmt.Sprintf("result-%020d.json", m.Generation))
-	if err := writeJSONAtomic(name, res, 0o640); err != nil {
+	if err := a.writeShared(name, res); err != nil {
 		return nil, err
 	}
-	_ = writeJSONAtomic(a.p.ApplierStatus(), applierStatus{applierState: a.state}, 0o640)
+	_ = a.writeShared(a.p.ApplierStatus(), applierStatus{applierState: a.state})
 	return res, nil
 }
 
@@ -119,4 +120,21 @@ func (a *Applier) Run(ctx context.Context) {
 		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+// writeShared writes a file into the results directory that the unprivileged
+// fetcher must be able to read: owned by root, readable by the directory's
+// group (the lintune account's group), and by no one else.
+func (a *Applier) writeShared(path string, v any) error {
+	if err := writeJSONAtomic(path, v, 0o640); err != nil {
+		return err
+	}
+	fi, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
+		return os.Chown(path, 0, int(st.Gid))
+	}
+	return nil
 }

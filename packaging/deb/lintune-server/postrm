@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -e
+# The database, the configuration in /etc/lintune and the repository are left
+# in place on purge; they are removed deliberately or not at all.
+if [ "$1" = purge ]; then deb-systemd-helper purge lintune-worker.service >/dev/null || true; fi
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+exit 0

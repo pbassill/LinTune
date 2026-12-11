@@ -1,16 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # The signing service. It alone holds the tenants' online keys and the
-# transport authority key, and listens only on a Unix socket that the web
-# server's group can reach.
+# transport authority key. It listens only on a Unix socket that only the
+# agent API and the worker can reach (group lintune-signclients); the console
+# cannot reach it.
 
 [Unit]
 Description=LinTune signing service
+ConditionPathExists=/etc/lintune/signer/signer.json
 Documentation=https://github.com/pbassill/LinTune
 
 [Service]
 Type=simple
 User=lintune-signer
-Group=www-data
+Group=lintune-signclients
 ExecStart=/usr/sbin/lintune-signer -config /etc/lintune/signer/signer.json
 Restart=on-failure
 RestartSec=5

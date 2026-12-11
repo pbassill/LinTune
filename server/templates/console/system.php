@@ -66,6 +66,32 @@ $canGroups = $auth->can('groups.manage');
       </dl></div>
     </div>
 
+    <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-tags me-2" aria-hidden="true"></i>Labels and asset record</div>
+      <div class="card-body">
+        <?php if ($asset): ?>
+        <p class="small mb-2"><i class="fa-solid fa-barcode me-1" aria-hidden="true"></i>Asset <a class="font-monospace" href="/asset-register"><?= e($asset['serial']) ?></a><?= $asset['primary_user'] !== '' ? ', primary user ' . e($asset['primary_user']) : '' ?><?= $asset['group_name'] ? ', role ' . e($asset['group_name']) : '' ?>.</p>
+        <?php endif; ?>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+        <?php if (!$labels): ?><span class="small text-body-secondary">No labels.</span><?php endif; ?>
+        <?php foreach ($labels as $k => $v): ?>
+          <form class="d-inline" method="post" action="/systems/<?= e($s['id']) ?>/labels"><?= Ui::csrf($csrf) ?>
+            <input type="hidden" name="op" value="remove"><input type="hidden" name="key" value="<?= e($k) ?>">
+            <span class="badge lt-badge text-bg-secondary font-monospace"><?= e($k) ?>=<?= e($v) ?>
+            <?php if ($canManage): ?><button class="btn btn-link btn-sm p-0 ms-1 text-reset lt-label-x" type="submit" aria-label="Remove label <?= e($k) ?>"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button><?php endif; ?></span>
+          </form>
+        <?php endforeach; ?>
+        </div>
+        <?php if ($canManage && $s['status'] !== 'retired'): ?>
+        <form class="row g-2" method="post" action="/systems/<?= e($s['id']) ?>/labels"><?= Ui::csrf($csrf) ?>
+          <input type="hidden" name="op" value="set">
+          <div class="col-5"><label class="visually-hidden" for="lkey">Label</label><input class="form-control form-control-sm font-monospace" id="lkey" name="key" placeholder="role" required pattern="[a-z][a-z0-9_.\-]{0,62}"></div>
+          <div class="col-5"><label class="visually-hidden" for="lval">Value</label><input class="form-control form-control-sm" id="lval" name="value" placeholder="web" required maxlength="200"></div>
+          <div class="col-2"><button class="btn btn-sm btn-outline-primary w-100" type="submit">Set</button></div>
+        </form>
+        <?php endif; ?>
+      </div>
+    </div>
+
     <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-layer-group me-2" aria-hidden="true"></i>Groups</div>
       <ul class="list-group list-group-flush">
         <?php foreach ($memberOf as $g): ?>

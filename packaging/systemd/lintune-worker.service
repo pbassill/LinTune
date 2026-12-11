@@ -6,12 +6,13 @@ Description=LinTune worker
 Documentation=https://github.com/pbassill/LinTune
 After=mysql.service lintune-signer.service
 Wants=lintune-signer.service
+ConditionPathExists=/etc/lintune/worker.php
 
 [Service]
 Type=simple
-User=www-data
-Group=www-data
-Environment=LINTUNE_CONFIG=/etc/lintune/server.php
+User=lintune-worker
+Group=lintune-worker
+Environment=LINTUNE_CONFIG=/etc/lintune/worker.php
 ExecStart=/usr/bin/php /usr/share/lintune/server/bin/lintune-worker
 Restart=always
 RestartSec=10
