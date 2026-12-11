@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.2.0 as of 11 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.3.0 as of 11 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -54,6 +54,60 @@ It also shows:
 
 It offers light, dark and VT100 terminal themes, the last with green, amber or white phosphor.
 
+**Adopting existing systems.** A token can enrol systems in observe mode. Their manifests say so, and the agent then changes nothing: it reports each manifest as observed. The mode is part of the signed manifest, so a server cannot quietly switch it. An administrator takes a system over, or puts it back into observe mode, from its page.
+
+Every system's inventory now includes the facts needed to adopt it:
+- its services and package repositories;
+- other management tools present (Ansible, Puppet, Salt, Chef, cloud-init, Landscape, Intune, Defender, Wazuh and others);
+- the files under `/etc` that declare another manager.
+
+The agent's privileged half adds what only root can read: the sudo policy, SSH authorised keys and the SSH server's settings. It adds these as fingerprints and settings only. Password hashes are reduced to whether a password is set, empty or locked.
+
+The discovery report sorts all of this into what matters for a takeover:
+- accounts to be matched to LinTune users;
+- accounts whose IDs collide with LinTune's ranges;
+- sudo rules that bypass passwords or grant named accounts full root;
+- SSH settings that differ from LinTune's standard;
+- third-party repositories.
+
+Each group's page shows what its members have in common, which package versions differ between them, and what most but not all of them have.
+
+**Alerts and notifications.** The worker watches the estate and LinTune itself for these conditions:
+- systems gone silent;
+- systems awaiting approval;
+- agents that refused a manifest;
+- a tenant's signing key certificate approaching expiry, at twenty-one days and critically at seven;
+- an altered audit record;
+- a backup older than thirty-six hours;
+- a failed restore drill, or none in thirty-five days.
+
+Each condition is one alert while it lasts, counted rather than repeated, and it clears itself when the condition ends. Rules send alerts by email (SMTP, with STARTTLS required beyond the local machine), to a Matrix room, or to a webhook signed with HMAC-SHA256. Each rule chooses the types and least severity it covers, and whether to send at once or hourly. Alerts of one type are merged into one message, and nothing is sent twice. An alert left unacknowledged past a rule's escalation time is sent once more, by the rule it escalates to. The console shows open alerts, with a count in the navigation bar.
+
+**Monitoring LinTune.** `/api/v1/metrics` publishes LinTune's own health in the Prometheus format, to a scraper holding a bearer token. It covers:
+- systems by presence;
+- recent check-ins;
+- compile backlog;
+- open alerts;
+- notification failures;
+- the worker's heartbeat;
+- the signing service's availability and latency;
+- the expiry of each tenant's key certificate and of the server's certificates;
+- the age of the last backup, restore drill and repository publication;
+- whether the audit chain verifies.
+
+`check_lintune` reports the same to Nagios and compatible systems. The console's Health page shows it too.
+
+**Backup and restore drill.** `lintune-backup`, run daily by a timer, takes a consistent dump of the database, the configuration, the signing service's public records and log, and the package repository. It leaves out every private key, which are backed up separately under split custody. It encrypts the archive to an OpenPGP public key, so that the server can make backups but cannot read them, and records each backup.
+
+`lintune-restore-drill`, run monthly on a host that holds the backup key, then proves a backup can be used:
+- it decrypts the backup and checks its contents against their checksums;
+- it restores the database into a scratch database;
+- it verifies the audit record's hash chain;
+- it verifies the signatures on a sample of manifests against the roots in the backup, using an independent implementation of the protocol;
+- it records the result.
+
+**Conformance.** The protocol has published conformance vectors: thirty cases covering every acceptance and rejection rule. Both the Go reference and the PHP verifier are tested against them on every change; see [conformance.md](conformance.md). The vulnerability handling process is written down in [vulnerability-handling.md](vulnerability-handling.md).
+
 ## What is deliberately limited in this release
 
 **Manifests carry no resources yet.** They prove the signing and delivery path from end to end, and keep each agent's anti-replay counter moving, but they do not yet change anything on a system. The signing service refuses any manifest that contains a resource, so policy content cannot be slipped in before the approval workflow that must govern it exists. It arrives with applications and patching (phase 3) and operating system configuration (phase 4), and dual approval in phase 7.
@@ -72,20 +126,18 @@ Until then the build file installs to an unencrypted LVM layout, because managed
 
 **The repository key is trusted through the transport authority.** `lintune-bootstrap` fetches it only over a connection pinned to the authority that the root-signed trust statement names. The repository key itself is not yet named in the trust statement; [protocol.md](protocol.md) explains this.
 
+**Trust statements are not yet redelivered.** An agent fetches the trust statement when it enrols and keeps it. Delivering a newer statement to agents already enrolled is not yet built. Until it is, rotating the transport authority or retiring a root means enrolling the affected agents again.
+
+**A restore drill records its result only where it can reach the live database.** Where the drill host cannot reach it, the result is printed but not recorded.
+
 **One addition to the agent API.** `GET /agent/v1/trust` is not listed in the specification's Appendix A. It is recorded in [protocol.md](protocol.md).
 
 ## What remains of phases 0 and 1
 
-From phase 0:
-- a conformance suite that other agent implementations can be tested against;
-- a written vulnerability handling process beyond [SECURITY.md](../SECURITY.md).
-
-From phase 1:
-- observe mode for existing systems, with its discovery report;
-- notification rules;
-- health metrics;
-- the backup and restore drill;
-- console management of tenants.
+The delivery items of phases 0 and 1 are in place. These pieces are left over:
+- Tenants are still created from the shell, and their keys endorsed at the key ceremony; the console does not create them.
+- The ticketing adaptor for alerts is not built.
+- Escalation offers one further step, not a chain.
 
 ## Phases not yet started
 
