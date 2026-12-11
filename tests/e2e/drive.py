@@ -6,6 +6,10 @@
 #   drive.py approve <system-id>   sign in and approve a system
 #   drive.py pages <system-id>     render every page and every theme
 #   drive.py retire <system-id>    sign in and retire a system
+#   drive.py people <system-id>    people, user groups, sudo roles and grants in the console
+#   drive.py portal <system-id>    enrolment, sign-in, recovery and password reset in the portal
+#   drive.py approvals <system-id> a second administrator approves the changes that give root
+#   drive.py sshcert <system-id>   an administrator registers a security key and collects a certificate
 import base64, hashlib, hmac, http.cookiejar, json, re, ssl, struct, sys, time, urllib.error, urllib.parse, urllib.request
 
 WORK = sys.argv[2] if sys.argv[1] == 'setup' else sys.argv[3]
@@ -50,6 +54,50 @@ def fresh(secret):
                 LAST[secret] = c
                 return totp_at(secret, c)
         time.sleep(5)
+
+PORTAL = 'https://localhost:8445'
+pjar = http.cookiejar.CookieJar()
+pop = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx), urllib.request.HTTPCookieProcessor(pjar), NoRedirect)
+
+def pcall(path, data=None):
+    """A request to the self-service portal, in a browser of its own."""
+    try:
+        r = pop.open(PORTAL + path, urllib.parse.urlencode(data, doseq=True).encode() if data is not None else None)
+        return r.status, r.read().decode(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(), e.headers
+
+def psignin(user, password, code):
+    pjar.clear()
+    s, h, _ = pcall('/login')
+    s, h, _ = pcall('/login', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': user, 'password': password})
+    if s != 303: return False
+    s, h, _ = pcall('/mfa')
+    s, h, hd = pcall('/mfa', {'_csrf': field(h, '_csrf'), 'code': code})
+    return s == 303 and hd.get('Location') == '/'
+
+def enrol(user, code, password):
+    """Enrols a person in the portal; returns (authenticator secret, recovery codes)."""
+    pjar.clear()
+    s, h, _ = pcall('/enrol')
+    s, h, hd = pcall('/enrol', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': user, 'code': code})
+    if s != 303: return None, []
+    s, h, _ = pcall('/enrol/setup')
+    secret = re.search(r'user-select-all border rounded p-2">([A-Z2-7 ]+)<', h).group(1).replace(' ', '')
+    s, h, _ = pcall('/enrol/setup', {'_csrf': field(h, '_csrf'), 'password': password, 'again': password, 'code': fresh(secret)})
+    return secret, re.findall(r'<li class="col user-select-all">([A-Z0-9-]{19})</li>', h)
+
+def sk_key(comment):
+    """The public half of an Ed25519 security key, as ssh-keygen -t ed25519-sk writes it."""
+    import os
+    blob = b''.join(struct.pack('>I', len(x)) + x for x in (b'sk-ssh-ed25519@openssh.com', os.urandom(32), b'ssh:'))
+    return 'sk-ssh-ed25519@openssh.com ' + base64.b64encode(blob).decode() + ' ' + comment
+
+def options(html, name):
+    m = re.search(r'name="%s">(.*?)</select>' % name, html, re.S)
+    return dict((t, v) for v, t in re.findall(r'<option value="([^"]*)"[^>]*>([^<]*)<', m.group(1))) if m else {}
+
+ALICE_PW, BOB_PW, BOB_ADM_PW = 'Lantern-Harbour-Quill-27', 'Meadow-Signal-Ember-58', 'Cobalt-Rafter-Juniper-63'
 
 def check(label, ok, detail=''):
     print(('PASS ' if ok else 'FAIL ') + label + (' — ' + str(detail) if detail and not ok else ''))
@@ -106,7 +154,9 @@ else:
         s, h, hd = call('/systems/' + sid + '/approve', {'_csrf': csrf}); check('system approved', s == 303 and 'm=approved' in hd.get('Location', ''))
         s, h, _ = call('/systems/' + sid + '/approve', {'_csrf': csrf}); check('approving twice refused', s == 409)
     elif cmd == 'pages':
-        for path in ['/', '/systems', '/systems?filter=server', '/systems/' + sid, '/groups', '/groups/' + st['gid'], '/tokens', '/audit', '/admins', '/profile', '/asset-register', '/builds']:
+        for path in ['/', '/systems', '/systems?filter=server', '/systems/' + sid, '/groups', '/groups/' + st['gid'], '/tokens', '/audit', '/admins', '/profile', '/asset-register', '/builds',
+                     '/users', '/users?filter=admins', '/users/' + st['alice_id'], '/users/' + st['bob_id'], '/user-groups', '/user-groups/' + st['ug'],
+                     '/user-groups/' + st['sysadmin'], '/sudo-roles', '/approvals', '/alerts', '/health']:
             s, h, _ = call(path); check('page ' + path, s == 200 and '<b>Warning</b>' not in h and '<b>Deprecated</b>' not in h, s)
         s, h, _ = call('/audit?verify=1'); check('audit chain verifies in the console', 'chain is intact' in h)
         s, h, _ = call('/systems/' + sid); check('inventory shown', 'Installed packages' in h and 'Ubuntu' in h)
@@ -196,6 +246,103 @@ else:
         check('plain-HTTP webhook refused', s == 400)
         s, h, _ = call('/alerts/rules', {'_csrf': csrf, 'name': 'Bad', 'min_severity': 'info', 'delivery': 'immediate', 'channel': 'email', 'target': 'not an address'})
         check('bad email address refused', s == 400)
+    elif cmd == 'people':
+        s, h, _ = call('/user-groups'); csrf = field(h, '_csrf')
+        s, h, hd = call('/user-groups', {'_csrf': csrf, 'name': 'engineers', 'description': 'Engineering'})
+        ug = hd.get('Location', '').split('/')[2].split('?')[0]; check('user group created', s == 303 and len(ug) == 36)
+        s, h, _ = call('/user-groups', {'_csrf': csrf, 'name': 'docker'}); check('a root-equivalent group name is refused', s == 400)
+        s, h, _ = call('/sudo-roles', {'_csrf': csrf, 'name': 'lazy', 'commands': 'NOPASSWD: ALL'}); check('a sudo role without a password is refused', s == 400)
+        s, h, hd = call('/sudo-roles', {'_csrf': csrf, 'name': 'full', 'description': 'Everything', 'commands': 'ALL'}); check('sudo role created', s == 303)
+        s, h, _ = call('/users', {'_csrf': csrf, 'display_name': 'Root', 'username': 'root', 'shell': '/bin/bash'}); check('a system account name is refused', s == 400)
+        s, h, _ = call('/users', {'_csrf': csrf, 'display_name': 'Bob', 'username': 'bob-adm', 'shell': '/bin/bash'}); check('an administrative name cannot be taken directly', s == 400)
+        codes = {}
+        for user, name in (('alice', 'Alice Smith'), ('bob', 'Bob Jones')):
+            s, h, _ = call('/users', {'_csrf': csrf, 'display_name': name, 'username': user, 'email': user + '@example.org', 'shell': '/bin/bash', 'groups[]': ug})
+            m = re.search(r'id="enrolment-code">([A-Z0-9-]{24})<', h)
+            check(user + ' added with an enrolment code shown once', s == 200 and m is not None)
+            codes[user] = m.group(1)
+            st[user + '_id'] = re.search(r'action="/users/([0-9a-f-]{36})/update"', h).group(1)
+        s, h, _ = call('/users', {'_csrf': csrf, 'display_name': 'Again', 'username': 'alice', 'shell': '/bin/bash'}); check('a name is never issued twice', s == 409)
+        s, h, _ = call('/user-groups/' + ug); groups = options(h, 'system_group_id')
+        s, h, hd = call('/user-groups/' + ug + '/grants', {'_csrf': csrf, 'system_group_id': groups['All systems']}); check('engineers granted every system', 'm=grant_created' in hd.get('Location', ''))
+        s, h, _ = call('/user-groups'); sysadmin = re.search(r'href="/user-groups/([0-9a-f-]{36})">sysadmin<', h).group(1)
+        s, h, _ = call('/user-groups/' + sysadmin); roles = options(h, 'sudo_role_id')
+        s, h, hd = call('/user-groups/' + sysadmin + '/grants', {'_csrf': csrf, 'system_group_id': groups['All systems'], 'sudo_role_id': roles['full']})
+        check('a sudo grant waits for a second administrator', 'm=grant_requested' in hd.get('Location', ''))
+        s, h, _ = call('/user-groups/' + ug + '/grants', {'_csrf': csrf, 'system_group_id': groups['All systems'], 'sudo_role_id': roles['full']})
+        check('only sysadmin may hold a sudo role', s == 400)
+        s, h, _ = call('/users/' + st['bob_id'] + '/admin-account', {'_csrf': csrf}); check('a person not yet enrolled cannot be made an administrator', s == 409)
+        st.update({'codes': codes, 'ug': ug, 'sysadmin': sysadmin})
+    elif cmd == 'portal':
+        s, h, hd = pcall('/'); check('portal sends strangers to sign in', s == 303 and hd.get('Location') == '/login')
+        s, h, hd = pcall('/login'); check('portal sends a script-src CSP', "script-src 'self'" in hd.get('Content-Security-Policy', ''))
+        s, h, _ = pcall('/api/v1/health'); check('portal reaches nothing else of LinTune', s == 403)
+        s, h, _ = pcall('/enrol'); s, h, _ = pcall('/enrol', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'alice', 'code': 'AAAA-BBBB-CCCC-DDDD-EEEE'})
+        check('a wrong enrolment code is refused', s == 401)
+        s, h, _ = pcall('/enrol'); s, h, _ = pcall('/enrol', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'alice', 'code': st['codes']['alice'].lower()})
+        s, h, _ = pcall('/enrol/setup'); sec = re.search(r'user-select-all border rounded p-2">([A-Z2-7 ]+)<', h).group(1).replace(' ', '')
+        s, h, _ = pcall('/enrol/setup', {'_csrf': field(h, '_csrf'), 'password': 'password1234', 'again': 'password1234', 'code': fresh(sec)})
+        check('enrolment refuses a common password', 'common passwords' in h)
+        s, h, _ = pcall('/enrol/setup', {'_csrf': field(h, '_csrf'), 'password': ALICE_PW, 'again': ALICE_PW, 'code': fresh(sec)})
+        rc = re.findall(r'<li class="col user-select-all">([A-Z0-9-]{19})</li>', h)
+        check('enrolment sets the password and authenticator and shows ten recovery codes', len(rc) == 10)
+        s, h, _ = pcall('/enrol'); s, h, _ = pcall('/enrol', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'alice', 'code': st['codes']['alice']})
+        check('an enrolment code works once', s == 401)
+        check('the person signs in with password and authenticator', psignin('alice', ALICE_PW, fresh(sec)))
+        s, h, _ = pcall('/'); check('their page shows their groups', 'Hello, Alice Smith' in h and 'engineers' in h)
+        check('a recovery code signs in in place of the authenticator', psignin('alice', ALICE_PW, rc[0]))
+        check('a recovery code works once', not psignin('alice', ALICE_PW, rc[0]))
+        psignin('alice', ALICE_PW, fresh(sec)); s, h, _ = pcall('/'); csrf = field(h, '_csrf')
+        s, h, _ = pcall('/password', {'_csrf': csrf, 'current': 'wrong password', 'new': 'Another-Long-Phrase-1', 'again': 'Another-Long-Phrase-1', 'code': fresh(sec)})
+        check('a password change needs the current password', 'not correct' in h)
+        pjar.clear(); s, h, _ = pcall('/reset')
+        s, h, _ = pcall('/reset', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'alice', 'code': '000000', 'new': ALICE_PW, 'again': ALICE_PW})
+        check('a reset with a wrong code says nothing about the password', s == 401 and 'differ' not in h)
+        s, h, _ = pcall('/reset'); NEW_ALICE = 'Lantern-Harbour-Quill-28'
+        s, h, hd = pcall('/reset', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'alice', 'code': fresh(sec), 'new': NEW_ALICE, 'again': NEW_ALICE})
+        check('a forgotten password is reset with the authenticator', s == 303 and 'm=reset' in hd.get('Location', ''))
+        check('the old password no longer works', not psignin('alice', ALICE_PW, fresh(sec)))
+        check('the new one does', psignin('alice', NEW_ALICE, fresh(sec)))
+        bsec, brc = enrol('bob', st['codes']['bob'], BOB_PW); check('a second person enrols', bsec is not None and len(brc) == 10)
+        st.update({'alice_secret': sec, 'bob_secret': bsec, 'alice_pw': NEW_ALICE})
+        # Back in the console: ask for Bob's administrative account.
+        s, h, _ = call('/users/' + st['bob_id']); csrf = field(h, '_csrf')
+        s, h, hd = call('/users/' + st['bob_id'] + '/admin-account', {'_csrf': csrf}); check('an administrative account is asked for', 'm=admin_requested' in hd.get('Location', ''))
+        s, h, _ = call('/approvals'); ids = re.findall(r'action="/approvals/([0-9a-f-]{36})/reject"', h)
+        check('both requests wait for approval, and the asker cannot approve them', len(ids) == 2 and '/approve"' not in h)
+    elif cmd == 'approvals':
+        jar.clear()
+        s, h, _ = call('/login'); s, h, hd = call('/login', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'dana', 'password': FIRST_PW})
+        s, h, _ = call('/mfa'); dsec = re.search(r'user-select-all border rounded p-2">([A-Z2-7 ]+)<', h).group(1).replace(' ', '')
+        call('/mfa', {'_csrf': field(h, '_csrf'), 'code': fresh(dsec)})
+        s, h, _ = call('/profile'); call('/profile/password', {'_csrf': field(h, '_csrf'), 'current': FIRST_PW, 'new': NEW_PW, 'again': NEW_PW, 'code': fresh(dsec)})
+        s, h, _ = call('/approvals'); csrf = field(h, '_csrf'); ids = re.findall(r'action="/approvals/([0-9a-f-]{36})/approve"', h)
+        s, h, _ = call('/approvals/' + ids[0] + '/approve', {'_csrf': csrf, 'code': '000000'}); check('approval needs a fresh code', s == 400)
+        ok = all(call('/approvals/' + i + '/approve', {'_csrf': csrf, 'code': fresh(dsec)})[0] == 303 for i in ids)
+        check('a second global administrator approves both', ok and len(ids) == 2)
+        s, h, _ = call('/users/' + st['bob_id']); check('bob now has bob-adm in sysadmin', 'bob-adm' in h and 'Withdraw administrative access' in h)
+        st['dana_secret'] = dsec
+    elif cmd == 'sshcert':
+        check('bob signs in to the portal', psignin('bob', BOB_PW, fresh(st['bob_secret'])))
+        s, h, _ = pcall('/'); csrf = field(h, '_csrf'); check('the portal shows his administrative account', 'bob-adm' in h)
+        s, h, _ = pcall('/admin-password', {'_csrf': csrf, 'new': BOB_PW, 'again': BOB_PW, 'code': fresh(st['bob_secret'])})
+        check('the administrative password must differ from the everyday one', 'different password' in h)
+        s, h, hd = pcall('/admin-password', {'_csrf': csrf, 'new': BOB_ADM_PW, 'again': BOB_ADM_PW, 'code': fresh(st['bob_secret'])})
+        check('administrative password set', s == 303)
+        import subprocess
+        subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', WORK + '/plain'], check=True, input=b'y\n', stdout=subprocess.DEVNULL)
+        s, h, _ = pcall('/keys', {'_csrf': csrf, 'key': open(WORK + '/plain.pub').read(), 'label': 'file'}); check('a key kept in a file is refused', 'security key' in h)
+        s, h, hd = pcall('/keys', {'_csrf': csrf, 'key': sk_key('bob@laptop'), 'label': 'Blue YubiKey'}); check('a security key is registered', s == 303)
+        s, h, _ = pcall('/'); kid = re.search(r'action="/keys/([0-9a-f-]{36})/certificate"', h).group(1)
+        s, h, hd = pcall('/keys/' + kid + '/certificate', {'_csrf': csrf}); check('a certificate is asked for', 'm=certificate' in hd.get('Location', ''))
+        s, h, _ = pcall('/keys/' + kid + '/certificate', {'_csrf': csrf}); check('asking again at once is refused', s == 429)
+        st['bob_key'] = kid
+    elif cmd == 'collect':
+        psignin('bob', BOB_PW, fresh(st['bob_secret']))
+        s, h, _ = pcall('/'); m = re.search(r'href="/certificates/(\d+)"', h); check('the certificate is issued', m is not None)
+        s, h, hd = pcall('/certificates/' + m.group(1)) if m else (0, '', {})
+        check('and downloaded', s == 200 and h.startswith('sk-ssh-ed25519-cert-v01@openssh.com '))
+        open(WORK + '/bob-adm-cert.pub', 'w').write(h)
     elif cmd == 'acknowledge':
         s, h, _ = call('/alerts'); csrf = field(h, '_csrf')
         ids = re.findall(r'action="/alerts/(\d+)/acknowledge"', h)
