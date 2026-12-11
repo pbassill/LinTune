@@ -43,6 +43,7 @@ Mail to people, queued by the console and portal and sent by the worker: notices
 - The signing service signs manifests carrying identity resources, each of which must pass strict rules written once in `core/resources` and enforced again by the agent. Any other kind of resource is still refused. The threat model sets out what this changes.
 - The signing service and the agent now depend on `golang.org/x/crypto`, the Go project's own supplementary library, to parse SSH keys and issue SSH certificates. It is pinned at a version that builds with Go 1.22, as packaged in Ubuntu 24.04.
 - The worker runs every ten seconds rather than fifteen, and issues waiting SSH certificates first.
+- Only one applier acts at a time on a system. The service and a run by hand (`lintune-agent applier-once`) take the same lock, and each reads the last generation applied once it holds it, so that a manifest is never applied twice or by two at once.
 
 ## 0.3.0 (2026-12-11): adoption, alerts, monitoring, backup and conformance
 

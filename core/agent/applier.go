@@ -63,7 +63,27 @@ func NewApplier(p Paths) (*Applier, error) {
 }
 
 // Step examines the spool once. It returns the result written, if any.
+//
+// Only one applier acts at a time on a system: the service and a run by hand
+// (lintune-agent applier-once) take the same lock, and each reads the last
+// generation applied afresh once it holds it, so that two never apply the
+// same manifest at once or apply one twice.
 func (a *Applier) Step() (*Result, error) {
+	if err := os.MkdirAll(a.p.ApplierDir(), 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(a.p.ApplierDir(), "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return nil, fmt.Errorf("cannot take the applier lock: %w", err)
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) //nolint:errcheck
+	a.state = applierState{}
+	_ = readJSON(a.p.ApplierState(), &a.state)
+
 	a.refreshPrivilegedFacts()
 	var sm protocol.SignedManifest
 	if err := readJSON(a.p.SpoolManifest(), &sm); err != nil {

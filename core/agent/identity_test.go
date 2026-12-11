@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -28,10 +30,32 @@ func newPrefix(t *testing.T) string {
 		}
 	}
 	root := t.TempDir()
+	// Leave out anything this machine already has in LinTune's ranges (an
+	// end-to-end run may have left some), so that the test starts clean.
+	dropped := map[string]bool{}
+	for _, f := range []string{"passwd", "group"} {
+		b, _ := os.ReadFile("/etc/" + f)
+		for _, line := range strings.Split(string(b), "\n") {
+			if p := strings.Split(line, ":"); len(p) > 2 {
+				if n, err := strconv.Atoi(p[2]); err == nil && n >= 20000 && n <= 64999 {
+					dropped[p[0]] = true
+				}
+			}
+		}
+	}
 	for _, f := range []string{"passwd", "group", "shadow", "gshadow", "login.defs", "default/useradd", "pam.d/su"} {
 		b, err := os.ReadFile("/etc/" + f)
 		if err != nil {
 			continue
+		}
+		if f == "passwd" || f == "group" || f == "shadow" || f == "gshadow" {
+			var keep []string
+			for _, line := range strings.Split(string(b), "\n") {
+				if !dropped[strings.SplitN(line, ":", 2)[0]] {
+					keep = append(keep, line)
+				}
+			}
+			b = []byte(strings.Join(keep, "\n"))
 		}
 		dst := filepath.Join(root, "etc", f)
 		_ = os.MkdirAll(filepath.Dir(dst), 0o755)
@@ -146,5 +170,38 @@ func TestIdentityResources(t *testing.T) {
 	a.apply([]protocol.Resource{res("account", "alice", `{"uid":20001,"full_name":"Alice Smith","shell":"/bin/bash","home":"/home/alice","state":"absent","groups":[],"home_policy":"retain"}`)})
 	if _, ok := id.passwd()["alice"]; ok {
 		t.Error("absent account not removed")
+	}
+}
+
+// Two appliers, as the service and a run by hand, never apply at once: the
+// second waits for the lock and then finds the generation already applied.
+func TestApplierLockSerialises(t *testing.T) {
+	p := Paths{Root: t.TempDir()}
+	if err := os.MkdirAll(p.ApplierDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := &Applier{p: p, now: time.Now}
+	lock, err := os.OpenFile(filepath.Join(p.ApplierDir(), "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_, _ = a.Step()
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("a second applier ran while the first held the lock")
+	case <-time.After(200 * time.Millisecond):
+	}
+	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second applier did not run once the lock was free")
 	}
 }
