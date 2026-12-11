@@ -2,6 +2,48 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.4.0 (2026-12-11): people, access and privilege
+
+The first part of phase 2 of the specification.
+
+### Added
+
+People, in a directory of their own:
+- every person has a username and a numeric ID from 20000, neither of which is ever issued again;
+- people are staged until they enrol, then active, and can be disabled, deleted and, within the retention period, restored;
+- deleted accounts are removed from every system once the retention period ends, with their home directories kept (owned by root) or deleted as the tenant chooses;
+- accounts nobody has used for the inactivity period, ninety days unless changed, are disabled by the worker, which learns each account's last login from the agents.
+
+Access by grant: user groups, whose members may log in to the systems of the system groups they are granted. Accounts and groups reach each system in its signed manifest, and the agent applies them with Ubuntu's own tools. An account no longer granted is disabled at the system's next check-in.
+
+Privilege:
+- the `sysadmin` group, ID 64999 everywhere, the only group that may use sudo or become root;
+- administrative accounts, a person's username with `-adm` added, from 60000, the only accounts that may join `sysadmin`;
+- sudo roles, lists of commands granted to `sysadmin` on system groups, written by the agent as sudoers files checked with `visudo`, always asking for a password and logging sessions;
+- once a system has someone who can administer it, LinTune locks root's password, limits `su` to `sysadmin`, gives `sysadmin` the administrator's role in polkit, and empties the groups that amount to root;
+- two-person approval: giving a person an administrative account, and granting a sudo role, need a second global administrator, who approves with a fresh authenticator code.
+
+SSH by certificate:
+- each tenant may have an SSH user authority, made at the key ceremony with `lintune-rootkey ssh-ca-init` and held by the signing service;
+- systems accept only certificates from it, for keys held on a security key, for `sysadmin`, with no passwords, plain keys, root login or forwarding;
+- certificates name one administrative account, last sixteen hours, and require the key's PIN and a touch at every login.
+
+The self-service portal, a third Apache instance running as `lintune-portal`:
+- people enrol with a one-time code, choosing a password and setting up an authenticator, and are given ten recovery codes;
+- they sign in with two factors, change their password, reset a forgotten one with their authenticator or a recovery code, and renew their recovery codes;
+- administrators set their administrative account's password, register security keys and collect their daily certificate;
+- light, dark and VT100 themes.
+
+In the console: People, Access (user groups, grants and sudo roles) and Approvals; a People administrator role; alerts for privilege that LinTune did not grant, for login accounts it does not manage, and for systems where root is still open because nobody can administer them yet.
+
+Mail to people, queued by the console and portal and sent by the worker: notices that a password changed or a sign-in was reset.
+
+### Changed
+
+- The signing service signs manifests carrying identity resources, each of which must pass strict rules written once in `core/resources` and enforced again by the agent. Any other kind of resource is still refused. The threat model sets out what this changes.
+- The signing service and the agent now depend on `golang.org/x/crypto`, the Go project's own supplementary library, to parse SSH keys and issue SSH certificates. It is pinned at a version that builds with Go 1.22, as packaged in Ubuntu 24.04.
+- The worker runs every ten seconds rather than fifteen, and issues waiting SSH certificates first.
+
 ## 0.3.0 (2026-12-11): adoption, alerts, monitoring, backup and conformance
 
 ### Added

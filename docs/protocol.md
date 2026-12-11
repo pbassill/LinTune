@@ -77,6 +77,28 @@ A manifest may carry `"mode": "observe"`. An agent then changes nothing whatever
 
 An agent that does not support a resource kind applies nothing from that manifest and reports it as refused.
 
+### Identity resources
+
+This release defines five resource kinds, all concerned with who may log in and who may become root. Their rules are written once, in `core/resources`, and enforced twice: by the signing service, which refuses to sign a manifest carrying a resource that breaks them, and by the agent, which refuses to apply one. An agent applies them in the order below, so that every group exists before an account names it.
+
+| Kind | Identifier | Specification |
+|:-----|:-----------|:--------------|
+| `group` | the group's name | `{"gid": 20010}`: an ID from 20000 to 64998, or 64999 for `sysadmin` and only for it |
+| `account` | the account's name | `{"uid", "full_name", "shell", "home", "state", "password_hash", "groups", "expires", "home_policy"}` |
+| `sudo_role` | the role's name | `{"group": "sysadmin", "commands": ["ALL" or absolute paths]}` |
+| `root_policy` | `root` | `{"allowed": {"<root-equivalent group>": ["<name>-adm", …]}}` |
+| `ssh_policy` | `sshd` | `{"trusted_user_ca_keys": ["ssh-ed25519 …"]}`, one to four authorities |
+
+An account's `uid` lies from 20000 to 59999 for a person and from 60000 to 64998 for an administrative account, whose name ends in `-adm`. Its home is `/home/<name>`; its shell is one of the usual login shells; its `state` is `active`, `disabled` or `absent`. A disabled account is locked and expired, its processes ended and its scheduled jobs set aside, and enabling it restores them. An absent account is removed, and its home kept, owned by root with mode 0700, or deleted, as `home_policy` says. `password_hash` is a SHA-512, yescrypt, gost-yescrypt or scrypt crypt hash; without it the account has no password. Only an administrative account may be in `sysadmin`, and no account may be in a root-equivalent group (`sudo`, `admin`, `wheel`, `lxd`, `docker`, `libvirt`, `disk`, `kvm`). The agent never touches an account outside LinTune's ranges, and refuses to take over an existing account whose ID differs. It disables any account in LinTune's ranges that the manifest no longer lists.
+
+A sudo role becomes `/etc/sudoers.d/lintune-<role>`, checked with `visudo` before it is installed, granting the commands to `%sysadmin` with a password always asked for, a five-minute timestamp and session logging. LinTune's sudoers files for roles no longer listed are removed. The root policy locks root's password, lets only `sysadmin` use `su` (by `pam_wheel`), gives `sysadmin` the administrator's role in polkit, and removes from the root-equivalent groups everyone not named in `allowed`. The SSH policy writes the authorities and each active administrative account's principal, and an `sshd` drop-in that accepts only certificates for security-key types (`sk-ssh-ed25519` and `sk-ecdsa-sha2-nistp256`), only for `sysadmin`, with no password, keyboard-interactive or root login and no forwarding. `sshd -t` checks it before it takes effect, and it is withdrawn if the check fails.
+
+The server sends `root_policy` and `ssh_policy` to a system only once someone can still administer it there: an active administrative account in `sysadmin` with a sudo role granted on that system. Until then LinTune manages the system's accounts and leaves root and SSH as it found them, and the console raises an `identity.no_admin` alert for the system.
+
+### SSH user certificates
+
+The signing service holds an Ed25519 SSH certificate authority for each tenant that has one, made with `lintune-rootkey ssh-ca-init`, and publishes its public key in the trust response as `ssh_user_cas`. On `POST /v1/ssh-certificate` it issues a user certificate for a security-key public key only, naming one principal that must end in `-adm`, valid from five minutes ago for between one minute and one day, with the critical option `verify-required` and the extension `permit-pty` alone. Each certificate is written to the signing log. The LinTune server asks for sixteen hours, on behalf of an administrator who has signed in to the self-service portal with two factors; only the worker can reach the signing service.
+
 The protocol's acceptance and rejection rules are pinned by the conformance vectors described in [conformance.md](conformance.md).
 
 ## Enrolment
