@@ -32,7 +32,7 @@ final class Compiler
     public function run(int $limit = 500): int
     {
         $now = Util::now();
-        $st = $this->db->prepare("SELECT s.id, s.desired_generation, t.slug AS tenant_slug,
+        $st = $this->db->prepare("SELECT s.id, s.desired_generation, s.mode, t.slug AS tenant_slug,
                                          (SELECT MAX(m.generation) FROM manifests m WHERE m.system_id = s.id) AS latest,
                                          (SELECT m.not_after FROM manifests m WHERE m.system_id = s.id ORDER BY m.generation DESC LIMIT 1) AS latest_not_after
                                   FROM systems s JOIN tenants t ON t.id = s.tenant_id
@@ -51,13 +51,13 @@ final class Compiler
             } else {
                 continue;
             }
-            $this->signOne($s['id'], $s['tenant_slug'], $gen);
+            $this->signOne($s['id'], $s['tenant_slug'], $gen, $s['mode']);
             $signed++;
         }
         return $signed;
     }
 
-    public function signOne(string $systemId, string $tenant, int $generation): void
+    public function signOne(string $systemId, string $tenant, int $generation, string $mode = 'enforce'): void
     {
         $now = Util::now();
         $manifest = [
@@ -69,6 +69,10 @@ final class Compiler
             'not_after' => $now->modify('+' . self::LIFETIME_DAYS . ' days')->format('Y-m-d\TH:i:s\Z'),
             'resources' => [],
         ];
+        if ($mode === 'observe') {
+            // The agent changes nothing while observing; it only reports.
+            $manifest['mode'] = 'observe';
+        }
         $sm = $this->signer->signManifest($manifest);
         // The signer may shorten the lifetime to that of its key certificate;
         // record what was actually signed.

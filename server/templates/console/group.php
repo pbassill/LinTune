@@ -17,3 +17,20 @@
   <?php endforeach; ?>
   </tbody>
 </table></div>
+
+<?php if ($spread['members'] >= 2): ?>
+<h2 class="h5 mt-4">What these systems have in common</h2>
+<p class="small">Across <?= e($spread['members']) ?> systems, <?= e($spread['common']) ?> packages are installed everywhere at the same version. Below are the packages whose versions differ, and those that most but not all members have: usually the quickest way to see what a group's real standard is.</p>
+<div class="row g-4">
+  <div class="col-xl-6"><div class="card"><div class="card-header">Versions that differ</div>
+    <div class="lt-scroll"><table class="table table-sm small mb-0"><thead><tr><th scope="col">Package</th><th scope="col">Versions (systems)</th></tr></thead><tbody>
+    <?php if (!$spread['versions']): ?><tr><td colspan="2" class="text-body-secondary">None.</td></tr><?php endif; ?>
+    <?php foreach ($spread['versions'] as $v): ?><tr><td class="font-monospace"><?= e($v['name']) ?></td><td class="font-monospace"><?php foreach ($v['versions'] as $ver => $c): ?><?= e($ver) ?> (<?= e($c) ?>)<br><?php endforeach; ?></td></tr><?php endforeach; ?>
+    </tbody></table></div></div></div>
+  <div class="col-xl-6"><div class="card"><div class="card-header">Installed on most but not all</div>
+    <div class="lt-scroll"><table class="table table-sm small mb-0"><thead><tr><th scope="col">Package</th><th scope="col">Have</th><th scope="col">Missing</th></tr></thead><tbody>
+    <?php if (!$spread['partial']): ?><tr><td colspan="3" class="text-body-secondary">None.</td></tr><?php endif; ?>
+    <?php foreach ($spread['partial'] as $v): ?><tr><td class="font-monospace"><?= e($v['name']) ?></td><td><?= e($v['have']) ?></td><td><?= e($v['missing']) ?></td></tr><?php endforeach; ?>
+    </tbody></table></div></div></div>
+</div>
+<?php endif; ?>

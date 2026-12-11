@@ -133,10 +133,10 @@ final class AgentApi
             $class = ($facts['class'] ?? '') === 'workstation' ? 'workstation' : 'server';
             $status = (int) $tok['pre_approved'] === 1 ? 'active' : 'pending';
             $this->db->prepare('INSERT INTO systems (id, tenant_id, hostname, machine_id, product_serial, status, class, os_pretty, os_version, kernel, agent_version,
-                                enrolled_at, enrolled_with, approved_at, desired_generation) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                                enrolled_at, enrolled_with, approved_at, desired_generation, mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
                 ->execute([$systemId, $tok['tenant_id'], $str('hostname', 255), $str('machine_id', 64), $str('product_serial', 128), $status, $class,
                            $str('os_pretty', 200), $str('os_version', 32), $str('kernel', 128), $str('agent_version', 32),
-                           Util::sql($now), $tok['id'], $status === 'active' ? Util::sql($now) : null, $status === 'active' ? 1 : 0]);
+                           Util::sql($now), $tok['id'], $status === 'active' ? Util::sql($now) : null, $status === 'active' ? 1 : 0, $tok['mode']]);
             $this->storeCertificate($systemId, $cert);
             $this->db->prepare('UPDATE enrolment_tokens SET uses = uses + 1 WHERE id = ?')->execute([$tok['id']]);
             if ($tok['group_id'] !== null) {
@@ -274,7 +274,7 @@ final class AgentApi
         $in = $req->json();
         $gen = $in['generation'] ?? null;
         $status = $in['status'] ?? null;
-        if (!is_int($gen) || $gen < 0 || !in_array($status, ['applied', 'failed', 'refused'], true)) {
+        if (!is_int($gen) || $gen < 0 || !in_array($status, ['applied', 'observed', 'failed', 'refused'], true)) {
             throw new HttpError(400, 'the report is malformed');
         }
         $this->db->beginTransaction();

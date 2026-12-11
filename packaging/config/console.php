@@ -18,4 +18,11 @@ return array_replace_recursive(require __DIR__ . '/common.php', [
     // Encrypts administrators' authenticator secrets at rest. 32 random bytes, base64:
     //   php -r 'echo base64_encode(random_bytes(32)), "\n";'
     'secret_box_key' => '',
+    // Encrypts notification channel secrets (Matrix tokens, webhook secrets).
+    // The same value goes in worker.php, which sends the notifications.
+    'notify_key' => '',
+    // SHA-256 (hex) of the bearer token a Prometheus scraper presents at
+    // /api/v1/metrics; leave empty to turn the endpoint off. To make one:
+    //   t=$(openssl rand -hex 32); echo "$t" > scraper.token; printf %s "$t" | sha256sum
+    'metrics_token_sha256' => '',
 ]);

@@ -16,6 +16,8 @@ use LinTune\Core\Db;
 use LinTune\Core\Signer;
 use LinTune\Core\Valkey;
 use LinTune\Domain\Compiler;
+use LinTune\Domain\Monitor;
+use LinTune\Domain\Notifier;
 
 $once = in_array('--once', $argv, true);
 $stop = false;
@@ -32,15 +34,23 @@ do {
         $c = new Compiler($db, $signer);
         $n = $c->run();
         $c->tidy();
-        // The console cannot reach the signing service, by design; the worker
-        // records what it sees so that the health check can report it.
-        try {
-            $head = $signer->logHead();
-            $beat = ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'signer' => true, 'signing_log_entries' => (int) ($head['count'] ?? 0)];
-        } catch (Throwable) {
-            $beat = ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'signer' => false];
+        // Checks run once a minute; their measurements form the heartbeat that
+        // the health check and the metrics read, since the console cannot
+        // reach the signing service itself.
+        $v = Valkey::instance();
+        $last = (int) ($v->get('monitor:last') ?? 0);
+        if ($once || time() - $last >= 60) {
+            $beat = ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'unix' => time()] + (new Monitor($db, $signer))->run();
+            $v->setex('worker:heartbeat', 180, json_encode($beat));
+            $v->setex('monitor:last', 3600, (string) time());
+        } else {
+            $beat = json_decode((string) $v->get('worker:heartbeat'), true) ?: [];
+            $v->setex('worker:heartbeat', 180, json_encode(['at' => gmdate('Y-m-d\TH:i:s\Z'), 'unix' => time()] + $beat));
         }
-        Valkey::instance()->setex('worker:heartbeat', 120, json_encode($beat));
+        $sent = (new Notifier($db))->run();
+        if ($sent > 0) {
+            fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " sent {$sent} notification(s)\n");
+        }
         if ($n > 0 || $once) {
             fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " signed {$n} manifest(s)\n");
         }
