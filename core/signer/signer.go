@@ -10,10 +10,13 @@ package signer
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,11 +24,15 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/pbassill/lintune/core/pki"
 	"github.com/pbassill/lintune/core/protocol"
+	"github.com/pbassill/lintune/core/resources"
+	"golang.org/x/crypto/ssh"
 )
 
 // Config is read from /etc/lintune/signer.json.
@@ -45,12 +52,17 @@ type Config struct {
 type TenantConfig struct {
 	OnlineKey string `json:"online_key"`
 	KeyCert   string `json:"keycert"`
+	// SSHUserCA is the tenant's SSH user certificate authority key, made by
+	// "lintune-rootkey ssh-ca-init". Optional: without it no SSH
+	// certificates are issued for the tenant.
+	SSHUserCA string `json:"ssh_user_ca,omitempty"`
 }
 
 type tenantKeys struct {
 	key     ed25519.PrivateKey
 	keycert *protocol.Envelope
 	kc      *protocol.KeyCert
+	sshCA   ssh.Signer
 }
 
 // Service is a running signer.
@@ -123,7 +135,21 @@ func Load(cfg Config) (*Service, error) {
 		if !pub.Equal(key.Public()) {
 			return nil, fmt.Errorf("keycert for %s does not certify its online key", tenant)
 		}
-		s.tenants[tenant] = &tenantKeys{key: key, keycert: &env, kc: kc}
+		tk := &tenantKeys{key: key, keycert: &env, kc: kc}
+		if tc.SSHUserCA != "" {
+			raw, err := os.ReadFile(tc.SSHUserCA)
+			if err != nil {
+				return nil, err
+			}
+			seed, err := pki.DecodeSeed(raw)
+			if err != nil {
+				return nil, fmt.Errorf("ssh ca for %s: %w", tenant, err)
+			}
+			if tk.sshCA, err = ssh.NewSignerFromKey(seed); err != nil {
+				return nil, err
+			}
+		}
+		s.tenants[tenant] = tk
 	}
 	if s.log, err = openLog(cfg.Log); err != nil {
 		return nil, err
@@ -145,6 +171,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/trust", s.handleTrust)
 	mux.HandleFunc("POST /v1/manifest", s.handleManifest)
 	mux.HandleFunc("POST /v1/certificate", s.handleCertificate)
+	mux.HandleFunc("POST /v1/ssh-certificate", s.handleSSHCertificate)
 	mux.HandleFunc("GET /v1/log/head", s.handleLogHead)
 	return mux
 }
@@ -171,6 +198,9 @@ type TrustResponse struct {
 	TrustStatement *protocol.Envelope            `json:"trust_statement,omitempty"`
 	KeyCerts       map[string]*protocol.Envelope `json:"keycerts"`
 	CAPEM          string                        `json:"ca_pem"`
+	// SSHUserCAs gives each tenant's SSH certificate authority public key,
+	// in authorized_keys form, for the SSH policy LinTune delivers.
+	SSHUserCAs map[string]string `json:"ssh_user_cas"`
 }
 
 func (s *Service) handleTrust(w http.ResponseWriter, _ *http.Request) {
@@ -178,7 +208,13 @@ func (s *Service) handleTrust(w http.ResponseWriter, _ *http.Request) {
 	for t, k := range s.tenants {
 		kcs[t] = k.keycert
 	}
-	writeJSON(w, http.StatusOK, TrustResponse{Roots: s.roots, TrustStatement: s.trust, KeyCerts: kcs, CAPEM: string(pki.CertPEM(s.ca))})
+	cas := map[string]string{}
+	for t, k := range s.tenants {
+		if k.sshCA != nil {
+			cas[t] = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k.sshCA.PublicKey())))
+		}
+	}
+	writeJSON(w, http.StatusOK, TrustResponse{Roots: s.roots, TrustStatement: s.trust, KeyCerts: kcs, CAPEM: string(pki.CertPEM(s.ca)), SSHUserCAs: cas})
 }
 
 // ManifestRequest asks for a manifest to be signed.
@@ -210,11 +246,16 @@ func (s *Service) handleManifest(w http.ResponseWriter, r *http.Request) {
 	if m.NotAfter.After(tk.kc.NotAfter) {
 		m.NotAfter = tk.kc.NotAfter
 	}
-	// Phase 1 carries no resources. From phase 7, every resource revision
-	// must carry approvals that this service verifies itself before signing.
-	if len(m.Resources) > 0 {
-		fail(w, http.StatusUnprocessableEntity, errors.New("resources require verified approvals, which this release does not yet accept"))
-		return
+	// Every resource must be of a known kind and obey that kind's rules,
+	// whatever the server asks: no account with root's ID or outside
+	// LinTune's ranges, no sudo for anyone but the sysadmin group, no
+	// command without a password. From phase 7, revisions must also carry
+	// approvals that this service verifies itself.
+	for _, res := range m.Resources {
+		if _, err := resources.Validate(res.Kind, res.ID, res.Spec); err != nil {
+			fail(w, http.StatusUnprocessableEntity, fmt.Errorf("resource %s/%s: %w", res.Kind, res.ID, err))
+			return
+		}
 	}
 	env, err := protocol.Sign(protocol.TypeManifest, m, tk.key)
 	if err != nil {
@@ -222,7 +263,7 @@ func (s *Service) handleManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.log.append(logEntry{Kind: "manifest", Tenant: m.Tenant, Subject: m.SystemID,
-		Detail: fmt.Sprintf("generation=%d", m.Generation), KeyID: env.KeyID, Digest: env.PayloadDigest()}); err != nil {
+		Detail: fmt.Sprintf("generation=%d resources=%d mode=%s", m.Generation, len(m.Resources), m.Mode), KeyID: env.KeyID, Digest: env.PayloadDigest()}); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -278,6 +319,92 @@ func (s *Service) handleCertificate(w http.ResponseWriter, r *http.Request) {
 		CertificatePEM: string(pki.CertPEM(cert)), CAPEM: string(pki.CertPEM(s.ca)),
 		SHA256: sum, Serial: cert.SerialNumber.Text(16), NotAfter: cert.NotAfter.UTC(),
 	})
+}
+
+// SSHCertificateRequest asks for an SSH user certificate for an
+// administrative account's hardware-backed key.
+type SSHCertificateRequest struct {
+	Tenant          string `json:"tenant"`
+	PublicKey       string `json:"public_key"`
+	Principal       string `json:"principal"`
+	KeyID           string `json:"key_id"`
+	ValiditySeconds int    `json:"validity_seconds"`
+}
+
+// SSHCertificateResponse returns the certificate in authorized_keys form.
+type SSHCertificateResponse struct {
+	Certificate string    `json:"certificate"`
+	Serial      uint64    `json:"serial"`
+	ValidBefore time.Time `json:"valid_before"`
+}
+
+var (
+	adminPrincipalRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,27}-adm$`)
+	sshKeyIDRE       = regexp.MustCompile(`^[A-Za-z0-9@._:+-]{1,120}$`)
+)
+
+// handleSSHCertificate certifies an administrative account's SSH key. Only
+// hardware-backed (security key) types are accepted, the certificate
+// requires the key's PIN to be verified at every use, permits only a
+// terminal, and lasts at most a day.
+func (s *Service) handleSSHCertificate(w http.ResponseWriter, r *http.Request) {
+	var req SSHCertificateRequest
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	tk, ok := s.tenants[req.Tenant]
+	if !ok || tk.sshCA == nil {
+		fail(w, http.StatusUnprocessableEntity, errors.New("no SSH certificate authority for this tenant"))
+		return
+	}
+	if !adminPrincipalRE.MatchString(req.Principal) {
+		fail(w, http.StatusUnprocessableEntity, errors.New("SSH certificates are issued only to administrative accounts"))
+		return
+	}
+	if !sshKeyIDRE.MatchString(req.KeyID) {
+		fail(w, http.StatusUnprocessableEntity, errors.New("invalid key id"))
+		return
+	}
+	if req.ValiditySeconds < 60 || req.ValiditySeconds > 86400 {
+		fail(w, http.StatusUnprocessableEntity, errors.New("validity must be between a minute and a day"))
+		return
+	}
+	pub, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(req.PublicKey))
+	if err != nil || len(bytes.TrimSpace(rest)) != 0 {
+		fail(w, http.StatusUnprocessableEntity, errors.New("public key could not be read"))
+		return
+	}
+	if t := pub.Type(); t != ssh.KeyAlgoSKED25519 && t != ssh.KeyAlgoSKECDSA256 {
+		fail(w, http.StatusUnprocessableEntity, errors.New("only hardware-backed (sk-) keys are certified"))
+		return
+	}
+	var serialBytes [8]byte
+	if _, err := rand.Read(serialBytes[:]); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	now := s.now()
+	cert := &ssh.Certificate{
+		Key: pub, Serial: binary.BigEndian.Uint64(serialBytes[:]), CertType: ssh.UserCert,
+		KeyId: req.KeyID, ValidPrincipals: []string{req.Principal},
+		ValidAfter: uint64(now.Add(-5 * time.Minute).Unix()), ValidBefore: uint64(now.Add(time.Duration(req.ValiditySeconds) * time.Second).Unix()),
+		Permissions: ssh.Permissions{
+			CriticalOptions: map[string]string{"verify-required": ""},
+			Extensions:      map[string]string{"permit-pty": ""},
+		},
+	}
+	if err := cert.SignCert(rand.Reader, tk.sshCA); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.log.append(logEntry{Kind: "ssh-certificate", Tenant: req.Tenant, Subject: req.Principal,
+		Detail: fmt.Sprintf("serial=%d key=%s id=%s", cert.Serial, ssh.FingerprintSHA256(pub), req.KeyID), Digest: ssh.FingerprintSHA256(cert)}); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, SSHCertificateResponse{Certificate: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(cert))),
+		Serial: cert.Serial, ValidBefore: time.Unix(int64(cert.ValidBefore), 0).UTC()})
 }
 
 func (s *Service) handleLogHead(w http.ResponseWriter, _ *http.Request) {

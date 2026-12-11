@@ -25,6 +25,7 @@ import (
 	"github.com/pbassill/lintune/core/pki"
 	"github.com/pbassill/lintune/core/protocol"
 	"github.com/pbassill/lintune/core/shamir"
+	"golang.org/x/crypto/ssh"
 )
 
 const usage = `lintune-rootkey: root key ceremony for LinTune
@@ -36,6 +37,7 @@ Commands:
   ca-init         create the transport certificate authority
   server-cert     issue the server's TLS certificate from the authority
   trust-statement sign the statement telling agents which authority to trust (needs a quorum)
+  ssh-ca-init     create a tenant's SSH user certificate authority key
 
 Run "lintune-rootkey COMMAND -h" for the options of a command.
 `
@@ -59,6 +61,8 @@ func main() {
 		err = cmdServerCert(os.Args[2:])
 	case "trust-statement":
 		err = cmdTrustStatement(os.Args[2:])
+	case "ssh-ca-init":
+		err = cmdSSHCAInit(os.Args[2:])
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -211,6 +215,32 @@ func cmdOnlineKey(args []string) error {
 		return err
 	}
 	fmt.Printf("public key: %s\nkey id: %s\n", protocol.EncodePublicKey(pub), protocol.KeyID(pub))
+	return nil
+}
+
+// cmdSSHCAInit makes a tenant's SSH user certificate authority key. It is
+// held by the signing service, which certifies administrative accounts'
+// hardware-backed SSH keys with it; managed systems trust its public half
+// through the signed SSH policy.
+func cmdSSHCAInit(args []string) error {
+	fs := flag.NewFlagSet("ssh-ca-init", flag.ExitOnError)
+	out := fs.String("out", "", "file to write the private key to")
+	_ = fs.Parse(args)
+	if *out == "" {
+		return errors.New("-out is required")
+	}
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	if err := pki.WriteSecret(*out, pki.EncodeSeed(priv)); err != nil {
+		return err
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("SSH user certificate authority: %s", ssh.MarshalAuthorizedKey(signer.PublicKey()))
 	return nil
 }
 
