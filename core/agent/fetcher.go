@@ -116,6 +116,11 @@ func (f *Fetcher) Cycle() error {
 
 	if hb.InventoryDue || f.now().Sub(f.state.LastInventory) > InventoryInterval {
 		inv := CollectInventory()
+		// What only root can read, left by the applier for this account.
+		var pf PrivilegedFacts
+		if readJSON(f.p.PrivilegedFacts(), &pf) == nil {
+			inv.Facts["privileged"] = pf
+		}
 		if err := f.c.do("POST", "/agent/v1/inventory", inv, nil); err != nil {
 			return fmt.Errorf("inventory: %w", err)
 		}
@@ -148,7 +153,7 @@ func (f *Fetcher) fetchManifest(current uint64) error {
 // Result is written by the applier for each generation it acts on.
 type Result struct {
 	Generation uint64           `json:"generation"`
-	Status     string           `json:"status"` // applied, failed, refused
+	Status     string           `json:"status"` // applied, observed, failed, refused
 	Detail     string           `json:"detail,omitempty"`
 	At         time.Time        `json:"at"`
 	Resources  []ResourceResult `json:"resources"`

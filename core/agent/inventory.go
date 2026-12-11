@@ -178,8 +178,11 @@ func dpkgPackages(path string) []Package {
 	return out
 }
 
-func localAccounts() []Account {
-	f, err := os.Open("/etc/passwd")
+func localAccounts() []Account { return readAccounts("/etc/passwd") }
+
+// readAccounts parses a passwd file.
+func readAccounts(path string) []Account {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
@@ -294,32 +297,36 @@ func CollectInventory() Inventory {
 	pkgs := dpkgPackages("/var/lib/dpkg/status")
 	_, rebootRequired := os.Stat("/var/run/reboot-required")
 	facts := map[string]any{
-		"collected_at":    time.Now().UTC().Format(time.RFC3339),
-		"agent_version":   Version,
-		"hostname":        hostname,
-		"machine_id":      readTrim("/etc/machine-id"),
-		"os_id":           osr["ID"],
-		"os_name":         osr["NAME"],
-		"os_version":      osr["VERSION_ID"],
-		"os_pretty":       osr["PRETTY_NAME"],
-		"os_codename":     osr["VERSION_CODENAME"],
-		"kernel":          utsString(uts.Release),
-		"architecture":    runtime.GOARCH,
-		"cpu_model":       cpuModel(),
-		"cpu_count":       runtime.NumCPU(),
-		"memory_kb":       memTotalKB(),
-		"uptime_seconds":  uptimeSeconds(),
-		"secure_boot":     secureBoot(),
-		"reboot_required": rebootRequired == nil,
-		"class":           classify(pkgs),
-		"block_devices":   blockDevices(),
-		"interfaces":      interfaces(),
-		"listening_ports": listeningPorts(),
-		"local_accounts":  localAccounts(),
-		"package_count":   len(pkgs),
-		"product_serial":  readTrim("/sys/class/dmi/id/product_serial"),
-		"product_name":    readTrim("/sys/class/dmi/id/product_name"),
-		"vendor":          readTrim("/sys/class/dmi/id/sys_vendor"),
+		"collected_at":     time.Now().UTC().Format(time.RFC3339),
+		"agent_version":    Version,
+		"hostname":         hostname,
+		"machine_id":       readTrim("/etc/machine-id"),
+		"os_id":            osr["ID"],
+		"os_name":          osr["NAME"],
+		"os_version":       osr["VERSION_ID"],
+		"os_pretty":        osr["PRETTY_NAME"],
+		"os_codename":      osr["VERSION_CODENAME"],
+		"kernel":           utsString(uts.Release),
+		"architecture":     runtime.GOARCH,
+		"cpu_model":        cpuModel(),
+		"cpu_count":        runtime.NumCPU(),
+		"memory_kb":        memTotalKB(),
+		"uptime_seconds":   uptimeSeconds(),
+		"secure_boot":      secureBoot(),
+		"reboot_required":  rebootRequired == nil,
+		"class":            classify(pkgs),
+		"block_devices":    blockDevices(),
+		"interfaces":       interfaces(),
+		"listening_ports":  listeningPorts(),
+		"local_accounts":   localAccounts(),
+		"package_count":    len(pkgs),
+		"product_serial":   readTrim("/sys/class/dmi/id/product_serial"),
+		"product_name":     readTrim("/sys/class/dmi/id/product_name"),
+		"vendor":           readTrim("/sys/class/dmi/id/sys_vendor"),
+		"services":         services(),
+		"apt_sources":      aptSources(),
+		"management_tools": managementTools(pkgs),
+		"managed_files":    managedFiles("/etc"),
 	}
 	return Inventory{Facts: facts, Packages: pkgs}
 }
