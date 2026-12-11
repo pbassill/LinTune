@@ -8,9 +8,12 @@ namespace LinTune\Core;
 /** Renders PHP templates. Every value is escaped with e() at the point of output. */
 final class View
 {
+    /** Which set of templates: the console's or the portal's. */
+    public static string $area = 'console';
+
     public static function render(string $template, array $vars = [], ?string $layout = 'layout'): string
     {
-        $dir = __DIR__ . '/../../templates/console/';
+        $dir = __DIR__ . '/../../templates/' . (self::$area === 'portal' ? 'portal' : 'console') . '/';
         $body = self::capture($dir . $template . '.php', $vars);
         if ($layout === null) {
             return $body;

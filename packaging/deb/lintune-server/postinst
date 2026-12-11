@@ -3,14 +3,15 @@
 set -e
 if [ "$1" = configure ]; then
     getent group lintune-signclients >/dev/null || addgroup --system --quiet lintune-signclients
-    for u in lintune-console lintune-agentapi lintune-worker; do
+    for u in lintune-console lintune-agentapi lintune-worker lintune-portal; do
         if ! getent passwd "$u" >/dev/null; then
             adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin --quiet "$u"
         fi
         # Rate limits and caches live in Valkey, reached over its socket.
         if getent group valkey >/dev/null; then adduser --quiet "$u" valkey >/dev/null; fi
     done
-    # Only the agent API and the worker may ask the signing service for anything.
+    # Only the agent API and the worker may ask the signing service for anything;
+    # the console and the portal never can.
     adduser --quiet lintune-agentapi lintune-signclients >/dev/null
     adduser --quiet lintune-worker lintune-signclients >/dev/null
     install -d -m 0755 /etc/lintune /var/lib/lintune /var/lib/lintune/repo

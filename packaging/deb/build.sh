@@ -104,7 +104,7 @@ mkdir -p "$R/usr/share/lintune"
     | grep -zv -e '^server/tests/' -e '^server/phpunit.xml$' -e '^server/composer\.' -e '^server/.gitignore$' \
     | sort -z | xargs -0 -I{} install -D -m 0644 {} "$R/usr/share/lintune/{}")
 chmod 0755 "$R"/usr/share/lintune/server/bin/* "$R/usr/share/lintune/server/resources/lintune-bootstrap"
-for f in lintune-common.conf lintune-agent.conf lintune-console.conf setup-instances.sh; do install -D -m 0644 "$REPO/packaging/apache/$f" "$R/usr/share/lintune/apache/$f"; done
+for f in lintune-common.conf lintune-agent.conf lintune-console.conf lintune-portal.conf setup-instances.sh; do install -D -m 0644 "$REPO/packaging/apache/$f" "$R/usr/share/lintune/apache/$f"; done
 chmod 0755 "$R/usr/share/lintune/apache/setup-instances.sh"
 for f in grants.sql.in grants-app.sql; do install -D -m 0644 "$REPO/packaging/mysql/$f" "$R/usr/share/lintune/mysql/$f"; done
 for f in "$REPO"/packaging/config/*.php; do install -D -m 0644 "$f" "$R/usr/share/lintune/config/$(basename "$f")"; done
