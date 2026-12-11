@@ -222,7 +222,8 @@ drive portal "$SID" "$W"
 drive approvals "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once
 GEN=$(ls /var/lib/lintune/results/result-*.json | sort | tail -1)
-expect "the signed manifest carries the identity, and the agent applies it" "jq -e '.status==\"applied\"' $GEN >/dev/null"
+expect "the signed manifest carries the identity, and the agent applies it" \
+    "jq -e '.status==\"applied\"' $GEN >/dev/null || { jq -c '.resources[] | select(.outcome != \"unchanged\" and .outcome != \"changed\")' $GEN; getent group sysadmin 64999 bob-adm 60000; getent passwd bob-adm 60000; false; }"
 expect "people's accounts are made with their own IDs" "[ \"\$(getent passwd alice | cut -d: -f3,7)\" = 20001:/bin/bash ] && [ \"\$(getent passwd bob-adm | cut -d: -f3)\" = 60000 ]"
 expect "an everyday account is in its user group and never in sysadmin" "id -nG alice | grep -qw engineers && ! id -nG alice | grep -qw sysadmin"
 expect "the administrative account is in sysadmin, ID 64999" "id -nG bob-adm | grep -qw sysadmin && [ \"\$(getent group sysadmin | cut -d: -f3)\" = 64999 ]"
