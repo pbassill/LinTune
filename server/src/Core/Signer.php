@@ -1,0 +1,71 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+declare(strict_types=1);
+
+namespace LinTune\Core;
+
+/**
+ * Client for the signing service, which listens on a Unix socket. The web
+ * application holds no signing key; it can only ask, and the signer checks
+ * every request for itself.
+ */
+final class Signer
+{
+    public function __construct(private ?string $socket = null)
+    {
+        $this->socket ??= (string) Config::get('signer_socket', '/run/lintune/signer.sock');
+    }
+
+    private function call(string $method, string $path, ?array $body = null): array
+    {
+        $ch = curl_init('http://signer' . $path);
+        $opts = [
+            CURLOPT_UNIX_SOCKET_PATH => $this->socket,
+            CURLOPT_RETURNTRANSFER   => true,
+            CURLOPT_CUSTOMREQUEST    => $method,
+            CURLOPT_TIMEOUT          => 10,
+            CURLOPT_HTTPHEADER       => ['Content-Type: application/json', 'Accept: application/json'],
+        ];
+        if ($body !== null) {
+            $opts[CURLOPT_POSTFIELDS] = Util::json($body);
+        }
+        curl_setopt_array($ch, $opts);
+        $raw = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        if ($raw === false) {
+            throw new \RuntimeException('the signing service is not reachable: ' . $err);
+        }
+        $data = json_decode((string) $raw, true);
+        if (!is_array($data)) {
+            throw new \RuntimeException('the signing service returned an unreadable response');
+        }
+        if ($status !== 200) {
+            throw new \RuntimeException('the signing service refused: ' . ($data['error'] ?? ('status ' . $status)));
+        }
+        return $data;
+    }
+
+    public function trust(): array
+    {
+        return $this->call('GET', '/v1/trust');
+    }
+
+    /** Signs a manifest; returns the SignedManifest structure. */
+    public function signManifest(array $manifest): array
+    {
+        return $this->call('POST', '/v1/manifest', ['manifest' => $manifest]);
+    }
+
+    public function issueCertificate(string $tenant, string $systemId, string $csrPem): array
+    {
+        return $this->call('POST', '/v1/certificate', ['tenant' => $tenant, 'system_id' => $systemId, 'csr_pem' => $csrPem]);
+    }
+
+    public function logHead(): array
+    {
+        return $this->call('GET', '/v1/log/head');
+    }
+}

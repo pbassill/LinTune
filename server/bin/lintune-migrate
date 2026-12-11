@@ -1,0 +1,35 @@
+#!/usr/bin/env php
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Applies database migrations in order, using the migrate account, which is
+// the only account with DDL rights. Each migration is recorded once.
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+require __DIR__ . '/../bootstrap.php';
+
+use LinTune\Core\Db;
+
+$db = Db::connect('migrate');
+$db->exec('CREATE TABLE IF NOT EXISTS schema_migrations (name VARCHAR(190) NOT NULL PRIMARY KEY, applied_at DATETIME(6) NOT NULL) ENGINE=InnoDB');
+$done = $db->query('SELECT name FROM schema_migrations')->fetchAll(PDO::FETCH_COLUMN);
+$files = glob(__DIR__ . '/../migrations/*.sql');
+sort($files);
+foreach ($files as $file) {
+    $name = basename($file);
+    if (in_array($name, $done, true)) {
+        continue;
+    }
+    $sql = (string) file_get_contents($file);
+    $sql = preg_replace('/^\s*--.*$/m', '', $sql);
+    foreach (array_filter(array_map('trim', explode(';', $sql))) as $stmt) {
+        $db->exec($stmt);
+    }
+    $db->prepare('INSERT INTO schema_migrations (name, applied_at) VALUES (?, UTC_TIMESTAMP(6))')->execute([$name]);
+    fwrite(STDOUT, "applied {$name}\n");
+}
+fwrite(STDOUT, "schema is up to date\n");

@@ -1,0 +1,46 @@
+#!/usr/bin/env php
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The LinTune background worker: compiles and signs manifests and tidies up.
+// Usage: lintune-worker [--once]
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+require __DIR__ . '/../bootstrap.php';
+
+use LinTune\Core\Db;
+use LinTune\Core\Signer;
+use LinTune\Domain\Compiler;
+
+$once = in_array('--once', $argv, true);
+$stop = false;
+if (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    pcntl_signal(SIGTERM, function () use (&$stop) { $stop = true; });
+    pcntl_signal(SIGINT, function () use (&$stop) { $stop = true; });
+}
+
+do {
+    try {
+        $db = Db::connect('worker');
+        $c = new Compiler($db, new Signer());
+        $n = $c->run();
+        $c->tidy();
+        if ($n > 0 || $once) {
+            fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " signed {$n} manifest(s)\n");
+        }
+        $db = null;
+    } catch (Throwable $t) {
+        fwrite(STDERR, gmdate('Y-m-d\TH:i:s\Z') . ' worker error: ' . $t->getMessage() . "\n");
+        if ($once) {
+            exit(1);
+        }
+    }
+    for ($i = 0; !$once && !$stop && $i < 15; $i++) {
+        sleep(1);
+    }
+} while (!$once && !$stop);

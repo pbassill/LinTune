@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Command lintune-agent is the LinTune agent. It runs as two services:
+// "fetcher", unprivileged, the only part that talks to the server; and
+// "applier", privileged, with no network, acting only on verified manifests.
+// "enrol" registers the system and must be run once as root.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/pbassill/lintune/core/agent"
+)
+
+func main() {
+	log.SetFlags(0)
+	if len(os.Args) < 2 {
+		usage()
+	}
+	p := agent.DefaultPaths()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	if (os.Args[1] == "fetcher" || os.Args[1] == "fetcher-once") && os.Geteuid() == 0 && p.Root == "" {
+		log.Fatal("the fetcher must not run as root; it runs as the lintune account")
+	}
+
+	switch os.Args[1] {
+	case "enrol", "enroll":
+		fs := flag.NewFlagSet("enrol", flag.ExitOnError)
+		token := fs.String("token", "", "enrolment token (or set LINTUNE_TOKEN)")
+		_ = fs.Parse(os.Args[2:])
+		if *token == "" {
+			*token = os.Getenv("LINTUNE_TOKEN")
+		}
+		if *token == "" {
+			log.Fatal("an enrolment token is required: lintune-agent enrol -token lt1....")
+		}
+		if os.Geteuid() != 0 && p.Root == "" {
+			log.Fatal("enrolment must be run as root")
+		}
+		resp, err := agent.Enrol(p, *token, agent.EnrolmentFacts())
+		if err != nil {
+			log.Fatalf("enrolment failed: %v", err)
+		}
+		fmt.Printf("Enrolled as system %s in tenant %s.\n", resp.SystemID, resp.Tenant)
+		if resp.Status == "pending" {
+			fmt.Println("The system is waiting for an administrator to approve it in the LinTune console.")
+		}
+		fmt.Println("Start the agent with: systemctl enable --now lintune-fetcher lintune-applier")
+	case "fetcher":
+		f, err := agent.NewFetcher(p)
+		if err != nil {
+			log.Fatal(err)
+		}
+		f.Run(ctx)
+	case "fetcher-once":
+		f, err := agent.NewFetcher(p)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := f.Cycle(); err != nil {
+			log.Fatal(err)
+		}
+	case "applier":
+		a, err := agent.NewApplier(p)
+		if err != nil {
+			log.Fatal(err)
+		}
+		a.Run(ctx)
+	case "applier-once":
+		a, err := agent.NewApplier(p)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if _, err := a.Step(); err != nil {
+			log.Fatal(err)
+		}
+	case "version":
+		fmt.Println(agent.Version)
+	default:
+		usage()
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: lintune-agent enrol|fetcher|applier|version")
+	os.Exit(2)
+}

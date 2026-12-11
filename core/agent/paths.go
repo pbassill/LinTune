@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package agent implements the LinTune agent: an unprivileged fetcher that is
+// the only part to speak to the server, and a privileged applier that has no
+// network at all and acts only on manifests it has verified for itself.
+package agent
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+// Version is set at build time.
+var Version = "0.1.0-dev"
+
+// Paths locates the agent's files. Every path can be moved under a prefix by
+// setting LINTUNE_ROOT, which the tests use.
+type Paths struct {
+	Root string
+}
+
+// DefaultPaths returns the paths for this host.
+func DefaultPaths() Paths { return Paths{Root: os.Getenv("LINTUNE_ROOT")} }
+
+func (p Paths) j(parts ...string) string { return filepath.Join(append([]string{p.Root}, parts...)...) }
+
+// Root-owned configuration, readable by the fetcher.
+func (p Paths) ConfigDir() string   { return p.j("/etc/lintune") }
+func (p Paths) AgentConfig() string { return p.j("/etc/lintune/agent.json") }
+func (p Paths) TrustFile() string   { return p.j("/etc/lintune/trust.json") }
+func (p Paths) CAFile() string      { return p.j("/etc/lintune/ca.pem") }
+
+// State.
+func (p Paths) StateDir() string   { return p.j("/var/lib/lintune") }
+func (p Paths) FetcherDir() string { return p.j("/var/lib/lintune/fetcher") } // lintune, 0700
+func (p Paths) SpoolDir() string   { return p.j("/var/lib/lintune/spool") }   // lintune, 0755
+func (p Paths) ResultsDir() string { return p.j("/var/lib/lintune/results") } // root:lintune, 0750
+func (p Paths) ApplierDir() string { return p.j("/var/lib/lintune/applier") } // root, 0700
+func (p Paths) StatusDir() string  { return p.j("/var/lib/lintune/status") }  // lintune, 0755
+
+func (p Paths) KeyFile() string       { return filepath.Join(p.FetcherDir(), "key.pem") }
+func (p Paths) CertFile() string      { return filepath.Join(p.FetcherDir(), "cert.pem") }
+func (p Paths) FetcherState() string  { return filepath.Join(p.FetcherDir(), "state.json") }
+func (p Paths) SpoolManifest() string { return filepath.Join(p.SpoolDir(), "manifest.json") }
+func (p Paths) ApplierState() string  { return filepath.Join(p.ApplierDir(), "state.json") }
+func (p Paths) FetcherStatus() string { return filepath.Join(p.StatusDir(), "fetcher.json") }
+func (p Paths) ApplierStatus() string { return filepath.Join(p.ResultsDir(), "applier-status.json") }
+
+// AgentConfig is written at enrolment.
+type AgentConfig struct {
+	ServerURL  string `json:"server_url"`
+	ServerName string `json:"server_name"`
+	Tenant     string `json:"tenant"`
+	SystemID   string `json:"system_id"`
+}
+
+func readJSON(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+// writeAtomic writes a file by renaming a temporary file into place, so that
+// a reader never sees a partial file.
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(mode); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func writeJSONAtomic(path string, v any, mode os.FileMode) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, append(b, '\n'), mode)
+}

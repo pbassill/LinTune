@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Compiles manifests, has them signed, and tidies up.
+
+[Unit]
+Description=LinTune worker
+Documentation=https://github.com/pbassill/LinTune
+After=mysql.service lintune-signer.service
+Wants=lintune-signer.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+Environment=LINTUNE_CONFIG=/etc/lintune/server.php
+ExecStart=/usr/bin/php /usr/share/lintune/server/bin/lintune-worker
+Restart=always
+RestartSec=10
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

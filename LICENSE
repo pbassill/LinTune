@@ -1,0 +1,30 @@
+LinTune is distributed under two licences.
+
+The agent, the protocol library, the PKI and secret-sharing libraries, the
+local "lintune" command and the documentation are licensed under the Apache
+License, Version 2.0 (LICENSES/Apache-2.0.txt). These are:
+
+    core/protocol/        core/shamir/        core/pki/
+    core/agent/           core/cmd/lintune-agent/
+    core/cmd/lintune/     docs/
+
+The control plane, the signing service, the key ceremony tool and the
+packaging are licensed under the GNU Affero General Public License, version 3
+or (at your option) any later version (LICENSES/AGPL-3.0-or-later.txt). These are:
+
+    server/               core/signer/        core/cmd/lintune-signer/
+    core/cmd/lintune-rootkey/                 packaging/    tests/
+
+Each source file carries an SPDX-License-Identifier line naming its licence.
+Where a file's identifier and this summary differ, the identifier governs.
+
+Third-party components included in this repository keep their own licences:
+
+    server/public/assets/vendor/bootstrap/    Bootstrap 5.3.9, MIT
+    server/public/assets/vendor/fontawesome/  Font Awesome Free 6.7.2,
+                                              icons CC BY 4.0, fonts SIL OFL 1.1,
+                                              code MIT
+    server/public/assets/vendor/qrcode/       qrcode-generator 2.0.4, MIT
+    server/resources/common-passwords.txt     derived from zxcvbn 4.4.2, MIT
+
+Copyright © 2026 Peter Bassill and the LinTune contributors.

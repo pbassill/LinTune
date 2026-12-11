@@ -1,0 +1,414 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+declare(strict_types=1);
+
+namespace LinTune\Console;
+
+use LinTune\Core\Audit;
+use LinTune\Core\Config;
+use LinTune\Core\HttpError;
+use LinTune\Core\Passwords;
+use LinTune\Core\Request;
+use LinTune\Core\Response;
+use LinTune\Core\Router;
+use LinTune\Core\SecretBox;
+use LinTune\Core\Totp;
+use LinTune\Core\Util;
+use LinTune\Core\View;
+use LinTune\Domain\Auth;
+use LinTune\Domain\Estate;
+use PDO;
+
+/** The administrator console. */
+final class Console
+{
+    private const PRE_COOKIE = '__Host-lintune_pre';
+
+    /** Fixed confirmation messages, chosen by key so nothing from the URL is echoed. */
+    public const MESSAGES = [
+        'approved' => 'The system has been approved. Its first manifest will be signed within a minute.',
+        'retired' => 'The system has been retired and its certificates revoked.',
+        'class' => 'The system class has been changed.',
+        'inventory' => 'A fresh inventory has been requested; it arrives at the next heartbeat.',
+        'group_created' => 'The group has been created.',
+        'group_deleted' => 'The group has been deleted.',
+        'member_added' => 'The system has been added to the group.',
+        'member_removed' => 'The system has been removed from the group.',
+        'token_revoked' => 'The token has been revoked.',
+        'theme' => 'Your display preference has been saved.',
+        'password' => 'Your password has been changed.',
+        'signed_out' => 'You have signed out.',
+    ];
+
+    private Auth $auth;
+
+    public function __construct(private PDO $db, private Request $req)
+    {
+        $this->auth = new Auth($db);
+    }
+
+    public function handle(): Response
+    {
+        $this->auth->load($this->req);
+        $r = new Router();
+        $r->add('GET', '/login', fn() => $this->loginForm());
+        $r->add('POST', '/login', fn() => $this->login());
+        $r->add('GET', '/mfa', fn() => $this->mfaForm());
+        $r->add('POST', '/mfa', fn() => $this->mfa());
+        $r->add('POST', '/logout', fn() => $this->logout());
+
+        $r->add('GET', '/', fn() => $this->dashboard());
+        $r->add('GET', '/systems', fn() => $this->systems());
+        $r->add('GET', '/systems/{id}', fn($q, $p) => $this->system($p['id']));
+        $r->add('POST', '/systems/{id}/approve', fn($q, $p) => $this->systemAction($p['id'], 'approve'));
+        $r->add('POST', '/systems/{id}/retire', fn($q, $p) => $this->systemAction($p['id'], 'retire'));
+        $r->add('POST', '/systems/{id}/class', fn($q, $p) => $this->systemAction($p['id'], 'class'));
+        $r->add('POST', '/systems/{id}/inventory', fn($q, $p) => $this->systemAction($p['id'], 'inventory'));
+        $r->add('POST', '/systems/{id}/groups', fn($q, $p) => $this->systemGroups($p['id']));
+
+        $r->add('GET', '/tokens', fn() => $this->tokens());
+        $r->add('POST', '/tokens', fn() => $this->createToken());
+        $r->add('POST', '/tokens/{id}/revoke', fn($q, $p) => $this->revokeToken($p['id']));
+
+        $r->add('GET', '/groups', fn() => $this->groups());
+        $r->add('POST', '/groups', fn() => $this->createGroup());
+        $r->add('GET', '/groups/{id}', fn($q, $p) => $this->group($p['id']));
+        $r->add('POST', '/groups/{id}/delete', fn($q, $p) => $this->deleteGroup($p['id']));
+
+        $r->add('GET', '/audit', fn() => $this->audit());
+        $r->add('GET', '/admins', fn() => $this->admins());
+        $r->add('GET', '/profile', fn() => $this->profile());
+        $r->add('POST', '/profile/theme', fn() => $this->saveTheme());
+        $r->add('POST', '/profile/password', fn() => $this->changePassword());
+
+        return $r->dispatch($this->req);
+    }
+
+    // --- helpers ---
+
+    private function page(string $template, string $title, array $vars = [], string $nav = ''): Response
+    {
+        $m = $this->req->q('m');
+        return new Response(View::render($template, $vars + [
+            'title' => $title, 'nav' => $nav, 'auth' => $this->auth, 'admin' => $this->auth->admin,
+            'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? null,
+        ]));
+    }
+
+    /** Requires a fully signed-in administrator who has no password change outstanding. */
+    private function gate(string $permission = 'view', bool $post = false): Estate
+    {
+        if ($this->auth->admin === null) {
+            throw new Redirect('/login');
+        }
+        if (!$this->auth->fullyAuthenticated()) {
+            throw new Redirect('/mfa');
+        }
+        if ((int) $this->auth->admin['must_change_password'] === 1) {
+            throw new Redirect('/profile?must=1');
+        }
+        if ($post) {
+            $this->auth->checkCsrf($this->req);
+        }
+        $this->auth->require($permission);
+        return new Estate($this->db, $this->auth->admin['tenant_id']);
+    }
+
+    private function sessionResponse(Response $r, string $token): Response
+    {
+        $r->headers['Set-Cookie'] = Auth::cookie($token, (int) Config::get('session_absolute', 28800));
+        return $r;
+    }
+
+    private function ip(): string
+    {
+        return $this->req->ip();
+    }
+
+    // --- sign-in ---
+
+    private function loginForm(?string $error = null, int $status = 200): Response
+    {
+        if ($this->auth->fullyAuthenticated()) {
+            return Response::redirect('/');
+        }
+        $pre = Util::token(24);
+        $r = $this->page('login', 'Sign in', ['error' => $error, 'pre' => $pre, 'tenant' => $this->req->input('tenant', (string) Config::get('default_tenant', ''))]);
+        $r->status = $status;
+        $r->headers['Set-Cookie'] = self::PRE_COOKIE . '=' . $pre . '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=900';
+        return $r;
+    }
+
+    private function login(): Response
+    {
+        $pre = $this->req->cookies[self::PRE_COOKIE] ?? '';
+        if (!is_string($pre) || $pre === '' || !hash_equals($pre, $this->req->input('_pre'))) {
+            return $this->loginForm('The sign-in form expired. Please try again.', 400);
+        }
+        try {
+            $token = $this->auth->passwordStep($this->req, $this->req->input('tenant'), $this->req->input('username'), (string) ($this->req->post['password'] ?? ''));
+        } catch (HttpError $e) {
+            return $this->loginForm($e->getMessage(), $e->status);
+        }
+        return $this->sessionResponse(Response::redirect('/mfa'), $token);
+    }
+
+    private function mfaForm(?string $error = null): Response
+    {
+        if ($this->auth->admin === null) {
+            return Response::redirect('/login');
+        }
+        if ($this->auth->fullyAuthenticated()) {
+            return Response::redirect('/');
+        }
+        $enrolling = !$this->auth->hasAuthenticator();
+        $secret = null;
+        if ($enrolling) {
+            $secret = $this->auth->pendingSecret() ?? $this->auth->beginEnrolment();
+        }
+        return $this->page('mfa', $enrolling ? 'Set up your authenticator' : 'Enter your code', [
+            'error' => $error, 'enrolling' => $enrolling, 'secret' => $secret,
+            'uri' => $secret !== null ? Totp::uri($secret, $this->auth->admin['username'] . '@' . $this->auth->admin['tenant_slug']) : null,
+        ]);
+    }
+
+    private function mfa(): Response
+    {
+        if ($this->auth->admin === null) {
+            return Response::redirect('/login');
+        }
+        $this->auth->checkCsrf($this->req);
+        try {
+            $token = $this->auth->codeStep($this->req, $this->req->input('code'));
+        } catch (HttpError $e) {
+            $this->auth->logout();
+            return Response::redirect('/login');
+        }
+        if ($token === null) {
+            return $this->mfaForm('That code was not accepted. Codes change every 30 seconds and each can be used once.');
+        }
+        return $this->sessionResponse(Response::redirect('/'), $token);
+    }
+
+    private function logout(): Response
+    {
+        $this->auth->checkCsrf($this->req);
+        if ($this->auth->admin !== null) {
+            Audit::record($this->db, $this->auth->admin['tenant_id'], 'admin', $this->auth->admin['id'], $this->auth->admin['username'], 'auth.signed_out', 'admin', $this->auth->admin['id'], [], $this->ip());
+        }
+        $this->auth->logout();
+        $r = Response::redirect('/login?m=signed_out');
+        $r->headers['Set-Cookie'] = Auth::COOKIE . '=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0';
+        return $r;
+    }
+
+    // --- pages ---
+
+    private function dashboard(): Response
+    {
+        $e = $this->gate();
+        $st = $this->db->prepare('SELECT * FROM audit_log WHERE tenant_id = ? ORDER BY seq DESC LIMIT 10');
+        $st->execute([$this->auth->admin['tenant_id']]);
+        $pending = array_slice($e->systems('pending'), 0, 10);
+        return $this->page('dashboard', 'Overview', ['counts' => $e->counts(), 'recent' => $st->fetchAll(), 'pending' => $pending], 'dashboard');
+    }
+
+    private function systems(): Response
+    {
+        $e = $this->gate();
+        $filter = $this->req->q('filter');
+        if (!in_array($filter, ['', 'pending', 'workstation', 'server', 'silent', 'retired'], true)) {
+            $filter = '';
+        }
+        $q = mb_substr(trim($this->req->q('q')), 0, 100);
+        return $this->page('systems', 'Systems', ['systems' => $e->systems($filter, $q), 'filter' => $filter, 'q' => $q], 'systems');
+    }
+
+    private function system(string $id): Response
+    {
+        $e = $this->gate();
+        $s = $e->system($id);
+        $pkgq = mb_substr(trim($this->req->q('pkg')), 0, 100);
+        $audit = $this->db->prepare("SELECT * FROM audit_log WHERE tenant_id = ? AND target_type = 'system' AND target_id = ? ORDER BY seq DESC LIMIT 25");
+        $audit->execute([$this->auth->admin['tenant_id'], $s['id']]);
+        $memberOf = $e->groupsOf($s['id']);
+        $memberIds = array_column($memberOf, 'id');
+        $available = array_values(array_filter($e->groups(), fn($g) => $g['kind'] === 'static' && !in_array($g['id'], $memberIds, true)));
+        return $this->page('system', $s['hostname'] !== '' ? $s['hostname'] : 'System', [
+            's' => $s, 'facts' => $e->facts($s['id']), 'packages' => $e->packages($s['id'], $pkgq), 'pkgq' => $pkgq,
+            'package_count' => $e->packageCount($s['id']), 'report' => $e->latestReport($s['id']),
+            'certificates' => $e->certificates($s['id']), 'memberOf' => $memberOf, 'available' => $available,
+            'audit' => $audit->fetchAll(),
+        ], 'systems');
+    }
+
+    private function systemAction(string $id, string $action): Response
+    {
+        $e = $this->gate('systems.manage', true);
+        $a = $this->auth->admin;
+        match ($action) {
+            'approve' => $e->approve($a, $id, $this->ip()),
+            'retire' => $this->req->input('confirm') === 'retire' ? $e->retire($a, $id, $this->ip())
+                : throw new HttpError(400, 'Type “retire” to confirm.'),
+            'class' => $e->setClass($a, $id, $this->req->input('class'), $this->ip()),
+            'inventory' => $e->requestInventory($a, $id, $this->ip()),
+        };
+        $m = ['approve' => 'approved', 'retire' => 'retired', 'class' => 'class', 'inventory' => 'inventory'][$action];
+        return Response::redirect('/systems/' . rawurlencode($id) . '?m=' . $m);
+    }
+
+    private function systemGroups(string $id): Response
+    {
+        $e = $this->gate('groups.manage', true);
+        $add = $this->req->input('op') === 'add';
+        $e->setMembership($this->auth->admin, $this->req->input('group_id'), $id, $add, $this->ip());
+        return Response::redirect('/systems/' . rawurlencode($id) . '?m=' . ($add ? 'member_added' : 'member_removed'));
+    }
+
+    private function tokens(?string $created = null): Response
+    {
+        $e = $this->gate('view');
+        $groups = array_values(array_filter($e->groups(), fn($g) => $g['kind'] === 'static'));
+        return $this->page('tokens', 'Enrolment tokens', ['tokens' => $e->tokens(), 'groups' => $groups, 'created' => $created], 'tokens');
+    }
+
+    private function createToken(): Response
+    {
+        $e = $this->gate('tokens.manage', true);
+        $token = $e->createToken($this->auth->admin, $this->req->input('name'), $this->req->input('group_id') ?: null,
+            (int) $this->req->input('max_uses', '1'), (int) $this->req->input('hours', '24'), $this->req->input('pre_approved') === '1', $this->ip());
+        // The token is shown once, in this response, and is never stored.
+        return $this->tokens($token);
+    }
+
+    private function revokeToken(string $id): Response
+    {
+        $e = $this->gate('tokens.manage', true);
+        $e->revokeToken($this->auth->admin, $id, $this->ip());
+        return Response::redirect('/tokens?m=token_revoked');
+    }
+
+    private function groups(): Response
+    {
+        $e = $this->gate();
+        return $this->page('groups', 'Groups', ['groups' => $e->groups()], 'groups');
+    }
+
+    private function createGroup(): Response
+    {
+        $e = $this->gate('groups.manage', true);
+        $id = $e->createGroup($this->auth->admin, $this->req->input('name'), $this->req->input('description'), $this->ip());
+        return Response::redirect('/groups/' . $id . '?m=group_created');
+    }
+
+    private function group(string $id): Response
+    {
+        $e = $this->gate();
+        $g = $e->group($id);
+        return $this->page('group', $g['name'], ['g' => $g, 'members' => $e->groupMembers($g)], 'groups');
+    }
+
+    private function deleteGroup(string $id): Response
+    {
+        $e = $this->gate('groups.manage', true);
+        $e->deleteGroup($this->auth->admin, $id, $this->ip());
+        return Response::redirect('/groups?m=group_deleted');
+    }
+
+    private function audit(): Response
+    {
+        $this->gate('audit.view');
+        $action = preg_replace('/[^a-z_.]/', '', $this->req->q('action'));
+        $before = ctype_digit($this->req->q('before')) ? (int) $this->req->q('before') : PHP_INT_MAX;
+        $sql = 'SELECT * FROM audit_log WHERE tenant_id = ? AND seq < ?';
+        $args = [$this->auth->admin['tenant_id'], $before];
+        if ($action !== '') {
+            $sql .= ' AND action LIKE ?';
+            $args[] = $action . '%';
+        }
+        $st = $this->db->prepare($sql . ' ORDER BY seq DESC LIMIT 100');
+        $st->execute($args);
+        $rows = $st->fetchAll();
+        $verify = $this->req->q('verify') === '1' ? Audit::verify($this->db) : null;
+        return $this->page('audit', 'Audit record', ['rows' => $rows, 'action' => $action, 'verify' => $verify], 'audit');
+    }
+
+    private function admins(): Response
+    {
+        $e = $this->gate('admins.manage');
+        return $this->page('admins', 'Administrators', ['admins' => $e->admins()], 'admins');
+    }
+
+    private function profile(?string $error = null): Response
+    {
+        if ($this->auth->admin === null) {
+            return Response::redirect('/login');
+        }
+        if (!$this->auth->fullyAuthenticated()) {
+            return Response::redirect('/mfa');
+        }
+        return $this->page('profile', 'Your profile', ['error' => $error, 'must' => (int) $this->auth->admin['must_change_password'] === 1], 'profile');
+    }
+
+    private function saveTheme(): Response
+    {
+        if (!$this->auth->fullyAuthenticated()) {
+            return Response::redirect('/login');
+        }
+        $this->auth->checkCsrf($this->req);
+        $theme = $this->req->input('theme');
+        $variant = $this->req->input('vt100_variant');
+        if (!in_array($theme, ['auto', 'light', 'dark', 'vt100'], true) || !in_array($variant, ['green', 'amber', 'white'], true)) {
+            throw new HttpError(400, 'Unknown display preference.');
+        }
+        $this->db->prepare('UPDATE admins SET theme = ?, vt100_variant = ? WHERE id = ?')->execute([$theme, $variant, $this->auth->admin['id']]);
+        return Response::redirect('/profile?m=theme');
+    }
+
+    private function changePassword(): Response
+    {
+        if (!$this->auth->fullyAuthenticated()) {
+            return Response::redirect('/login');
+        }
+        $this->auth->checkCsrf($this->req);
+        $a = $this->auth->admin;
+        $current = (string) ($this->req->post['current'] ?? '');
+        $new = (string) ($this->req->post['new'] ?? '');
+        $again = (string) ($this->req->post['again'] ?? '');
+        if (!password_verify($current, $a['password_hash'])) {
+            return $this->profile('Your current password was not correct.');
+        }
+        $counter = Totp::verify(SecretBox::open($a['totp_secret_enc']), $this->req->input('code'),
+            $a['totp_last_counter'] !== null ? (int) $a['totp_last_counter'] : null);
+        if ($counter === null) {
+            return $this->profile('The authenticator code was not accepted.');
+        }
+        if ($new !== $again) {
+            return $this->profile('The two new passwords do not match.');
+        }
+        if (hash_equals($current, $new)) {
+            return $this->profile('The new password must differ from the current one.');
+        }
+        if (($p = Passwords::problem($new, $a['username'])) !== null) {
+            return $this->profile($p);
+        }
+        $this->db->beginTransaction();
+        $this->db->prepare('UPDATE admins SET password_hash = ?, must_change_password = 0, totp_last_counter = ? WHERE id = ?')
+            ->execute([Passwords::hash($new), $counter, $a['id']]);
+        // End every other session of this administrator.
+        $this->db->prepare('DELETE FROM admin_sessions WHERE admin_id = ? AND token_hash <> ?')->execute([$a['id'], $this->auth->session['token_hash']]);
+        Audit::record($this->db, $a['tenant_id'], 'admin', $a['id'], $a['username'], 'admin.password_changed', 'admin', $a['id'], [], $this->ip());
+        $this->db->commit();
+        return Response::redirect('/profile?m=password');
+    }
+}
+
+/** Thrown to send the browser elsewhere, for example to sign in. */
+final class Redirect extends \RuntimeException
+{
+    public function __construct(public readonly string $to)
+    {
+        parent::__construct('redirect');
+    }
+}
