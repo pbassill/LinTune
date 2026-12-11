@@ -1,0 +1,127 @@
+#!/usr/bin/env php
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Administration from the server's shell, for the first administrator and for
+// recovery. Every action is written to the audit record.
+//
+//   lintune-admin create-tenant <slug> <name>
+//   lintune-admin create-admin <tenant-slug> <username> <email> <role> [display name]
+//   lintune-admin reset-mfa <tenant-slug> <username>
+//   lintune-admin unlock <tenant-slug> <username>
+//   lintune-admin verify-audit
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+require __DIR__ . '/../bootstrap.php';
+
+use LinTune\Core\Audit;
+use LinTune\Core\Db;
+use LinTune\Core\Passwords;
+use LinTune\Core\Util;
+
+function fail(string $m): never
+{
+    fwrite(STDERR, $m . "\n");
+    exit(1);
+}
+
+function readSecret(string $prompt): string
+{
+    $env = getenv('LINTUNE_ADMIN_PASSWORD');
+    if ($env !== false && $env !== '') {
+        return $env;
+    }
+    fwrite(STDOUT, $prompt);
+    $tty = posix_isatty(STDIN);
+    if ($tty) {
+        shell_exec('stty -echo');
+    }
+    $v = rtrim((string) fgets(STDIN), "\r\n");
+    if ($tty) {
+        shell_exec('stty echo');
+        fwrite(STDOUT, "\n");
+    }
+    return $v;
+}
+
+$who = 'shell:' . (function_exists('posix_getpwuid') ? (posix_getpwuid(posix_geteuid())['name'] ?? 'unknown') : 'unknown');
+$cmd = $argv[1] ?? '';
+$db = Db::connect('migrate');
+
+function tenantId(PDO $db, string $slug): string
+{
+    $st = $db->prepare('SELECT id FROM tenants WHERE slug = ?');
+    $st->execute([$slug]);
+    return $st->fetchColumn() ?: fail("no tenant {$slug}");
+}
+
+switch ($cmd) {
+    case 'create-tenant':
+        [$slug, $name] = [$argv[2] ?? '', $argv[3] ?? ''];
+        if (!preg_match('/^[a-z0-9][a-z0-9-]{0,62}$/', $slug) || $name === '') {
+            fail('usage: create-tenant <slug: lower case letters, digits, hyphens> <name>');
+        }
+        $id = Util::uuid();
+        $db->beginTransaction();
+        $db->prepare('INSERT INTO tenants (id, slug, name, created_at) VALUES (?,?,?,?)')->execute([$id, $slug, $name, Util::sql()]);
+        foreach (['builtin_all' => 'All systems', 'builtin_workstations' => 'All workstations', 'builtin_servers' => 'All servers'] as $kind => $label) {
+            $db->prepare('INSERT INTO system_groups (id, tenant_id, name, description, kind, created_at) VALUES (?,?,?,?,?,?)')
+               ->execute([Util::uuid(), $id, $label, 'Built-in group', $kind, Util::sql()]);
+        }
+        Audit::record($db, $id, 'shell', $who, $who, 'tenant.created', 'tenant', $id, ['slug' => $slug, 'name' => $name]);
+        $db->commit();
+        echo "tenant {$slug} created\n";
+        break;
+
+    case 'create-admin':
+        [$slug, $user, $email, $role] = [$argv[2] ?? '', $argv[3] ?? '', $argv[4] ?? '', $argv[5] ?? ''];
+        $display = $argv[6] ?? $user;
+        if (!preg_match('/^[a-z][a-z0-9._-]{1,63}$/', $user) || !filter_var($email, FILTER_VALIDATE_EMAIL)
+            || !in_array($role, ['global_admin', 'systems_admin', 'auditor'], true)) {
+            fail('usage: create-admin <tenant> <username> <email> <global_admin|systems_admin|auditor> [display name]');
+        }
+        $tid = tenantId($db, $slug);
+        $pw = readSecret('Initial password (at least 12 characters): ');
+        if (($p = Passwords::problem($pw, $user)) !== null) {
+            fail($p);
+        }
+        $id = Util::uuid();
+        $db->beginTransaction();
+        $db->prepare('INSERT INTO admins (id, tenant_id, username, display_name, email, role, password_hash, must_change_password, created_at) VALUES (?,?,?,?,?,?,?,1,?)')
+           ->execute([$id, $tid, $user, $display, $email, $role, Passwords::hash($pw), Util::sql()]);
+        Audit::record($db, $tid, 'shell', $who, $who, 'admin.created', 'admin', $id, ['username' => $user, 'role' => $role]);
+        $db->commit();
+        echo "administrator {$user} created; an authenticator will be enrolled at first sign-in\n";
+        break;
+
+    case 'reset-mfa':
+    case 'unlock':
+        [$slug, $user] = [$argv[2] ?? '', $argv[3] ?? ''];
+        $tid = tenantId($db, $slug);
+        $st = $db->prepare('SELECT id FROM admins WHERE tenant_id = ? AND username = ?');
+        $st->execute([$tid, $user]);
+        $id = $st->fetchColumn() ?: fail("no administrator {$user}");
+        $db->beginTransaction();
+        if ($cmd === 'reset-mfa') {
+            $db->prepare('UPDATE admins SET totp_secret_enc = NULL, totp_last_counter = NULL WHERE id = ?')->execute([$id]);
+            $db->prepare('DELETE FROM admin_sessions WHERE admin_id = ?')->execute([$id]);
+        } else {
+            $db->prepare('UPDATE admins SET failed_attempts = 0, locked_until = NULL WHERE id = ?')->execute([$id]);
+        }
+        Audit::record($db, $tid, 'shell', $who, $who, $cmd === 'reset-mfa' ? 'admin.mfa_reset' : 'admin.unlocked', 'admin', $id, ['username' => $user]);
+        $db->commit();
+        echo "done\n";
+        break;
+
+    case 'verify-audit':
+        [$ok, $n] = Audit::verify($db);
+        echo $ok ? "audit chain intact: {$n} entries\n" : "AUDIT CHAIN BROKEN at entry {$n}\n";
+        exit($ok ? 0 : 2);
+
+    default:
+        fail("commands: create-tenant, create-admin, reset-mfa, unlock, verify-audit");
+}

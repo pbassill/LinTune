@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+ * LinTune console styles: light and dark follow Bootstrap 5.3 colour modes;
+ * the terminal theme emulates a DEC VT100 with a choice of phosphor. */
+
+.lt-lede { max-width: 60rem; }
+.lt-badge { font-weight: 500; }
+.lt-code { background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: .375rem; padding: .75rem; white-space: pre-wrap; word-break: break-all; }
+.lt-scroll { max-height: 28rem; overflow-y: auto; }
+.lt-dl dt { font-weight: 500; color: var(--bs-secondary-color); }
+.lt-stat:hover { border-color: var(--bs-primary); }
+.lt-qr { image-rendering: pixelated; border: 1px solid var(--bs-border-color); max-width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+/* ---- VT100 terminal theme ---- */
+
+[data-bs-theme="vt100"] {
+  --vt-fg: #33ff66;
+  --vt-dim: #1f9e40;
+  --vt-bg: #050805;
+  --vt-glow: rgba(51, 255, 102, .35);
+  color-scheme: dark;
+}
+[data-bs-theme="vt100"][data-vt100="amber"] { --vt-fg: #ffb000; --vt-dim: #a87400; --vt-bg: #0a0700; --vt-glow: rgba(255, 176, 0, .35); }
+[data-bs-theme="vt100"][data-vt100="white"] { --vt-fg: #e8e8e8; --vt-dim: #9a9a9a; --vt-bg: #0a0a0a; --vt-glow: rgba(232, 232, 232, .25); }
+
+[data-bs-theme="vt100"] {
+  --bs-body-bg: var(--vt-bg);
+  --bs-body-color: var(--vt-fg);
+  --bs-emphasis-color: var(--vt-fg);
+  --bs-secondary-color: var(--vt-dim);
+  --bs-tertiary-color: var(--vt-dim);
+  --bs-secondary-bg: var(--vt-bg);
+  --bs-tertiary-bg: var(--vt-bg);
+  --bs-border-color: var(--vt-dim);
+  --bs-border-radius: 0;
+  --bs-border-radius-sm: 0;
+  --bs-border-radius-lg: 0;
+  --bs-link-color: var(--vt-fg);
+  --bs-link-color-rgb: 51, 255, 102;
+  --bs-link-hover-color: var(--vt-fg);
+  --bs-heading-color: var(--vt-fg);
+  --bs-font-sans-serif: "DejaVu Sans Mono", "Ubuntu Mono", "Liberation Mono", monospace;
+  --bs-body-font-family: var(--bs-font-sans-serif);
+  --bs-table-color: var(--vt-fg);
+  --bs-table-bg: transparent;
+}
+[data-bs-theme="vt100"] body {
+  text-shadow: 0 0 2px var(--vt-glow);
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 2px, rgba(0, 0, 0, .25) 3px);
+}
+[data-bs-theme="vt100"] .card,
+[data-bs-theme="vt100"] .list-group-item,
+[data-bs-theme="vt100"] .navbar,
+[data-bs-theme="vt100"] .dropdown-menu { background: transparent; color: var(--vt-fg); border-color: var(--vt-dim); }
+[data-bs-theme="vt100"] .card-header { background: transparent; border-bottom: 1px dashed var(--vt-dim); text-transform: uppercase; letter-spacing: .05em; }
+[data-bs-theme="vt100"] .table { --bs-table-hover-bg: rgba(255, 255, 255, .04); --bs-table-hover-color: var(--vt-fg); border-color: var(--vt-dim); }
+[data-bs-theme="vt100"] .form-control,
+[data-bs-theme="vt100"] .form-select { background-color: var(--vt-bg); color: var(--vt-fg); border-color: var(--vt-dim); caret-color: var(--vt-fg); }
+[data-bs-theme="vt100"] .form-control:focus,
+[data-bs-theme="vt100"] .form-select:focus { box-shadow: 0 0 0 .15rem var(--vt-glow); border-color: var(--vt-fg); }
+[data-bs-theme="vt100"] .btn { --bs-btn-color: var(--vt-fg); --bs-btn-bg: transparent; --bs-btn-border-color: var(--vt-fg);
+  --bs-btn-hover-color: var(--vt-bg); --bs-btn-hover-bg: var(--vt-fg); --bs-btn-hover-border-color: var(--vt-fg);
+  --bs-btn-active-color: var(--vt-bg); --bs-btn-active-bg: var(--vt-fg); text-transform: uppercase; }
+[data-bs-theme="vt100"] .badge { background: transparent !important; color: var(--vt-fg) !important; border: 1px solid var(--vt-fg); }
+[data-bs-theme="vt100"] .alert { background: transparent; color: var(--vt-fg); border: 1px solid var(--vt-fg); }
+[data-bs-theme="vt100"] .alert::before { content: "> "; }
+[data-bs-theme="vt100"] .nav-link.active { text-decoration: underline; text-underline-offset: .3em; }
+[data-bs-theme="vt100"] .navbar-brand::after { content: "_"; animation: lt-blink 1s steps(1) infinite; margin-left: .1em; }
+[data-bs-theme="vt100"] .navbar-toggler-icon { filter: invert(1); }
+[data-bs-theme="vt100"] .lt-qr { border-color: var(--vt-fg); }
+@keyframes lt-blink { 50% { opacity: 0; } }
+[data-bs-theme="vt100"] .navbar {
+  --bs-navbar-color: var(--vt-fg);
+  --bs-navbar-hover-color: var(--vt-fg);
+  --bs-navbar-active-color: var(--vt-fg);
+  --bs-navbar-brand-color: var(--vt-fg);
+  --bs-navbar-brand-hover-color: var(--vt-fg);
+}
+[data-bs-theme="vt100"] .navbar-text { color: var(--vt-dim); }
+[data-bs-theme="vt100"] .nav-link:hover { text-decoration: underline; }
