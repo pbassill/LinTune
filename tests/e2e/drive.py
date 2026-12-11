@@ -168,6 +168,40 @@ else:
         st['build_token'] = tok
         s, body, _ = call('/builds', {'_csrf': csrf, 'target': 'server-2404', 'machines': '1', 'days': '1', 'admin_user': 'root', 'admin_ssh_key': 'x'}); check('root cannot be the interim administrator', s == 400)
         s, h, _ = call('/tokens'); check('build token listed', 'badge text-bg-info">Build' in h)
+    elif cmd == 'observe':
+        s, h, _ = call('/tokens'); csrf = field(h, '_csrf')
+        s, h, _ = call('/tokens', {'_csrf': csrf, 'name': 'adopt', 'max_uses': '1', 'hours': '1', 'mode': 'observe', 'pre_approved': '1'})
+        m = re.search(r"--token '(lt1\.[A-Za-z0-9_-]+)'", h); check('observe-mode token created', m is not None and 'Observe</span>' in h)
+        st['observe_token'] = m.group(1)
+    elif cmd == 'takeover':
+        s, h, _ = call('/systems/' + sid); csrf = field(h, '_csrf')
+        check('system shows observe mode', 'Observe mode' in h)
+        s, h, hd = call('/systems/' + sid + '/mode', {'_csrf': csrf, 'mode': 'enforce'}); check('system taken over', s == 303)
+        s, h, _ = call('/systems/' + sid); check('observe mode badge gone', 'Observe mode</span>' not in h)
+    elif cmd == 'discovery':
+        s, h, _ = call('/systems/' + sid + '/discovery')
+        check('discovery report renders', s == 200 and 'Discovery report' in h and '<b>Warning</b>' not in h)
+        check('discovery shows privileged facts', 'have not arrived yet' not in h and 'Privilege (sudo)' in h and 'root ALL=' in h)
+        check('discovery lists repositories and accounts', 'Package repositories' in h and '>root<' in h)
+    elif cmd == 'alerts':
+        s, h, _ = call('/alerts'); csrf = field(h, '_csrf')
+        check('pending system raises an alert', 'is waiting for approval' in h)
+        s, h, _ = call('/alerts/rules', {'_csrf': csrf, 'name': 'Escalation', 'min_severity': 'info', 'delivery': 'immediate', 'channel': 'email', 'target': 'duty-manager@example.org'})
+        check('email rule created', s == 303)
+        esc = re.search(r'<option value="([0-9a-f-]{36})">Escalation</option>', call('/alerts')[1]).group(1)
+        s, h, _ = call('/alerts/rules', {'_csrf': csrf, 'name': 'SOC', 'min_severity': 'info', 'delivery': 'immediate', 'channel': 'email',
+                                         'target': 'soc@example.org', 'escalate_after': '5', 'escalate_rule_id': esc, 'types[]': 'system.pending'})
+        check('rule with escalation created', s == 303)
+        s, h, _ = call('/alerts/rules', {'_csrf': csrf, 'name': 'Bad', 'min_severity': 'info', 'delivery': 'immediate', 'channel': 'webhook', 'target': 'http://example.org/x', 'secret': 'x' * 40})
+        check('plain-HTTP webhook refused', s == 400)
+        s, h, _ = call('/alerts/rules', {'_csrf': csrf, 'name': 'Bad', 'min_severity': 'info', 'delivery': 'immediate', 'channel': 'email', 'target': 'not an address'})
+        check('bad email address refused', s == 400)
+    elif cmd == 'acknowledge':
+        s, h, _ = call('/alerts'); csrf = field(h, '_csrf')
+        ids = re.findall(r'action="/alerts/(\d+)/acknowledge"', h)
+        s, h, hd = call('/alerts/' + ids[0] + '/acknowledge', {'_csrf': csrf}) if ids else (0, '', {})
+        check('alert acknowledged', s == 303)
+        s, h, _ = call('/health'); check('health page renders', s == 200 and 'Restore drill' in h)
 if cmd != 'setup':
     st['last'] = LAST
     json.dump(st, open(STATE, 'w'))

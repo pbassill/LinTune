@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Runs on the drill host, which holds the backup key; not on the server.
+[Unit]
+Description=LinTune restore drill
+Documentation=https://github.com/pbassill/LinTune
+ConditionPathIsDirectory=/var/backups/lintune
+After=mysql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/lintune/server/bin/lintune-restore-drill --record --latest /var/backups/lintune
+Nice=10
+PrivateTmp=yes
+NoNewPrivileges=yes

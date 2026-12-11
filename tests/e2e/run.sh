@@ -31,7 +31,7 @@ q() { mysql -uroot -N lintune -e "$1"; }
 echo "== clean slate"
 for i in lintune-agent lintune-console; do APACHE_CONFDIR=/etc/apache2-$i apache2ctl stop >/dev/null 2>&1 || true; done
 apache2ctl stop >/dev/null 2>&1 || true
-pkill -f lintune-signer 2>/dev/null || true
+pkill -f lintune-signer 2>/dev/null || true; pkill -f smtp_sink.py 2>/dev/null || true
 valkey-cli -s /run/valkey/valkey-server.sock shutdown nosave >/dev/null 2>&1 || true
 dpkg --purge lintune-agent lintune-server lintune-signer lintune-keytools >/dev/null 2>&1 || true
 rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /etc/apache2-lintune-* /var/log/apache2-lintune-* \
@@ -108,6 +108,11 @@ for f in console agent worker admin; do
     sed -i "s#'password' => ''#'password' => '${PW[$db]}'#" /etc/lintune/$f.php
 done
 sed -i "s#'secret_box_key' => ''#'secret_box_key' => '$(php -r 'echo base64_encode(random_bytes(32));')'#" /etc/lintune/console.php
+NK=$(php -r 'echo base64_encode(random_bytes(32));')
+sed -i "s#'notify_key' => ''#'notify_key' => '$NK'#" /etc/lintune/console.php /etc/lintune/worker.php
+METRICS_TOKEN=$(openssl rand -hex 32); printf %s "$METRICS_TOKEN" > $W/metrics.token
+sed -i "s#'metrics_token_sha256' => ''#'metrics_token_sha256' => '$(printf %s "$METRICS_TOKEN" | sha256sum | cut -d' ' -f1)'#" /etc/lintune/console.php
+sed -i "s#'notifications' => \['from' => '', 'smtp_host' => '127.0.0.1', 'smtp_port' => 25\]#'notifications' => ['from' => 'lintune@example.org', 'smtp_host' => '127.0.0.1', 'smtp_port' => 2525]#" /etc/lintune/common.php
 chown root:lintune-console /etc/lintune/console.php; chown root:lintune-agentapi /etc/lintune/agent.php; chown root:lintune-worker /etc/lintune/worker.php
 chmod 0640 /etc/lintune/console.php /etc/lintune/agent.php /etc/lintune/worker.php; chmod 0600 /etc/lintune/admin.php
 expect "the agent API account cannot read the console's credentials" "! runuser -u lintune-agentapi -- cat /etc/lintune/console.php >/dev/null 2>&1"
@@ -160,6 +165,9 @@ worker
 expect "fetcher downloads and verifies the manifest" "F && [ -f /var/lib/lintune/spool/manifest.json ]"
 expect "applier verifies and applies it" "/usr/sbin/lintune-agent applier-once && jq -e '.status==\"applied\"' /var/lib/lintune/results/result-00000000000000000001.json >/dev/null"
 expect "the fetcher reports the result" "F"
+expect "the applier left the facts only root can read, without secrets" \
+    "jq -e '(.sudo | length) > 0 and (.passwords | length) > 0' /var/lib/lintune/results/privileged-facts.json >/dev/null && ! grep -qE '[$](6|y)[$]' /var/lib/lintune/results/privileged-facts.json"
+q "UPDATE systems SET inventory_requested = 1 WHERE id = '$SID'"; F
 expect "result and inventory reach the server" \
     "[ \"\$(q \"select concat(reported_generation, last_inventory_at is not null, (select count(*)>100 from system_packages where system_id='$SID')) from systems where id='$SID'\")\" = 111 ]"
 
@@ -188,6 +196,65 @@ exit($none === null && $a !== null && $again === null && (int) $groups->fetchCol
 PHP
 expect "a registered serial links the system to its asset record and role, once" "php $W/link.php"
 
+echo "== adopting an existing system in observe mode"
+drive observe "$SID" "$W"
+OT=$(jq -r .observe_token state.json)
+OBS=$W/observed; mkdir -p $OBS
+expect "an observe-mode token enrols" "LINTUNE_ROOT=$OBS LINTUNE_TOKEN='$OT' /usr/sbin/lintune-agent enrol >/dev/null"
+OSID=$(jq -r .system_id $OBS/etc/lintune/agent.json)
+worker
+expect "the manifest it receives is in observe mode" \
+    "LINTUNE_ROOT=$OBS /usr/sbin/lintune-agent fetcher-once && jq -r .manifest.payload $OBS/var/lib/lintune/spool/manifest.json | base64 -d | jq -e '.mode==\"observe\"' >/dev/null"
+expect "the agent observes and changes nothing" "LINTUNE_ROOT=$OBS /usr/sbin/lintune-agent applier-once && jq -e '.status==\"observed\"' $OBS/var/lib/lintune/results/result-00000000000000000001.json >/dev/null"
+LINTUNE_ROOT=$OBS /usr/sbin/lintune-agent fetcher-once
+expect "the server records the observation" "[ \"\$(q \"select status from reports where system_id='$OSID' order by id desc limit 1\")\" = observed ]"
+drive takeover "$OSID" "$W"
+worker
+expect "after takeover the agent enforces" "LINTUNE_ROOT=$OBS /usr/sbin/lintune-agent fetcher-once && LINTUNE_ROOT=$OBS /usr/sbin/lintune-agent applier-once && jq -e '.status==\"applied\"' $OBS/var/lib/lintune/results/result-00000000000000000002.json >/dev/null"
+drive discovery "$SID" "$W"
+
+echo "== alerts and notifications"
+mkdir -p "$W/agent2" "$W/agent3"
+LINTUNE_ROOT=$W/agent2 LINTUNE_TOKEN="$TOKEN" /usr/sbin/lintune-agent enrol >/dev/null
+worker
+python3 -I "$REPO/tests/e2e/smtp_sink.py" $W/mail 2525 & SINK=$!
+sleep 0.5
+drive alerts "$SID" "$W"
+worker
+expect "alerts are emailed, merged by type" "sleep 1; grep -l 'Subject: LinTune' $W/mail/*.eml >/dev/null 2>&1 && grep -q 'X-Rcpt: <soc@example.org>' $W/mail/*.eml"
+q "UPDATE event_notifications SET at = DATE_SUB(at, INTERVAL 10 MINUTE)"
+worker
+expect "an unacknowledged alert escalates once" "sleep 1; grep -l 'Unacknowledged after 5 minutes' $W/mail/*.eml | xargs grep -l 'X-Rcpt: <duty-manager@example.org>' >/dev/null"
+N=$(ls $W/mail | wc -l); worker; sleep 1
+expect "nothing is sent twice" "[ \"\$(ls $W/mail | wc -l)\" = $N ]"
+drive acknowledge "$SID" "$W"
+kill $SINK 2>/dev/null || true
+
+echo "== metrics, backup and restore drill"
+expect "metrics are refused without the token" "[ \"\$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8444/api/v1/metrics)\" = 404 ]"
+expect "metrics are published to the scraper" "curl -sfk -H \"Authorization: Bearer \$(cat $W/metrics.token)\" https://localhost:8444/api/v1/metrics | grep -q '^lintune_keycert_expiry_timestamp_seconds{tenant=\"acme\"}'"
+expect "Nagios check warns while there is no backup" "/usr/lib/nagios/plugins/check_lintune -u https://localhost:8444 -t $W/metrics.token --ca /etc/lintune/ca.pem | grep -q 'no backup'; [ \${PIPESTATUS[0]} -ge 1 ]"
+export GNUPGHOME=$W/drill-gnupg; install -d -m 0700 $GNUPGHOME
+gpg --batch --quiet --no-tty --passphrase '' --quick-gen-key "LinTune backup <backup@example.org>" ed25519 sign 1d 2>/dev/null
+BFP=$(gpg --list-keys --with-colons 2>/dev/null | awk -F: '/^fpr/ {print $10; exit}')
+gpg --batch --quiet --passphrase '' --quick-add-key "$BFP" cv25519 encr 1d 2>/dev/null
+gpg --batch --armor --export "$BFP" > /etc/lintune/backup-recipient.asc
+printf 'DEST=%s\n' "$W/backups" > /etc/lintune/backup.conf
+expect "backup is made, encrypted, and recorded" "BK=\$(env -u GNUPGHOME $SRV/bin/lintune-backup) && [ -s \"\$BK\" ] && ! tar -tf \"\$BK\" >/dev/null 2>&1 && [ \"\$(q 'select count(*) from backups')\" = 1 ]"
+BK=$(ls $W/backups/*.tar.gpg | tail -1)
+expect "the backup holds no private key" "! gpg --batch --quiet --decrypt $BK 2>/dev/null | tar -xOf - --wildcards '*/etc-lintune.tar' | tar -tf - | grep -q '\.key\$'"
+expect "restore drill restores and verifies the backup" "php $SRV/bin/lintune-restore-drill --record $BK > $W/drill.out"
+expect "the drill verified the audit record and manifests" "grep -q 'PASS audit record hash chain verifies' $W/drill.out && grep -q 'PASS manifest signatures verify' $W/drill.out"
+# A backup whose audit record was altered, with its checksums recomputed to hide it.
+mkdir $W/tamper && gpg --batch --quiet --decrypt $BK 2>/dev/null | tar -C $W/tamper -xf -
+TB=$(ls -d $W/tamper/lintune-backup-*); sed -i "0,/'auth.password_failed'/s//'auth.signed_in'/" $TB/database.sql
+(cd $TB && sha256sum -- database.sql etc-lintune.tar signer-records.tar repository.tar > SHA256SUMS)
+tar -C $W/tamper -cf - $(basename $TB) | gpg --batch --quiet --trust-model always --recipient-file /etc/lintune/backup-recipient.asc --encrypt -o $W/tampered.tar.gpg
+expect "restore drill detects an altered audit record" "! php $SRV/bin/lintune-restore-drill $W/tampered.tar.gpg > $W/drill2.out && grep -q 'FAIL audit record hash chain verifies' $W/drill2.out"
+unset GNUPGHOME
+worker
+expect "health shows the backup and the drill" "curl -sfk -H \"Authorization: Bearer \$(cat $W/metrics.token)\" https://localhost:8444/api/v1/metrics | grep -q '^lintune_restore_drill_success 1'"
+
 echo "== attacks"
 expect "no client certificate is refused" "curl -s --cacert /etc/lintune/ca.pem https://localhost:8443/agent/v1/heartbeat | grep -q 'certificate is required'"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout rogue.key -out rogue.pem -subj "/CN=$SID" -days 1 2>/dev/null
@@ -206,8 +273,7 @@ expect "applier refuses a tampered manifest and says so" \
 cp good.json /var/lib/lintune/spool/manifest.json
 expect "signer refuses a manifest carrying resources" \
     "runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock -X POST http://s/v1/manifest -d '{\"manifest\":{\"type\":\"lintune.manifest.v1\",\"tenant\":\"acme\",\"system_id\":\"$SID\",\"generation\":9,\"issued_at\":\"$(date -u +%FT%TZ)\",\"not_after\":\"$(date -u -d '+1 day' +%FT%TZ)\",\"resources\":[{\"kind\":\"package\",\"id\":\"x\",\"spec\":{}}]}}' | grep -qi resource"
-mkdir -p "$W/agent2" "$W/agent3"
-expect "spent token is refused" "LINTUNE_ROOT=$W/agent2 LINTUNE_TOKEN='$TOKEN' /usr/sbin/lintune-agent enrol >/dev/null && ! LINTUNE_ROOT=$W/agent3 LINTUNE_TOKEN='$TOKEN' /usr/sbin/lintune-agent enrol >/dev/null 2>&1"
+expect "spent token is refused" "! LINTUNE_ROOT=$W/agent3 LINTUNE_TOKEN='$TOKEN' /usr/sbin/lintune-agent enrol >/dev/null 2>&1"
 echo "$TOKEN" > $W/loose.token; chmod 0644 $W/loose.token
 expect "a token file readable by others is refused" "! LINTUNE_ROOT=$W/agent3 /usr/sbin/lintune-agent enrol -token-file $W/loose.token >/dev/null 2>&1"
 
