@@ -1,0 +1,19 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+--
+-- LinTune database accounts. Each face of the server has its own account with
+-- the least privilege it needs. Replace each @...@ placeholder with a long
+-- random password before use (the installer does this), and keep the
+-- resulting file readable by root only.
+--
+-- The audit record is append-only to every application account: INSERT and
+-- SELECT on audit_log, and SELECT and UPDATE on the single-row audit_head.
+
+CREATE DATABASE IF NOT EXISTS lintune CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+CREATE USER IF NOT EXISTS 'lintune_migrate'@'localhost' IDENTIFIED BY '@MIGRATE_PASSWORD@' REQUIRE NONE;
+CREATE USER IF NOT EXISTS 'lintune_console'@'localhost' IDENTIFIED BY '@CONSOLE_PASSWORD@';
+CREATE USER IF NOT EXISTS 'lintune_agent'@'localhost'   IDENTIFIED BY '@AGENT_PASSWORD@';
+CREATE USER IF NOT EXISTS 'lintune_worker'@'localhost'  IDENTIFIED BY '@WORKER_PASSWORD@';
+
+-- Schema changes and shell administration only.
+GRANT ALL PRIVILEGES ON lintune.* TO 'lintune_migrate'@'localhost';

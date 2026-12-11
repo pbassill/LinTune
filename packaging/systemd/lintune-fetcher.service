@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The unprivileged half of the agent: the only part that uses the network.
+
+[Unit]
+Description=LinTune agent fetcher
+Documentation=https://github.com/pbassill/LinTune
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/lintune/agent.json
+
+[Service]
+Type=simple
+User=lintune
+Group=lintune
+ExecStart=/usr/sbin/lintune-agent fetcher
+Restart=always
+RestartSec=10
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+UMask=0077
+# Reads the system's facts for inventory; writes only its own state.
+ReadWritePaths=/var/lib/lintune/fetcher /var/lib/lintune/spool /var/lib/lintune/status
+ReadOnlyPaths=/var/lib/lintune/results
+
+[Install]
+WantedBy=multi-user.target

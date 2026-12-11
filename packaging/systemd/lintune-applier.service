@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The privileged half of the agent. It has no network access at all: it acts
+# only on manifests in the spool that it has verified for itself.
+
+[Unit]
+Description=LinTune agent applier
+Documentation=https://github.com/pbassill/LinTune
+ConditionPathExists=/etc/lintune/agent.json
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/sbin/lintune-agent applier
+Restart=always
+RestartSec=10
+
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
