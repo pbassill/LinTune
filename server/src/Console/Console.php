@@ -20,6 +20,9 @@ use LinTune\Domain\Admins;
 use LinTune\Domain\Assets;
 use LinTune\Domain\Auth;
 use LinTune\Domain\Builds;
+use LinTune\Domain\Discovery;
+use LinTune\Domain\Events;
+use LinTune\Domain\Notifier;
 use LinTune\Domain\Estate;
 use PDO;
 
@@ -49,6 +52,11 @@ final class Console
         'asset_created' => 'The asset has been registered.',
         'asset_deleted' => 'The asset record has been deleted.',
         'label' => 'The labels have been updated.',
+        'mode' => 'The mode has been changed. The system receives a newly signed manifest at its next check-in.',
+        'acknowledged' => 'The alert has been acknowledged.',
+        'rule_created' => 'The notification rule has been created.',
+        'rule_deleted' => 'The notification rule has been deleted.',
+        'rule_test' => 'A test notification has been queued; the worker sends it within a minute. Its result appears under recent deliveries.',
         'signed_out' => 'You have signed out.',
     ];
 
@@ -76,6 +84,8 @@ final class Console
         $r->add('POST', '/systems/{id}/retire', fn($q, $p) => $this->systemAction($p['id'], 'retire'));
         $r->add('POST', '/systems/{id}/class', fn($q, $p) => $this->systemAction($p['id'], 'class'));
         $r->add('POST', '/systems/{id}/inventory', fn($q, $p) => $this->systemAction($p['id'], 'inventory'));
+        $r->add('POST', '/systems/{id}/mode', fn($q, $p) => $this->systemAction($p['id'], 'mode'));
+        $r->add('GET', '/systems/{id}/discovery', fn($q, $p) => $this->discovery($p['id']));
         $r->add('POST', '/systems/{id}/groups', fn($q, $p) => $this->systemGroups($p['id']));
 
         $r->add('GET', '/tokens', fn() => $this->tokens());
@@ -94,6 +104,12 @@ final class Console
         foreach (['role', 'disable', 'enable', 'unlock', 'reset-mfa', 'reset-password'] as $op) {
             $r->add('POST', '/admins/{id}/' . $op, fn($q, $p) => $this->adminAction($p['id'], $op));
         }
+        $r->add('GET', '/alerts', fn() => $this->alerts());
+        $r->add('POST', '/alerts/{id}/acknowledge', fn($q, $p) => $this->acknowledge($p['id']));
+        $r->add('POST', '/alerts/rules', fn() => $this->createRule());
+        $r->add('POST', '/alerts/rules/{id}/delete', fn($q, $p) => $this->ruleAction($p['id'], 'delete'));
+        $r->add('POST', '/alerts/rules/{id}/test', fn($q, $p) => $this->ruleAction($p['id'], 'test'));
+        $r->add('GET', '/health', fn() => $this->health());
         $r->add('GET', '/builds', fn() => $this->builds());
         $r->add('POST', '/builds', fn() => $this->generateBuild());
         $r->add('GET', '/asset-register', fn() => $this->assets());
@@ -113,7 +129,9 @@ final class Console
     private function page(string $template, string $title, array $vars = [], string $nav = ''): Response
     {
         $m = $this->req->q('m');
+        $alerts = $this->auth->fullyAuthenticated() ? (new Events($this->db))->openCounts($this->auth->admin['tenant_id']) : null;
         return new Response(View::render($template, $vars + [
+            'alertCounts' => $alerts,
             'title' => $title, 'nav' => $nav, 'auth' => $this->auth, 'admin' => $this->auth->admin,
             'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? null,
         ]));
@@ -278,8 +296,9 @@ final class Console
                 : throw new HttpError(400, 'Type “retire” to confirm.'),
             'class' => $e->setClass($a, $id, $this->req->input('class'), $this->ip()),
             'inventory' => $e->requestInventory($a, $id, $this->ip()),
+            'mode' => $e->setMode($a, $id, $this->req->input('mode'), $this->ip()),
         };
-        $m = ['approve' => 'approved', 'retire' => 'retired', 'class' => 'class', 'inventory' => 'inventory'][$action];
+        $m = ['approve' => 'approved', 'retire' => 'retired', 'class' => 'class', 'inventory' => 'inventory', 'mode' => 'mode'][$action];
         return Response::redirect('/systems/' . rawurlencode($id) . '?m=' . $m);
     }
 
@@ -302,7 +321,8 @@ final class Console
     {
         $e = $this->gate('tokens.manage', true);
         $token = $e->createToken($this->auth->admin, $this->req->input('name'), $this->req->input('group_id') ?: null,
-            (int) $this->req->input('max_uses', '1'), (int) $this->req->input('hours', '24'), $this->req->input('pre_approved') === '1', $this->ip());
+            (int) $this->req->input('max_uses', '1'), (int) $this->req->input('hours', '24'), $this->req->input('pre_approved') === '1', $this->ip(),
+            'manual', $this->req->input('mode') === 'observe' ? 'observe' : 'enforce');
         // The token is shown once, in this response, and is never stored.
         return $this->tokens($token);
     }
@@ -331,7 +351,9 @@ final class Console
     {
         $e = $this->gate();
         $g = $e->group($id);
-        return $this->page('group', $g['name'], ['g' => $g, 'members' => $e->groupMembers($g)], 'groups');
+        $members = $e->groupMembers($g);
+        return $this->page('group', $g['name'], ['g' => $g, 'members' => $members,
+            'spread' => Discovery::groupSpread($this->db, array_column($members, 'id'))], 'groups');
     }
 
     private function deleteGroup(string $id): Response
@@ -421,6 +443,66 @@ final class Console
             return $this->admin($id, $admins->resetPassword($a, $id, $this->ip()));
         }
         return Response::redirect('/admins/' . rawurlencode($id) . '?m=' . $m);
+    }
+
+    private function discovery(string $id): Response
+    {
+        $e = $this->gate();
+        $s = $e->system($id);
+        return $this->page('discovery', 'Discovery: ' . ($s['hostname'] ?: $s['id']), ['s' => $s, 'r' => Discovery::report($e->facts($s['id'])),
+            'ranges' => ['users' => Discovery::MANAGED_USERS, 'admin' => Discovery::ADMIN_ACCOUNTS]], 'systems');
+    }
+
+    private function alerts(): Response
+    {
+        $this->gate();
+        $t = $this->auth->admin['tenant_id'];
+        $ev = new Events($this->db);
+        $n = new Notifier($this->db);
+        $rules = $this->auth->can('admins.manage') ? $n->rules($t) : [];
+        return $this->page('alerts', 'Alerts', ['open' => $ev->list($t, 'open'), 'cleared' => $ev->list($t, 'cleared', 30),
+            'rules' => $rules, 'deliveries' => $this->auth->can('admins.manage') ? $n->deliveries($t) : [],
+            'types' => Events::TYPES, 'channels' => Notifier::CHANNELS], 'alerts');
+    }
+
+    private function acknowledge(string $id): Response
+    {
+        $this->gate('systems.manage', true);
+        (new Events($this->db))->acknowledge($this->auth->admin, (int) $id, $this->ip());
+        return Response::redirect('/alerts?m=acknowledged');
+    }
+
+    private function createRule(): Response
+    {
+        $this->gate('admins.manage', true);
+        $in = array_map(fn($v) => is_string($v) ? $v : '', $this->req->post);
+        $in['types'] = array_values(array_filter((array) ($this->req->post['types'] ?? []), 'is_string'));
+        (new Notifier($this->db))->createRule($this->auth->admin, $in, $this->ip());
+        return Response::redirect('/alerts?m=rule_created#rules');
+    }
+
+    private function ruleAction(string $id, string $op): Response
+    {
+        $this->gate('admins.manage', true);
+        if (!Util::isUuid($id)) {
+            throw new HttpError(404, 'No such rule.');
+        }
+        $n = new Notifier($this->db);
+        if ($op === 'delete') {
+            $n->deleteRule($this->auth->admin, $id, $this->ip());
+            return Response::redirect('/alerts?m=rule_deleted#rules');
+        }
+        $n->queueTest($this->auth->admin, $id);
+        return Response::redirect('/alerts?m=rule_test#rules');
+    }
+
+    private function health(): Response
+    {
+        $this->gate();
+        $beat = json_decode((string) \LinTune\Core\Valkey::instance()->get('worker:heartbeat'), true) ?: [];
+        $backups = $this->db->query('SELECT * FROM backups ORDER BY id DESC LIMIT 10')->fetchAll();
+        $drills = $this->db->query('SELECT * FROM restore_drills ORDER BY id DESC LIMIT 10')->fetchAll();
+        return $this->page('health', 'Health', ['beat' => $beat, 'backups' => $backups, 'drills' => $drills], 'health');
     }
 
     private function builds(): Response

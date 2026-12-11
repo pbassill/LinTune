@@ -10,6 +10,7 @@ $canGroups = $auth->can('groups.manage');
   <div>
     <h1 class="h3 mb-1"><?= Ui::classIcon($s['class']) ?> <?= e($s['hostname'] ?: '(unnamed)') ?></h1>
     <div class="d-flex flex-wrap gap-2 align-items-center"><?= Ui::status($s) ?> <?= Ui::presence($s) ?>
+      <?php if ($s['mode'] === 'observe'): ?><span class="badge lt-badge text-bg-secondary"><i class="fa-solid fa-eye me-1" aria-hidden="true"></i>Observe mode</span><?php endif; ?>
       <span class="small text-body-secondary font-monospace user-select-all"><?= e($s['id']) ?></span></div>
   </div>
   <?php if ($canManage && $s['status'] !== 'retired'): ?>
@@ -20,6 +21,16 @@ $canGroups = $auth->can('groups.manage');
     <?php else: ?>
     <form method="post" action="/systems/<?= e($s['id']) ?>/inventory"><?= Ui::csrf($csrf) ?>
       <button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-rotate me-1" aria-hidden="true"></i>Refresh inventory</button></form>
+    <?php endif; ?>
+    <a class="btn btn-outline-secondary" href="/systems/<?= e($s['id']) ?>/discovery"><i class="fa-solid fa-magnifying-glass-chart me-1" aria-hidden="true"></i>Discovery</a>
+    <?php if ($s['status'] === 'active'): ?>
+    <form method="post" action="/systems/<?= e($s['id']) ?>/mode"><?= Ui::csrf($csrf) ?>
+      <?php if ($s['mode'] === 'observe'): ?>
+      <input type="hidden" name="mode" value="enforce"><button class="btn btn-outline-primary" type="submit" data-confirm="Take this system over? LinTune will enforce its configuration from the next manifest."><i class="fa-solid fa-hand me-1" aria-hidden="true"></i>Take over</button>
+      <?php else: ?>
+      <input type="hidden" name="mode" value="observe"><button class="btn btn-outline-secondary" type="submit"><i class="fa-solid fa-eye me-1" aria-hidden="true"></i>Observe only</button>
+      <?php endif; ?>
+    </form>
     <?php endif; ?>
     <button class="btn btn-outline-danger" type="button" data-bs-toggle="collapse" data-bs-target="#retire" aria-expanded="false" aria-controls="retire"><i class="fa-solid fa-box-archive me-1" aria-hidden="true"></i>Retire…</button>
   </div>

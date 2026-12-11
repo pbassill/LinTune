@@ -156,3 +156,65 @@ sudo lintune-bootstrap --token 'lt1.…'
 Take `lintune-bootstrap` from the `lintune-agent` package or from `server/resources` in the source. It checks the server against your root before it installs anything.
 
 Register machines in advance under Assets, by serial number with their role. They then go to the right place without anyone touching them.
+
+## 6. Adopting existing systems
+
+Systems that were built by other means are adopted in observe mode. Create a token under Enrolment with "Adopt existing systems in observe mode" ticked, and enrol the systems with it. Their agents report what they find and change nothing.
+
+Each system's Discovery page shows:
+- other management tools;
+- accounts to be matched;
+- sudo rules;
+- SSH keys and settings;
+- repositories and services.
+
+Each group's page shows what its members share and where they differ. When a system is ready, take it over from its page.
+
+## 7. Alerts and notifications
+
+Alerts are raised and cleared by the worker, which also sends notifications. To send them:
+
+- Set `notifications.from`, and the SMTP relay if it is not this machine, in `/etc/lintune/common.php`.
+- Give `console.php` and `worker.php` the same `notify_key`, made with `php -r 'echo base64_encode(random_bytes(32)), "\n";'`.
+- Create rules under Alerts.
+
+A Matrix rule needs:
+- the room's identifier;
+- the homeserver's address;
+- the access token of an account that may post to the room.
+
+A webhook receiver should check `X-LinTune-Signature: t=<time>,v1=<hex>`, an HMAC-SHA256 over `<time>.<body>` with the rule's secret, and refuse times more than five minutes old.
+
+## 8. Monitoring LinTune
+
+To publish metrics for Prometheus, make a token and put its SHA-256 in `console.php` as `metrics_token_sha256`:
+
+```sh
+t=$(openssl rand -hex 32); printf %s "$t" > scraper.token; printf %s "$t" | sha256sum
+```
+
+The scraper then reads `https://lintune.example.org:8443/api/v1/metrics` with `Authorization: Bearer <token>`. For Nagios and compatible systems:
+
+```sh
+/usr/lib/nagios/plugins/check_lintune -u https://lintune.example.org:8443 -t /etc/nagios/lintune.token
+```
+
+## 9. Backups and restore drills
+
+On a separate machine, which will be the drill host, create the backup key pair. Keep its private half there, and on offline media.
+
+```sh
+gpg --quick-gen-key "LinTune backups <you@example.org>" ed25519 sign never
+gpg --quick-add-key <fingerprint> cv25519 encr never
+gpg --armor --export <fingerprint> > backup-recipient.asc
+```
+
+Copy `backup-recipient.asc` to `/etc/lintune/` on the server. `lintune-backup.timer` then makes a backup every night in `/var/backups/lintune`, or wherever `/etc/lintune/backup.conf` names. Copy the backups off the server, and keep one copy where it cannot be changed.
+
+On the drill host, install `lintune-server` (it carries the drill), MySQL and the backup key. Then enable `lintune-restore-drill.timer`, which restores the latest backup into a scratch database each month and checks it. With `--record` and an `/etc/lintune/admin.php` that reaches the live database, the result appears on the server's Health page and in its metrics. Without that, read the drill's own report. To run a drill by hand:
+
+```sh
+sudo /usr/share/lintune/server/bin/lintune-restore-drill /var/backups/lintune/lintune-backup-<time>.tar.gpg
+```
+
+The signing keys are not in these backups. Back them up separately, wrapped and under split custody, as the design specification describes.

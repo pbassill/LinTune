@@ -1,0 +1,90 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# check_lintune: a Nagios (and Icinga, Naemon, Checkmk) plugin for a LinTune
+# server. It reads the health check and the metrics, and reports the worst of:
+# the database, the worker and the signing service; the expiry of each
+# tenant's signing key certificate and of the server's certificates; the age
+# of the last backup and of the last successful restore drill; and the
+# number of critical alerts open.
+#
+#   check_lintune -u https://lintune.example.org:8443 -t /etc/nagios/lintune.token [--ca /etc/lintune/ca.pem]
+#
+# Exit status follows the plugin convention: 0 OK, 1 WARNING, 2 CRITICAL, 3 UNKNOWN.
+
+import argparse
+import json
+import re
+import ssl
+import sys
+import time
+import urllib.request
+
+def get(url, token, ctx):
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token} if token else {})
+    with urllib.request.urlopen(req, context=ctx, timeout=20) as r:
+        return r.read().decode()
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-u", "--url", required=True)
+    ap.add_argument("-t", "--token-file", required=True)
+    ap.add_argument("--ca")
+    ap.add_argument("--keycert-warn-days", type=int, default=21)
+    ap.add_argument("--keycert-crit-days", type=int, default=7)
+    ap.add_argument("--cert-warn-days", type=int, default=21)
+    ap.add_argument("--backup-warn-hours", type=int, default=36)
+    ap.add_argument("--drill-warn-days", type=int, default=35)
+    a = ap.parse_args()
+    ctx = ssl.create_default_context(cafile=a.ca) if a.ca else ssl.create_default_context()
+    try:
+        token = open(a.token_file).read().strip()
+        health = json.loads(get(a.url.rstrip("/") + "/api/v1/health", None, ctx))
+    except urllib.error.HTTPError as e:
+        try:
+            health = json.loads(e.read().decode())
+        except ValueError:
+            print("LINTUNE UNKNOWN - health check returned %s" % e.code); return 3
+    except Exception as e:
+        print("LINTUNE CRITICAL - cannot reach the console: %s" % e); return 2
+    try:
+        text = get(a.url.rstrip("/") + "/api/v1/metrics", token, ctx)
+    except Exception as e:
+        print("LINTUNE UNKNOWN - cannot read metrics: %s" % e); return 3
+    metrics = {}
+    for line in text.splitlines():
+        m = re.match(r'^([a-z_]+)(\{[^}]*\})? (-?[0-9.eE+]+)$', line)
+        if m:
+            metrics.setdefault(m.group(1), []).append((m.group(2) or "", float(m.group(3))))
+    now = time.time()
+    crit, warn = [], []
+    for k in ("database", "worker", "signer"):
+        if not health.get("checks", {}).get(k):
+            crit.append(k + " down")
+    for labels, t in metrics.get("lintune_keycert_expiry_timestamp_seconds", []):
+        days = (t - now) / 86400
+        (crit if days < a.keycert_crit_days else warn if days < a.keycert_warn_days else []).append("signing key certificate %s expires in %.0f days" % (labels, days))
+    for labels, t in metrics.get("lintune_certificate_expiry_timestamp_seconds", []):
+        days = (t - now) / 86400
+        (crit if days < 7 else warn if days < a.cert_warn_days else []).append("certificate %s expires in %.0f days" % (labels, days))
+    backup = dict(metrics.get("lintune_backup_last_timestamp_seconds", [("", 0)]))[""]
+    if backup == 0 or now - backup > a.backup_warn_hours * 3600:
+        warn.append("no backup in %d hours" % a.backup_warn_hours)
+    drill = dict(metrics.get("lintune_restore_drill_success", [("", 1)]))[""]
+    if drill == 0:
+        crit.append("last restore drill failed")
+    drill_at = dict(metrics.get("lintune_restore_drill_last_timestamp_seconds", [("", 0)]))[""]
+    if drill_at == 0 or now - drill_at > a.drill_warn_days * 86400:
+        warn.append("no restore drill in %d days" % a.drill_warn_days)
+    for labels, n in metrics.get("lintune_open_alerts", []):
+        if 'severity="critical"' in labels and n > 0:
+            crit.append("%d critical alerts open" % n)
+    perf = " ".join("%s=%g" % (k, v[0][1]) for k, v in metrics.items() if k in ("lintune_checkins_recent", "lintune_compile_backlog", "lintune_worker_heartbeat_age_seconds"))
+    if crit:
+        print("LINTUNE CRITICAL - " + "; ".join(crit + warn) + " | " + perf); return 2
+    if warn:
+        print("LINTUNE WARNING - " + "; ".join(warn) + " | " + perf); return 1
+    print("LINTUNE OK - all checks pass | " + perf); return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

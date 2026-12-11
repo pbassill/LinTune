@@ -2,6 +2,45 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.3.0 (2026-12-11): adoption, alerts, monitoring, backup and conformance
+
+### Added
+
+Observe mode, which lets existing systems be adopted:
+- a token can enrol systems that change nothing;
+- the mode is carried in the signed manifest, so the agent enforces it;
+- administrators take systems over from the console.
+
+Discovery:
+- the inventory adds services, package repositories, other management tools and files that declare another manager;
+- the applier adds what only root can read (sudo policy, SSH keys as fingerprints, password status without hashes, SSH server settings) and leaves it for the fetcher to send;
+- the console shows a discovery report for each system, and what each group's members have in common and where they differ.
+
+Alerts: conditions on the estate and on LinTune itself, each raised once while it lasts and cleared when it ends. They are acknowledged in the console.
+
+Notification rules:
+- delivery by email over SMTP, to a Matrix room, or by webhook signed with HMAC-SHA256;
+- at once or as an hourly digest;
+- alerts of one type merged into one message;
+- escalation of unacknowledged alerts.
+
+Monitoring:
+- Prometheus metrics at `/api/v1/metrics`, behind a bearer token;
+- a Nagios plugin, `check_lintune`;
+- a Health page in the console.
+
+Backup and restore:
+- `lintune-backup`, encrypted to an OpenPGP key and holding no private key, with a daily timer;
+- `lintune-restore-drill`, which restores into a scratch database and verifies the audit chain and a sample of manifest signatures, with a monthly timer.
+
+Protocol conformance vectors (`core/conformance/vectors.json`). A second, independent verifier in PHP is held to the same vectors as the Go reference.
+
+The vulnerability handling process (`docs/vulnerability-handling.md`).
+
+### Changed
+
+The worker may now open network connections, so that it can deliver notifications.
+
 ## 0.2.0 (2026-12-11): packages, separation and zero-touch builds
 
 ### Added

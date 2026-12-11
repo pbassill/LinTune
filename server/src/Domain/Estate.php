@@ -185,6 +185,26 @@ final class Estate
         Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'system.class_set', 'system', $id, ['from' => $s['class'], 'to' => $class], $ip);
     }
 
+    /**
+     * Moves a system between observe mode, in which its agent changes
+     * nothing, and enforce mode. A new generation is signed at once.
+     */
+    public function setMode(array $actor, string $id, string $mode, string $ip): void
+    {
+        if (!in_array($mode, ['enforce', 'observe'], true)) {
+            throw new HttpError(400, 'Unknown mode.');
+        }
+        $s = $this->system($id);
+        if ($s['mode'] === $mode) {
+            return;
+        }
+        $this->db->beginTransaction();
+        $this->db->prepare('UPDATE systems SET mode = ?, desired_generation = desired_generation + 1 WHERE id = ?')->execute([$mode, $id]);
+        Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'system.mode_set', 'system', $id,
+            ['from' => $s['mode'], 'to' => $mode, 'hostname' => $s['hostname']], $ip);
+        $this->db->commit();
+    }
+
     public function requestInventory(array $actor, string $id, string $ip): void
     {
         $this->system($id);
@@ -299,7 +319,7 @@ final class Estate
     }
 
     /** Creates a token and returns the full token string, which is shown once and never stored. */
-    public function createToken(array $actor, string $name, ?string $groupId, int $maxUses, int $hours, bool $preApproved, string $ip, string $purpose = 'manual'): string
+    public function createToken(array $actor, string $name, ?string $groupId, int $maxUses, int $hours, bool $preApproved, string $ip, string $purpose = 'manual', string $mode = 'enforce'): string
     {
         $name = trim($name);
         if ($name === '' || mb_strlen($name) > 120) {
@@ -325,12 +345,12 @@ final class Estate
         $id = Util::uuid();
         $expires = Util::now()->modify("+{$hours} hours");
         $this->db->beginTransaction();
-        $this->db->prepare('INSERT INTO enrolment_tokens (id, tenant_id, name, secret_hash, group_id, max_uses, pre_approved, purpose, expires_at, created_by, created_at)
-                            VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        $this->db->prepare('INSERT INTO enrolment_tokens (id, tenant_id, name, secret_hash, group_id, max_uses, pre_approved, purpose, mode, expires_at, created_by, created_at)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
             ->execute([$id, $this->tenantId, mb_substr($name, 0, 120), hash('sha256', $secret), $groupId, $maxUses, $preApproved ? 1 : 0,
-                       $purpose === 'build' ? 'build' : 'manual', Util::sql($expires), $actor['id'], Util::sql()]);
+                       $purpose === 'build' ? 'build' : 'manual', $mode === 'observe' ? 'observe' : 'enforce', Util::sql($expires), $actor['id'], Util::sql()]);
         Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'token.created', 'token', $id,
-            ['name' => $name, 'max_uses' => $maxUses, 'pre_approved' => $preApproved, 'purpose' => $purpose, 'expires_at' => Util::sql($expires)], $ip);
+            ['name' => $name, 'max_uses' => $maxUses, 'pre_approved' => $preApproved, 'purpose' => $purpose, 'mode' => $mode, 'expires_at' => Util::sql($expires)], $ip);
         $this->db->commit();
         return 'lt1.' . Util::base64url(Util::json(['u' => $agentUrl, 'f' => $fingerprint, 's' => $secret]));
     }

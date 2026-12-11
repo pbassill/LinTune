@@ -21,6 +21,10 @@
     <div class="col-md-3"><label class="form-label" for="hours">Valid for</label>
       <select class="form-select" id="hours" name="hours"><?php foreach ([1 => '1 hour', 24 => '24 hours', 168 => '7 days', 720 => '30 days', 2160 => '90 days'] as $h => $l): ?><option value="<?= e($h) ?>"<?= $h === 24 ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></div>
     <div class="col-12"><div class="form-check">
+      <input class="form-check-input" type="checkbox" id="mode" name="mode" value="observe">
+      <label class="form-check-label" for="mode">Adopt existing systems in observe mode. Their agents report what they find and change nothing until you take them over.</label>
+    </div></div>
+    <div class="col-12"><div class="form-check">
       <input class="form-check-input" type="checkbox" id="pre_approved" name="pre_approved" value="1">
       <label class="form-check-label" for="pre_approved">Approve systems automatically. Leave this clear unless the token is used only inside a controlled build process; otherwise each system waits for an administrator to approve it.</label>
     </div></div>
@@ -37,7 +41,7 @@
   <?php foreach ($tokens as $t):
       $dead = $t['revoked_at'] !== null || strtotime($t['expires_at'] . ' UTC') < time() || (int) $t['uses'] >= (int) $t['max_uses']; ?>
     <tr class="<?= $dead ? 'text-body-secondary' : '' ?>">
-      <td><?= e($t['name']) ?><?php if ($t['purpose'] === 'build'): ?> <span class="badge text-bg-info">Build</span><?php endif; ?><?php if ($t['revoked_at'] !== null): ?> <span class="badge text-bg-danger">Revoked</span><?php elseif ($dead): ?> <span class="badge text-bg-secondary">Spent or expired</span><?php endif; ?></td>
+      <td><?= e($t['name']) ?><?php if ($t['purpose'] === 'build'): ?> <span class="badge text-bg-info">Build</span><?php endif; ?><?php if ($t['mode'] === 'observe'): ?> <span class="badge text-bg-secondary">Observe</span><?php endif; ?><?php if ($t['revoked_at'] !== null): ?> <span class="badge text-bg-danger">Revoked</span><?php elseif ($dead): ?> <span class="badge text-bg-secondary">Spent or expired</span><?php endif; ?></td>
       <td><?= e($t['group_name'] ?? '—') ?></td>
       <td><?= e($t['uses']) ?> of <?= e($t['max_uses']) ?></td>
       <td><?= (int) $t['pre_approved'] === 1 ? '<span class="badge text-bg-warning">Automatic</span>' : 'Manual' ?></td>

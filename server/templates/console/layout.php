@@ -9,6 +9,8 @@ $items = [
     'assets' => ['/asset-register', 'fa-barcode', 'Assets', 'view'],
     'builds' => ['/builds', 'fa-compact-disc', 'Builds', 'tokens.manage'],
     'tokens' => ['/tokens', 'fa-key', 'Enrolment', 'view'],
+    'alerts' => ['/alerts', 'fa-bell', 'Alerts', 'view'],
+    'health' => ['/health', 'fa-heart-pulse', 'Health', 'view'],
     'audit' => ['/audit', 'fa-scroll', 'Audit', 'audit.view'],
     'admins' => ['/admins', 'fa-user-shield', 'Administrators', 'admins.manage'],
 ];
@@ -37,7 +39,7 @@ $signedIn = $admin !== null && isset($auth) && $auth->fullyAuthenticated();
     <div class="collapse navbar-collapse" id="ltnav">
       <ul class="navbar-nav me-auto">
         <?php foreach ($items as $key => [$href, $icon, $label, $perm]): if (!$auth->can($perm)) { continue; } ?>
-        <li class="nav-item"><a class="nav-link<?= $nav === $key ? ' active' : '' ?>"<?= $nav === $key ? ' aria-current="page"' : '' ?> href="<?= e($href) ?>"><i class="fa-solid <?= e($icon) ?> me-1" aria-hidden="true"></i><?= e($label) ?></a></li>
+        <li class="nav-item"><a class="nav-link<?= $nav === $key ? ' active' : '' ?>"<?= $nav === $key ? ' aria-current="page"' : '' ?> href="<?= e($href) ?>"><i class="fa-solid <?= e($icon) ?> me-1" aria-hidden="true"></i><?= e($label) ?><?php if ($key === 'alerts' && !empty($alertCounts) && ($alertCounts['critical'] + $alertCounts['warning']) > 0): ?> <span class="badge rounded-pill <?= $alertCounts['critical'] > 0 ? 'text-bg-danger' : 'text-bg-warning' ?>"><?= e($alertCounts['critical'] + $alertCounts['warning']) ?><span class="visually-hidden"> unacknowledged alerts</span></span><?php endif; ?></a></li>
         <?php endforeach; ?>
       </ul>
       <span class="navbar-text me-3 small"><i class="fa-solid fa-building me-1" aria-hidden="true"></i><?= e($admin['tenant_name']) ?></span>

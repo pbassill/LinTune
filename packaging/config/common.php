@@ -21,6 +21,10 @@ return [
     'valkey' => ['socket' => '/run/valkey/valkey-server.sock', 'prefix' => 'lt:'],
     'signer_socket' => '/run/lintune/signer.sock',
 
+    // Email notifications are sent by SMTP to this relay. A relay other than
+    // this machine must offer STARTTLS.
+    'notifications' => ['from' => '', 'smtp_host' => '127.0.0.1', 'smtp_port' => 25],
+
     'session_idle' => 1800,
     'session_absolute' => 28800,
     // Addresses of reverse proxies whose X-Forwarded-For header is believed.

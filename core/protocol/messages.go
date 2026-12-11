@@ -60,14 +60,27 @@ type Resource struct {
 
 // Manifest is the complete intended state for one system.
 type Manifest struct {
-	Type       string     `json:"type"`
-	Tenant     string     `json:"tenant"`
-	SystemID   string     `json:"system_id"`
-	Generation uint64     `json:"generation"`
-	IssuedAt   time.Time  `json:"issued_at"`
-	NotAfter   time.Time  `json:"not_after"`
-	Resources  []Resource `json:"resources"`
+	Type       string    `json:"type"`
+	Tenant     string    `json:"tenant"`
+	SystemID   string    `json:"system_id"`
+	Generation uint64    `json:"generation"`
+	IssuedAt   time.Time `json:"issued_at"`
+	NotAfter   time.Time `json:"not_after"`
+	// Mode is "enforce" (the default when empty) or "observe". In observe
+	// mode an agent reports how its system differs from the manifest but
+	// changes nothing; it is how existing systems are adopted.
+	Mode      string     `json:"mode,omitempty"`
+	Resources []Resource `json:"resources"`
 }
+
+// Manifest modes.
+const (
+	ModeEnforce = "enforce"
+	ModeObserve = "observe"
+)
+
+// Observing reports whether the manifest forbids the agent to change anything.
+func (m *Manifest) Observing() bool { return m.Mode == ModeObserve }
 
 // SignedManifest is what the server delivers to an agent: the manifest
 // envelope together with the key certificate that authorises its signer.
@@ -108,6 +121,8 @@ func (m *Manifest) Validate() error {
 		return errors.New("manifest: not_after precedes issued_at")
 	case m.NotAfter.Sub(m.IssuedAt) > MaxManifestLifetime:
 		return errors.New("manifest: lifetime too long")
+	case m.Mode != "" && m.Mode != ModeEnforce && m.Mode != ModeObserve:
+		return fmt.Errorf("manifest: unknown mode %q", m.Mode)
 	}
 	seen := map[string]bool{}
 	for _, r := range m.Resources {

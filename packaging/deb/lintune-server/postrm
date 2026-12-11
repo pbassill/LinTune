@@ -3,6 +3,8 @@
 set -e
 # The database, the configuration in /etc/lintune and the repository are left
 # in place on purge; they are removed deliberately or not at all.
-if [ "$1" = purge ]; then deb-systemd-helper purge lintune-worker.service >/dev/null || true; fi
+if [ "$1" = purge ]; then
+    for u in lintune-worker.service lintune-backup.timer lintune-restore-drill.timer; do deb-systemd-helper purge "$u" >/dev/null || true; done
+fi
 if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
 exit 0

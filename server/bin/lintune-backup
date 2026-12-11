@@ -1,0 +1,72 @@
+#!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# lintune-backup: makes an encrypted backup of a LinTune server.
+#
+# What it holds: the database (a consistent dump), the configuration in
+# /etc/lintune, the signing service's public records (roots, trust statement,
+# key certificates, the transport authority's certificate and the signing
+# log) and the package repository. What it does not hold: any private key.
+# The signing keys are backed up separately, wrapped and under split custody,
+# as the design requires; Valkey is not backed up, since it can be rebuilt.
+#
+# The archive is encrypted to an OpenPGP public key named in
+# /etc/lintune/backup.conf, so that this server can make backups but cannot
+# read them. Copy them off this host, and keep one copy immutable.
+#
+#   lintune-backup             make a backup now
+#
+# /etc/lintune/backup.conf (shell syntax):
+#   RECIPIENT_KEY=/etc/lintune/backup-recipient.asc   # the public key to encrypt to
+#   DEST=/var/backups/lintune                          # where backups are written
+#   KEEP_DAYS=30                                       # older backups here are removed
+
+set -euo pipefail
+umask 077
+export TZ=UTC LC_ALL=C.UTF-8
+CONF=${LINTUNE_BACKUP_CONF:-/etc/lintune/backup.conf}
+RECIPIENT_KEY=/etc/lintune/backup-recipient.asc
+DEST=/var/backups/lintune
+KEEP_DAYS=30
+[ -r "$CONF" ] && . "$CONF"
+SRV=$(cd "$(dirname "$0")/.." && pwd)
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
+[ -r "$RECIPIENT_KEY" ] || { echo "no recipient key at $RECIPIENT_KEY" >&2; exit 2; }
+
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/lintune-backup-$STAMP"; B=$WORK/lintune-backup-$STAMP
+
+# The database, with the schema account's credentials passed in a file, not
+# on the command line.
+php -r '
+    $c = (require "/etc/lintune/admin.php")["db"]["migrate"];
+    preg_match("/unix_socket=([^;]+)/", $c["dsn"], $s); preg_match("/dbname=([^;]+)/", $c["dsn"], $d);
+    echo "[client]\nuser=", $c["user"], "\npassword=", $c["password"], "\nsocket=", $s[1] ?? "/run/mysqld/mysqld.sock", "\n";
+    file_put_contents("php://stderr", $d[1] ?? "lintune");
+' > "$WORK/my.cnf" 2> "$WORK/dbname"
+mysqldump --defaults-extra-file="$WORK/my.cnf" --single-transaction --routines --triggers --hex-blob --no-tablespaces \
+    "$(cat "$WORK/dbname")" > "$B/database.sql"
+
+# Configuration and public records, without private keys.
+tar -C / --exclude='etc/lintune/signer/*.key' --exclude='etc/lintune/tls/*.key' -cf "$B/etc-lintune.tar" etc/lintune
+[ -d /var/lib/lintune-signer ] && tar -C / -cf "$B/signer-records.tar" var/lib/lintune-signer
+[ -d /var/lib/lintune/repo ] && tar -C / -cf "$B/repository.tar" var/lib/lintune/repo
+(cd "$B" && sha256sum -- * > SHA256SUMS)
+printf 'host=%s\ncreated=%s\nversion=%s\n' "$(hostname -f 2>/dev/null || hostname)" "$STAMP" "$(dpkg-query -W -f='${Version}' lintune-server 2>/dev/null || echo source)" > "$B/BACKUP-INFO"
+
+install -d -m 0700 "$DEST"
+OUT=$DEST/lintune-backup-$STAMP.tar.gpg
+export GNUPGHOME=$WORK/gnupg; install -d -m 0700 "$GNUPGHOME"
+tar -C "$WORK" -cf - "lintune-backup-$STAMP" | gpg --batch --quiet --no-tty --trust-model always --recipient-file "$RECIPIENT_KEY" --encrypt -o "$OUT"
+SUM=$(sha256sum "$OUT" | cut -d' ' -f1); SIZE=$(stat -c %s "$OUT")
+
+# Record the backup, so that the console and the alerts know its age.
+LINTUNE_SRV=$SRV LINTUNE_BACKUP_FILE=$OUT LINTUNE_BACKUP_SUM=$SUM LINTUNE_BACKUP_SIZE=$SIZE php -r '
+    require getenv("LINTUNE_SRV") . "/bootstrap.php";
+    LinTune\Core\Db::connect("migrate")
+        ->prepare("INSERT INTO backups (at, file, bytes, sha256, host) VALUES (UTC_TIMESTAMP(6), ?, ?, ?, ?)")
+        ->execute([getenv("LINTUNE_BACKUP_FILE"), (int) getenv("LINTUNE_BACKUP_SIZE"), getenv("LINTUNE_BACKUP_SUM"), gethostname()]);
+'
+find "$DEST" -name 'lintune-backup-*.tar.gpg' -mtime +"$KEEP_DAYS" -delete
+echo "$OUT"

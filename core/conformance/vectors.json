@@ -1,0 +1,653 @@
+{
+  "description": "LinTune protocol conformance vectors, version 1. See docs/conformance.md. The keys are derived from public labels and must never be used for anything else.",
+  "roots": [
+    {
+      "role": "active",
+      "public_key": "tp0c0/xxbbvmaBw++sbTQQUtaTNDNTD7L10t3Ga19kI=",
+      "fingerprint": "f0085a93d6c9786257db02bdedb010099bc264709da38e149d6b589bfa258f95"
+    },
+    {
+      "role": "successor",
+      "public_key": "DZ4wuHDId+zjFab4YN7czDEX+xUjnXjPeSqdbBdbWBI=",
+      "fingerprint": "9f44a84be1cdbb6b6ac368a4d63a7fcec9fe0f5bc263b0540522574637b3a216"
+    }
+  ],
+  "vectors": [
+    {
+      "name": "manifest-valid",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "Okq8SXYMoWKXBsN366h0QAFysl+YSU3Zu8ioZKrYRUQW/tsMZffjZxPCnTjX08ujl9X09xC801IoEQBzdtzGDQ=="
+        }
+      },
+      "expect": "accept",
+      "why": "a manifest signed by a certified online key, newer than the last applied"
+    },
+    {
+      "name": "manifest-first",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "Okq8SXYMoWKXBsN366h0QAFysl+YSU3Zu8ioZKrYRUQW/tsMZffjZxPCnTjX08ujl9X09xC801IoEQBzdtzGDQ=="
+        }
+      },
+      "expect": "accept",
+      "why": "the first manifest a system receives (last generation 0)"
+    },
+    {
+      "name": "manifest-observe",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwibW9kZSI6Im9ic2VydmUiLCJyZXNvdXJjZXMiOltdfQ==",
+          "signature": "JXJ8QRTQeOypgSqit1RgZD4yzhAhEun0FPBtR1RPGwdgfUlwxFqmAoepYrNt9WGCHyLSMIqV0KNCDTvqBTLyBA=="
+        }
+      },
+      "expect": "accept",
+      "why": "observe mode is a valid mode"
+    },
+    {
+      "name": "manifest-enforce-explicit",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwibW9kZSI6ImVuZm9yY2UiLCJyZXNvdXJjZXMiOltdfQ==",
+          "signature": "5WTX+h5PctThTJIHY7RYGJDU8NnLibL56C8e8t42zYA8Sy/f6iFHVy5mwycQ1GSXjlAK+3D+O8PsLmbg1JEPAg=="
+        }
+      },
+      "expect": "accept",
+      "why": "enforce mode may be stated explicitly"
+    },
+    {
+      "name": "manifest-with-resources",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbeyJraW5kIjoicGFja2FnZSIsImlkIjoiaHRvcCIsInNwZWMiOnsic3RhdGUiOiJwcmVzZW50In19XX0=",
+          "signature": "enm+Uf3U2+vMsEct8zyHLyPqZbjs8EALvGSFDgaD3vT0RZ+7cKOlg/EKVwX88exTD6dmHnqRCvetHOaXuE1KAQ=="
+        }
+      },
+      "expect": "accept",
+      "why": "resources are verified structurally; whether an agent supports their kinds is separate"
+    },
+    {
+      "name": "manifest-replay-same",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 5,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "Okq8SXYMoWKXBsN366h0QAFysl+YSU3Zu8ioZKrYRUQW/tsMZffjZxPCnTjX08ujl9X09xC801IoEQBzdtzGDQ=="
+        }
+      },
+      "expect": "reject",
+      "why": "the generation is not newer than the last applied"
+    },
+    {
+      "name": "manifest-replay-older",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 9,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "Okq8SXYMoWKXBsN366h0QAFysl+YSU3Zu8ioZKrYRUQW/tsMZffjZxPCnTjX08ujl9X09xC801IoEQBzdtzGDQ=="
+        }
+      },
+      "expect": "reject",
+      "why": "an older generation is a replay"
+    },
+    {
+      "name": "manifest-expired",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTIyVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMDFUMTE6NTk6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "l4urrSPG3DRhfxDvtrZxKlg0H/Z0RUWhysesL4Lwt8n1FYVXDxpG4ed5pP9Mpe2+sVakQInMN7RqdTrKNXwmAg=="
+        }
+      },
+      "expect": "reject",
+      "why": "the manifest's not_after has passed"
+    },
+    {
+      "name": "manifest-lifetime-too-long",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDItMDFUMTE6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "MHnCW7HUVmsgpQ3buenwLKGjJxL4+UADJPltklrRGNX4W5R/LhXcXu4s67S+Sm9Ry1ol85B9BoHbjNRXllofCA=="
+        }
+      },
+      "expect": "reject",
+      "why": "lifetime exceeds thirty days"
+    },
+    {
+      "name": "manifest-other-system",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "JcdZ5RJzx5Epjh0KThc7RekI0VHmsXdskSubghsV6PI7vonS8UM1fh8uP/guy/mGDrzroquKBv5Pb8jAVwdNCA=="
+        }
+      },
+      "expect": "reject",
+      "why": "addressed to another system"
+    },
+    {
+      "name": "manifest-other-tenant",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6Im90aGVyIiwia2V5X2lkIjoiZDUwMjI5MzkyMWFmOGMzYzgwZTcxZDI1ZmFhMTJkY2EiLCJwdWJsaWNfa2V5IjoiNTZUVjRTSGRTU1U2SVBmUHJDVWcyRXJvWWlmaFZwRDBsbnJsSjJERzNPdz0iLCJub3RfYmVmb3JlIjoiMjAyNy0wMS0wMVQxMTowMDowMFoiLCJub3RfYWZ0ZXIiOiIyMDI3LTAxLTAyVDEyOjAwOjAwWiJ9",
+          "signature": "J/hbvPn3A8tthabiK1k4w3pczE43hHzz+mAR8aZu5QwcF5TrNGo991os+ruV4LRq5J4/TrXTLkAQJ/fVRJDSAA=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6Im90aGVyIiwic3lzdGVtX2lkIjoiMDE5NDAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwiZ2VuZXJhdGlvbiI6NSwiaXNzdWVkX2F0IjoiMjAyNy0wMS0wMVQxMTowMDowMFoiLCJub3RfYWZ0ZXIiOiIyMDI3LTAxLTE0VDEyOjAwOjAwWiIsInJlc291cmNlcyI6W119",
+          "signature": "dFDS59OnFjB0eUh+U5aSYp+qJcHnm5Um8likCsU7BU+3+dmYmdGzrUMSPsRK0eKsacLo0y4je+soxkyX1S8sDA=="
+        }
+      },
+      "expect": "reject",
+      "why": "the key certificate is for another tenant"
+    },
+    {
+      "name": "manifest-signed-by-root",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "u00bRSndKEHYOyVojbMFOQCejI4Zyg3R18dLlzXpzkv5xOZYYNWPIOfibzVPI8JPT72xCE24w0LXK4g/Or++AQ=="
+        }
+      },
+      "expect": "reject",
+      "why": "roots certify keys; they never sign manifests"
+    },
+    {
+      "name": "manifest-uncertified-key",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "e72336c05b78bc2d25a32c3fa150ab04",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "c63kTh4M95UybigO9kmDoJSPCrizK6/lOtP2Oonp2l2vngQ1ZU7qvYgW0jpf7EX27QE8R/vVZbx6640mvaNkAg=="
+        }
+      },
+      "expect": "reject",
+      "why": "signed by a key the key certificate does not name"
+    },
+    {
+      "name": "manifest-keycert-by-stranger",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "e72336c05b78bc2d25a32c3fa150ab04",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMDJUMTI6MDA6MDBaIn0=",
+          "signature": "Gqcpa/CSmSLOhyHrRJotQ3E8rXHqaz41zXtQL1SjA+ufgxDfPnIiVd+KwOCt3eZ12BZ1ra0M8lryVFl/q8vhDA=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "Okq8SXYMoWKXBsN366h0QAFysl+YSU3Zu8ioZKrYRUQW/tsMZffjZxPCnTjX08ujl9X09xC801IoEQBzdtzGDQ=="
+        }
+      },
+      "expect": "reject",
+      "why": "the key certificate is not signed by a trusted root"
+    },
+    {
+      "name": "manifest-keycert-expired",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMwVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMDFUMTE6MDA6MDBaIn0=",
+          "signature": "XCtwI6RQrxQ3EooXxRvlxEgUCtFMz1kA57m4ZPAURa38T4ZgoS/htBHfJAIM2h6FbelXNqjAcHDay6LU/h1bBA=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "Okq8SXYMoWKXBsN366h0QAFysl+YSU3Zu8ioZKrYRUQW/tsMZffjZxPCnTjX08ujl9X09xC801IoEQBzdtzGDQ=="
+        }
+      },
+      "expect": "reject",
+      "why": "the key certificate has expired"
+    },
+    {
+      "name": "manifest-keycert-wrong-purpose",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InJlbGVhc2UiLCJ0ZW5hbnQiOiJhY21lIiwia2V5X2lkIjoiZDUwMjI5MzkyMWFmOGMzYzgwZTcxZDI1ZmFhMTJkY2EiLCJwdWJsaWNfa2V5IjoiNTZUVjRTSGRTU1U2SVBmUHJDVWcyRXJvWWlmaFZwRDBsbnJsSjJERzNPdz0iLCJub3RfYmVmb3JlIjoiMjAyNy0wMS0wMVQxMTowMDowMFoiLCJub3RfYWZ0ZXIiOiIyMDI3LTAxLTAyVDEyOjAwOjAwWiJ9",
+          "signature": "3PQSpor5oLR2MBmK1ffi+HucYbu5AfyfS9Z4fBinV1ZWrsUpUPsVlRGnkOFPD2xFb3NNXfVdcBHBHbeHbUODBg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "Okq8SXYMoWKXBsN366h0QAFysl+YSU3Zu8ioZKrYRUQW/tsMZffjZxPCnTjX08ujl9X09xC801IoEQBzdtzGDQ=="
+        }
+      },
+      "expect": "reject",
+      "why": "the key is certified for another purpose"
+    },
+    {
+      "name": "manifest-keycert-successor-root",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "9f44a84be1cdbb6b6ac368a4d63a7fce",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMDJUMTI6MDA6MDBaIn0=",
+          "signature": "jYL8wEOKsEfiumh+9/F1KlkSZv40HZ1ikgX5o1tBZcqdZKAB0suQcEuQvBOPoRl6psrbnllDvaDHciXC+Fx2Dw=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "Okq8SXYMoWKXBsN366h0QAFysl+YSU3Zu8ioZKrYRUQW/tsMZffjZxPCnTjX08ujl9X09xC801IoEQBzdtzGDQ=="
+        }
+      },
+      "expect": "accept",
+      "why": "a key certified by the successor root is trusted"
+    },
+    {
+      "name": "manifest-tampered",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo2LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "Okq8SXYMoWKXBsN366h0QAFysl+YSU3Zu8ioZKrYRUQW/tsMZffjZxPCnTjX08ujl9X09xC801IoEQBzdtzGDQ=="
+        }
+      },
+      "expect": "reject",
+      "why": "the payload was changed after signing"
+    },
+    {
+      "name": "manifest-unknown-mode",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwibW9kZSI6ImxlbmllbnQiLCJyZXNvdXJjZXMiOltdfQ==",
+          "signature": "P7h/r3cjrxcP2IvYxmV2zwaYimNiq6DfDPjgnbLiPioUIRQ5GGWR/0oBRzvRrruiMq7OkjBCFNjqrjxuDYnbAw=="
+        }
+      },
+      "expect": "reject",
+      "why": "modes are enforce or observe"
+    },
+    {
+      "name": "manifest-duplicate-resource",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjo1LCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbeyJraW5kIjoicGFja2FnZSIsImlkIjoiaHRvcCJ9LHsia2luZCI6InBhY2thZ2UiLCJpZCI6Imh0b3AifV19",
+          "signature": "OChZKIMYMYAkIlN3XmimG/eEp02WdhKg01PcFG5WF/A/aGjLP/Nlym7uXkIaL3twG2Ar1F+3XAQkh9sx3uESAQ=="
+        }
+      },
+      "expect": "reject",
+      "why": "a resource kind and identifier may appear once"
+    },
+    {
+      "name": "manifest-type-confusion",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "last_generation": 4,
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        }
+      },
+      "expect": "reject",
+      "why": "a key certificate envelope is not a manifest"
+    },
+    {
+      "name": "manifest-generation-zero",
+      "kind": "manifest",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "system_id": "01940000-0000-7000-8000-000000000001",
+      "input": {
+        "keycert": {
+          "type": "lintune.keycert.v1",
+          "key_id": "f0085a93d6c9786257db02bdedb01009",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+          "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+        },
+        "manifest": {
+          "type": "lintune.manifest.v1",
+          "key_id": "d502293921af8c3c80e71d25faa12dca",
+          "payload": "eyJ0eXBlIjoibGludHVuZS5tYW5pZmVzdC52MSIsInRlbmFudCI6ImFjbWUiLCJzeXN0ZW1faWQiOiIwMTk0MDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJnZW5lcmF0aW9uIjowLCJpc3N1ZWRfYXQiOiIyMDI3LTAxLTAxVDExOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMTRUMTI6MDA6MDBaIiwicmVzb3VyY2VzIjpbXX0=",
+          "signature": "rBZuF/U2J4qwvFThTA5MK+xcZmu3cttoGL6GLHWqDYyB+xDgsKPMKfOgIcpB3fmRajOv7PzidVk1ryDXx8mECw=="
+        }
+      },
+      "expect": "reject",
+      "why": "generations start at one"
+    },
+    {
+      "name": "keycert-valid",
+      "kind": "keycert",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "purpose": "policy",
+      "input": {
+        "type": "lintune.keycert.v1",
+        "key_id": "f0085a93d6c9786257db02bdedb01009",
+        "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+        "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+      },
+      "expect": "accept",
+      "why": "certified by the active root, in date, for this purpose and tenant"
+    },
+    {
+      "name": "keycert-not-yet-valid",
+      "kind": "keycert",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "purpose": "policy",
+      "input": {
+        "type": "lintune.keycert.v1",
+        "key_id": "f0085a93d6c9786257db02bdedb01009",
+        "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI3LTAxLTAxVDEzOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDEtMDNUMTI6MDA6MDBaIn0=",
+        "signature": "X774fDPTVsaYgRRcFhKivgAfhWK7JyjtKMBVaGnt90vdwA0svwrW2fXd1NS/qhm0902UiPXR/n63yT5QAqvDCQ=="
+      },
+      "expect": "reject",
+      "why": "not_before is in the future"
+    },
+    {
+      "name": "keycert-wrong-purpose",
+      "kind": "keycert",
+      "now": "2027-01-01T12:00:00Z",
+      "tenant": "acme",
+      "purpose": "release",
+      "input": {
+        "type": "lintune.keycert.v1",
+        "key_id": "f0085a93d6c9786257db02bdedb01009",
+        "payload": "eyJ0eXBlIjoibGludHVuZS5rZXljZXJ0LnYxIiwic2VyaWFsIjoiYzBmZmVlIiwicHVycG9zZSI6InBvbGljeSIsInRlbmFudCI6ImFjbWUiLCJrZXlfaWQiOiJkNTAyMjkzOTIxYWY4YzNjODBlNzFkMjVmYWExMmRjYSIsInB1YmxpY19rZXkiOiI1NlRWNFNIZFNTVTZJUGZQckNVZzJFcm9ZaWZoVnBEMGxucmxKMkRHM093PSIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTMxVDEyOjAwOjAwWiIsIm5vdF9hZnRlciI6IjIwMjctMDQtMDFUMTI6MDA6MDBaIn0=",
+        "signature": "uXdQR1kB+roNovYqhWJhv2+2dNdU7ajNus6h72dM4bzWzIxgW6csYyklGkkMxWd0W7BfEGXRIFm1LCIbdDIZCg=="
+      },
+      "expect": "reject",
+      "why": "asked for another purpose"
+    },
+    {
+      "name": "trust-valid",
+      "kind": "trust",
+      "now": "2027-01-01T12:00:00Z",
+      "input": {
+        "type": "lintune.trust.v1",
+        "key_id": "f0085a93d6c9786257db02bdedb01009",
+        "payload": "eyJ0eXBlIjoibGludHVuZS50cnVzdC52MSIsInNlcmlhbCI6IjciLCJjYV9zaGEyNTYiOlsiYjFmMmMzZDRlNWY2MDcxODI5M2E0YjVjNmQ3ZThmOTBhMWIyYzNkNGU1ZjYwNzE4MjkzYTRiNWM2ZDdlOGY5MCJdLCJzZXJ2ZXJfbmFtZXMiOlsiYWdlbnQuZXhhbXBsZS5vcmciXSwicm9vdF9maW5nZXJwcmludHMiOlsiZjAwODVhOTNkNmM5Nzg2MjU3ZGIwMmJkZWRiMDEwMDk5YmMyNjQ3MDlkYTM4ZTE0OWQ2YjU4OWJmYTI1OGY5NSIsIjlmNDRhODRiZTFjZGJiNmI2YWMzNjhhNGQ2M2E3ZmNlYzlmZTBmNWJjMjYzYjA1NDA1MjI1NzQ2MzdiM2EyMTYiXSwibm90X2JlZm9yZSI6IjIwMjctMDEtMDFUMTE6MDA6MDBaIiwibm90X2FmdGVyIjoiMjAyOC0wMS0wMVQxMjowMDowMFoifQ==",
+        "signature": "P9MEVkwDz5YJ0KPU8igORQN6kwmiOjVH490y80Enz9r2OW81IvZYAbJvQ4dfvfA4cja0ROG8fpJX8Y17x+m5Bg=="
+      },
+      "expect": "accept",
+      "why": "signed by the active root and in date"
+    },
+    {
+      "name": "trust-successor",
+      "kind": "trust",
+      "now": "2027-01-01T12:00:00Z",
+      "input": {
+        "type": "lintune.trust.v1",
+        "key_id": "9f44a84be1cdbb6b6ac368a4d63a7fce",
+        "payload": "eyJ0eXBlIjoibGludHVuZS50cnVzdC52MSIsInNlcmlhbCI6IjciLCJjYV9zaGEyNTYiOlsiYjFmMmMzZDRlNWY2MDcxODI5M2E0YjVjNmQ3ZThmOTBhMWIyYzNkNGU1ZjYwNzE4MjkzYTRiNWM2ZDdlOGY5MCJdLCJzZXJ2ZXJfbmFtZXMiOlsiYWdlbnQuZXhhbXBsZS5vcmciXSwicm9vdF9maW5nZXJwcmludHMiOlsiZjAwODVhOTNkNmM5Nzg2MjU3ZGIwMmJkZWRiMDEwMDk5YmMyNjQ3MDlkYTM4ZTE0OWQ2YjU4OWJmYTI1OGY5NSIsIjlmNDRhODRiZTFjZGJiNmI2YWMzNjhhNGQ2M2E3ZmNlYzlmZTBmNWJjMjYzYjA1NDA1MjI1NzQ2MzdiM2EyMTYiXSwibm90X2JlZm9yZSI6IjIwMjctMDEtMDFUMTE6MDA6MDBaIiwibm90X2FmdGVyIjoiMjAyNy0wMS0wMlQxMjowMDowMFoifQ==",
+        "signature": "ezbbuJYTv66z6TUOZ0gRtlZdIB82JwL7QlZWObIq13eqQodXpJJmiaQ+28QbGw6lzFlUUGT6yX9KzSK22E2iDw=="
+      },
+      "expect": "accept",
+      "why": "signed by the successor root"
+    },
+    {
+      "name": "trust-stranger",
+      "kind": "trust",
+      "now": "2027-01-01T12:00:00Z",
+      "input": {
+        "type": "lintune.trust.v1",
+        "key_id": "e72336c05b78bc2d25a32c3fa150ab04",
+        "payload": "eyJ0eXBlIjoibGludHVuZS50cnVzdC52MSIsInNlcmlhbCI6IjciLCJjYV9zaGEyNTYiOlsiYjFmMmMzZDRlNWY2MDcxODI5M2E0YjVjNmQ3ZThmOTBhMWIyYzNkNGU1ZjYwNzE4MjkzYTRiNWM2ZDdlOGY5MCJdLCJzZXJ2ZXJfbmFtZXMiOlsiYWdlbnQuZXhhbXBsZS5vcmciXSwicm9vdF9maW5nZXJwcmludHMiOlsiZjAwODVhOTNkNmM5Nzg2MjU3ZGIwMmJkZWRiMDEwMDk5YmMyNjQ3MDlkYTM4ZTE0OWQ2YjU4OWJmYTI1OGY5NSIsIjlmNDRhODRiZTFjZGJiNmI2YWMzNjhhNGQ2M2E3ZmNlYzlmZTBmNWJjMjYzYjA1NDA1MjI1NzQ2MzdiM2EyMTYiXSwibm90X2JlZm9yZSI6IjIwMjctMDEtMDFUMTE6MDA6MDBaIiwibm90X2FmdGVyIjoiMjAyNy0wMS0wMlQxMjowMDowMFoifQ==",
+        "signature": "nDPQ+Z94vCnNpw4BSlG85+KxYZv7bd3gEIG8w4uapK4lhyzEMbnKuE/7sCiYds/S0hXLsn286wm2ZHuaXzXzBw=="
+      },
+      "expect": "reject",
+      "why": "signed by a key that is not a root"
+    },
+    {
+      "name": "trust-expired",
+      "kind": "trust",
+      "now": "2027-01-01T12:00:00Z",
+      "input": {
+        "type": "lintune.trust.v1",
+        "key_id": "f0085a93d6c9786257db02bdedb01009",
+        "payload": "eyJ0eXBlIjoibGludHVuZS50cnVzdC52MSIsInNlcmlhbCI6IjciLCJjYV9zaGEyNTYiOlsiYjFmMmMzZDRlNWY2MDcxODI5M2E0YjVjNmQ3ZThmOTBhMWIyYzNkNGU1ZjYwNzE4MjkzYTRiNWM2ZDdlOGY5MCJdLCJzZXJ2ZXJfbmFtZXMiOlsiYWdlbnQuZXhhbXBsZS5vcmciXSwicm9vdF9maW5nZXJwcmludHMiOlsiZjAwODVhOTNkNmM5Nzg2MjU3ZGIwMmJkZWRiMDEwMDk5YmMyNjQ3MDlkYTM4ZTE0OWQ2YjU4OWJmYTI1OGY5NSIsIjlmNDRhODRiZTFjZGJiNmI2YWMzNjhhNGQ2M2E3ZmNlYzlmZTBmNWJjMjYzYjA1NDA1MjI1NzQ2MzdiM2EyMTYiXSwibm90X2JlZm9yZSI6IjIwMjYtMTItMzBUMTI6MDA6MDBaIiwibm90X2FmdGVyIjoiMjAyNy0wMS0wMVQxMTowMDowMFoifQ==",
+        "signature": "TnveljlR5sT+vfB8SU/E2SOxdTqLCm5SC7JBVqjk1E3+h3dLd3EyFWoVQOZGTRYhVUlazpzAV1vzMLRcZKNcAQ=="
+      },
+      "expect": "reject",
+      "why": "not_after has passed"
+    },
+    {
+      "name": "trust-by-online-key",
+      "kind": "trust",
+      "now": "2027-01-01T12:00:00Z",
+      "input": {
+        "type": "lintune.trust.v1",
+        "key_id": "d502293921af8c3c80e71d25faa12dca",
+        "payload": "eyJ0eXBlIjoibGludHVuZS50cnVzdC52MSIsInNlcmlhbCI6IjciLCJjYV9zaGEyNTYiOlsiYjFmMmMzZDRlNWY2MDcxODI5M2E0YjVjNmQ3ZThmOTBhMWIyYzNkNGU1ZjYwNzE4MjkzYTRiNWM2ZDdlOGY5MCJdLCJzZXJ2ZXJfbmFtZXMiOlsiYWdlbnQuZXhhbXBsZS5vcmciXSwicm9vdF9maW5nZXJwcmludHMiOlsiZjAwODVhOTNkNmM5Nzg2MjU3ZGIwMmJkZWRiMDEwMDk5YmMyNjQ3MDlkYTM4ZTE0OWQ2YjU4OWJmYTI1OGY5NSIsIjlmNDRhODRiZTFjZGJiNmI2YWMzNjhhNGQ2M2E3ZmNlYzlmZTBmNWJjMjYzYjA1NDA1MjI1NzQ2MzdiM2EyMTYiXSwibm90X2JlZm9yZSI6IjIwMjctMDEtMDFUMTE6MDA6MDBaIiwibm90X2FmdGVyIjoiMjAyNy0wMS0wMlQxMjowMDowMFoifQ==",
+        "signature": "vMiqwLn9HI/CVEgZ6N7TKJd4vV6t79+KD+nO/fKyLCFwuPhiLVQrJYhCME9hGKFvmr9zZMhc7Ixk8Y7jUpMWAg=="
+      },
+      "expect": "reject",
+      "why": "an online key cannot sign a trust statement"
+    }
+  ]
+}

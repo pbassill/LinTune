@@ -34,6 +34,25 @@ $r->add('GET', '/api/v1/health', function () {
     $ok = $checks['database'] && $checks['worker'] && $checks['signer'];
     return Response::json(['status' => $ok ? 'ok' : 'degraded', 'checks' => $checks], $ok ? 200 : 503);
 });
+// Prometheus metrics. The scraper presents a bearer token whose SHA-256 is
+// configured as metrics_token_sha256; without it the endpoint does not exist.
+$r->add('GET', '/api/v1/metrics', function (Request $req) {
+    $want = (string) LinTune\Core\Config::get('metrics_token_sha256', '');
+    // mod_php does not pass a Bearer Authorization header through $_SERVER.
+    $auth = (string) ($req->server['HTTP_AUTHORIZATION'] ?? '');
+    if ($auth === '' && function_exists('getallheaders')) {
+        foreach (getallheaders() as $k => $v) {
+            if (strcasecmp((string) $k, 'Authorization') === 0) {
+                $auth = (string) $v;
+            }
+        }
+    }
+    if (!preg_match('/^[0-9a-f]{64}$/', $want) || !str_starts_with($auth, 'Bearer ')
+        || !hash_equals($want, hash('sha256', substr($auth, 7)))) {
+        throw new HttpError(404, 'not found');
+    }
+    return new Response((new LinTune\Domain\Metrics(Db::connect('console')))->render(), 200, ['Content-Type' => 'text/plain; version=0.0.4; charset=utf-8']);
+});
 try {
     $resp = $r->dispatch($req);
 } catch (HttpError $e) {

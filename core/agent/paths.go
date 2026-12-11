@@ -46,6 +46,9 @@ func (p Paths) SpoolManifest() string { return filepath.Join(p.SpoolDir(), "mani
 func (p Paths) ApplierState() string  { return filepath.Join(p.ApplierDir(), "state.json") }
 func (p Paths) FetcherStatus() string { return filepath.Join(p.StatusDir(), "fetcher.json") }
 func (p Paths) ApplierStatus() string { return filepath.Join(p.ResultsDir(), "applier-status.json") }
+func (p Paths) PrivilegedFacts() string {
+	return filepath.Join(p.ResultsDir(), "privileged-facts.json")
+}
 
 // AgentConfig is written at enrolment.
 type AgentConfig struct {

@@ -1,0 +1,173 @@
+#!/usr/bin/env php
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// lintune-restore-drill: proves that a backup can be restored.
+//
+// It decrypts a backup (the backup key must be available to GnuPG, so this is
+// normally run on a separate drill host, not on the server whose backups it
+// tests), checks the archive's checksums, restores the database into a
+// scratch database, verifies the audit record's hash chain and the signatures
+// on a sample of manifests against the roots in the backup, then drops the
+// scratch database and reports.
+//
+//   lintune-restore-drill [--record] [--sample N] <backup file>
+//   lintune-restore-drill [--record] --latest <directory>
+//
+// --record writes the result to the LinTune database named by
+// /etc/lintune/admin.php, so that the console, the metrics and the alerts see
+// it. The scratch database is created through the local MySQL server as its
+// administrator (root over the local socket, with MYSQL_PWD if root has a
+// password). Exit status is 0 on success.
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+require __DIR__ . '/../bootstrap.php';
+
+use LinTune\Core\Audit;
+use LinTune\Core\Protocol;
+use LinTune\Core\Util;
+
+$args = array_slice($argv, 1);
+$record = false;
+$sample = 50;
+$file = null;
+for ($i = 0; $i < count($args); $i++) {
+    match ($args[$i]) {
+        '--record' => $record = true,
+        '--sample' => $sample = max(1, (int) ($args[++$i] ?? 50)),
+        '--latest' => $file = (function (string $dir) {
+            $all = glob(rtrim($dir, '/') . '/lintune-backup-*.tar.gpg') ?: [];
+            sort($all);
+            return end($all) ?: null;
+        })($args[++$i] ?? ''),
+        default => $file = $args[$i],
+    };
+}
+if ($file === null || !is_file($file)) {
+    fwrite(STDERR, "usage: lintune-restore-drill [--record] [--sample N] <backup file> | --latest <directory>\n");
+    exit(2);
+}
+
+$report = ['backup' => basename($file), 'sha256' => hash_file('sha256', $file), 'checks' => []];
+$ok = true;
+$check = function (string $name, bool $pass, string $detail = '') use (&$report, &$ok) {
+    $report['checks'][] = ['check' => $name, 'ok' => $pass] + ($detail !== '' ? ['detail' => $detail] : []);
+    $ok = $ok && $pass;
+    fwrite(STDOUT, ($pass ? 'PASS ' : 'FAIL ') . $name . ($detail !== '' ? ' — ' . $detail : '') . "\n");
+};
+$run = function (array $cmd, ?string $stdinFile = null): array {
+    $spec = [0 => $stdinFile ? ['file', $stdinFile, 'r'] : ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $p = proc_open($cmd, $spec, $pipes);
+    if (!$stdinFile) {
+        fclose($pipes[0]);
+    }
+    $out = stream_get_contents($pipes[1]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    return [proc_close($p), $out, $err];
+};
+
+$work = sys_get_temp_dir() . '/lintune-drill-' . bin2hex(random_bytes(6));
+mkdir($work, 0700);
+$scratch = 'lintune_drill_' . gmdate('YmdHis') . '_' . bin2hex(random_bytes(3));
+$scratchCreated = false;
+
+try {
+    // 1. Decrypt and unpack.
+    [$rc, , $err] = $run(['gpg', '--batch', '--quiet', '--no-tty', '--decrypt', '--output', $work . '/backup.tar', $file]);
+    $check('backup decrypts', $rc === 0, $rc === 0 ? '' : trim($err));
+    if ($rc !== 0) {
+        throw new RuntimeException('stop');
+    }
+    [$rc] = $run(['tar', '-C', $work, '-xf', $work . '/backup.tar']);
+    $dirs = glob($work . '/lintune-backup-*', GLOB_ONLYDIR) ?: [];
+    $check('archive unpacks', $rc === 0 && count($dirs) === 1);
+    $b = $dirs[0] ?? '';
+    if (preg_match('/created=(\S+)/', (string) @file_get_contents($b . '/BACKUP-INFO'), $m)) {
+        $report['backup_at'] = $m[1];
+    }
+
+    // 2. Checksums inside the archive.
+    $sums = (string) @file_get_contents($b . '/SHA256SUMS');
+    $bad = [];
+    foreach (array_filter(explode("\n", $sums)) as $line) {
+        [$sum, $name] = preg_split('/\s+\*?/', $line, 2);
+        if (!is_file($b . '/' . $name) || hash_file('sha256', $b . '/' . $name) !== $sum) {
+            $bad[] = $name;
+        }
+    }
+    $check('contents match their checksums', $sums !== '' && $bad === [], implode(', ', $bad));
+
+    // 3. Restore the database into a scratch database.
+    [$rc, , $err] = $run(['mysql', '-e', "CREATE DATABASE `{$scratch}` CHARACTER SET utf8mb4"]);
+    $scratchCreated = $rc === 0;
+    [$rc2, , $err2] = $rc === 0 ? $run(['mysql', $scratch], $b . '/database.sql') : [1, '', $err];
+    $check('database restores', $rc === 0 && $rc2 === 0, trim($err . $err2));
+    if ($rc2 !== 0) {
+        throw new RuntimeException('stop');
+    }
+    // The MySQL administrator, by the local socket; MYSQL_PWD where root has a
+    // password (the mysql client reads the same variable).
+    $db = new PDO('mysql:unix_socket=' . (getenv('LINTUNE_DRILL_SOCKET') ?: '/run/mysqld/mysqld.sock') . ";dbname={$scratch};charset=utf8mb4", 'root', (string) getenv('MYSQL_PWD'),
+        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
+    $db->exec("SET time_zone = '+00:00'");
+
+    // 4. The audit record.
+    [$chain, $n] = Audit::verify($db);
+    $check('audit record hash chain verifies', $chain, $chain ? "{$n} entries" : "broken at entry {$n}");
+
+    // 5. Manifests, verified as an agent would at the time each was issued.
+    [$rc] = $run(['tar', '-C', $work, '-xf', $b . '/etc-lintune.tar', 'etc/lintune/signer/roots.json']);
+    $roots = json_decode((string) @file_get_contents($work . '/etc/lintune/signer/roots.json'), true);
+    $roots = is_array($roots) ? ($roots['roots'] ?? $roots) : null;
+    $check('root keys are in the backup', is_array($roots) && $roots !== []);
+    $p = new Protocol(is_array($roots) ? $roots : []);
+    $st = $db->query('SELECT m.system_id, m.generation, m.signed, t.slug FROM manifests m JOIN systems s ON s.id = m.system_id
+                      JOIN tenants t ON t.id = s.tenant_id ORDER BY m.created_at DESC LIMIT ' . $sample);
+    $verified = 0;
+    $failed = [];
+    foreach ($st as $row) {
+        try {
+            $sm = json_decode($row['signed'], true, 64, JSON_THROW_ON_ERROR);
+            $m = json_decode((string) base64_decode($sm['manifest']['payload'] ?? ''), true);
+            $p->verifyManifest($sm, $row['slug'], $row['system_id'], (int) $row['generation'] - 1, Protocol::time($m['issued_at'] ?? ''));
+            $verified++;
+        } catch (Throwable $t) {
+            $failed[] = $row['system_id'] . '#' . $row['generation'] . ': ' . $t->getMessage();
+        }
+    }
+    $check('manifest signatures verify', $failed === [], $failed === [] ? "{$verified} manifests" : implode('; ', array_slice($failed, 0, 5)));
+    $report['counts'] = [
+        'systems' => (int) $db->query('SELECT COUNT(*) FROM systems')->fetchColumn(),
+        'administrators' => (int) $db->query('SELECT COUNT(*) FROM admins')->fetchColumn(),
+        'audit_entries' => (int) $n,
+        'manifests_verified' => $verified,
+    ];
+    $db = null;
+} catch (RuntimeException $e) {
+    if ($e->getMessage() !== 'stop') {
+        $check('drill completed', false, $e->getMessage());
+    }
+} finally {
+    if ($scratchCreated) {
+        $run(['mysql', '-e', "DROP DATABASE IF EXISTS `{$scratch}`"]);
+    }
+    $run(['rm', '-rf', '--', $work]);
+}
+
+$report['ok'] = $ok;
+if ($record) {
+    $live = LinTune\Core\Db::connect('migrate');
+    $live->prepare('INSERT INTO restore_drills (at, backup_sha256, backup_at, ok, detail, host) VALUES (?,?,?,?,?,?)')
+        ->execute([Util::sql(), $report['sha256'],
+                   isset($report['backup_at']) && ($at = DateTimeImmutable::createFromFormat('Ymd\\THis\\Z', $report['backup_at'], new DateTimeZone('UTC')))
+                       ? Util::sql($at) : null,
+                   $ok ? 1 : 0, Util::json($report), gethostname()]);
+}
+fwrite(STDOUT, ($ok ? 'Restore drill succeeded' : 'Restore drill FAILED') . "\n");
+exit($ok ? 0 : 1);

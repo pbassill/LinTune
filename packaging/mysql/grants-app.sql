@@ -46,3 +46,21 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.assets TO 'lintune_console'@'loc
 GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.system_labels TO 'lintune_console'@'localhost';
 GRANT SELECT, UPDATE ON lintune.assets TO 'lintune_agent'@'localhost';
 FLUSH PRIVILEGES;
+
+-- Added by migration 0003: observe mode, events, notifications, backups and drills.
+GRANT SELECT, UPDATE ON lintune.events TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.notification_rules TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT ON lintune.notification_deliveries TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.backups TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.restore_drills TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.events TO 'lintune_worker'@'localhost';
+GRANT SELECT, UPDATE ON lintune.notification_rules TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT ON lintune.event_notifications TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.notification_deliveries TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.backups TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.restore_drills TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.reports TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.audit_log TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.audit_head TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.admins TO 'lintune_worker'@'localhost';
+FLUSH PRIVILEGES;

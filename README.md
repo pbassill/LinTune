@@ -37,6 +37,10 @@ cd server && composer install && vendor/bin/phpunit
 
 `packaging/deb/build.sh` builds reproducible Debian packages and `packaging/deb/publish-repo.sh` publishes them as a signed apt repository. [docs/install.md](docs/install.md) describes a complete installation, including the key ceremony and zero-touch builds, and [tests/e2e](tests/e2e) holds the end-to-end test that builds the packages, installs the server from them, and installs and enrols a real agent from the repository.
 
+## Compatibility
+
+The protocol's rules are pinned by published conformance vectors ([docs/conformance.md](docs/conformance.md)), against which both the Go reference and an independent PHP verifier are tested, so that anyone can build a compatible agent or tool.
+
 ## Security
 
-Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The design's security reasoning is in [docs/threat-model.md](docs/threat-model.md).
+Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md); [docs/vulnerability-handling.md](docs/vulnerability-handling.md) sets out what happens next. The design's security reasoning is in [docs/threat-model.md](docs/threat-model.md).

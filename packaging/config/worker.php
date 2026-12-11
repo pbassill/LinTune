@@ -15,4 +15,6 @@ return array_replace_recursive(require __DIR__ . '/common.php', [
             'password' => '',
         ],
     ],
+    // The same notification key as in console.php.
+    'notify_key' => '',
 ]);

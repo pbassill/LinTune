@@ -73,7 +73,11 @@ The signing service itself refuses a manifest whose `issued_at` is more than fiv
 
 The generation counter defeats replay of an older manifest. The expiry bounds how long a captured manifest remains usable, and obliges the server to keep re-signing: in this release the worker signs a fresh generation when the current one has less than two days to run.
 
+A manifest may carry `"mode": "observe"`. An agent then changes nothing whatever the manifest holds, reports each resource as `observed` and the run as `observed`, and records the generation as applied. An absent mode, or `"enforce"`, means the agent applies the manifest. Because the mode is inside the signed payload, a server cannot switch a system between observing and enforcing without a signature. Any other mode is rejected.
+
 An agent that does not support a resource kind applies nothing from that manifest and reports it as refused.
+
+The protocol's acceptance and rejection rules are pinned by the conformance vectors described in [conformance.md](conformance.md).
 
 ## Enrolment
 
@@ -116,6 +120,16 @@ All other calls present the agent's client certificate. The server accepts it on
 | `POST /agent/v1/inventory` | `{facts, packages: [{name, version, arch}]}` | `{ok}` |
 | `POST /agent/v1/report` | `{generation, status, detail, at, resources: [{kind, id, outcome, detail}]}` | `{ok}` |
 | `POST /agent/v1/certificate/renew` | `{csr_pem}` | `{certificate_pem}` |
+
+A report's `status` is `applied`, `observed`, `failed` or `refused`.
+
+Inventory facts may include `privileged`: what the agent's privileged half collected and left for the fetcher to send. It carries:
+- the sudo policy's non-comment lines;
+- authorised SSH keys as type, fingerprint and comment;
+- each account's password status (`set`, `empty`, `locked` or `none`);
+- the SSH server's effective settings for a fixed list of options.
+
+It never carries a password hash or a key's full text.
 
 `status` in a heartbeat is `pending`, `active` or `retired`; `generation` is the newest generation for which a signed, unexpired manifest is waiting, and is zero for a system that is not active. Errors are returned as `{"error": "…"}` with an appropriate HTTP status.
 

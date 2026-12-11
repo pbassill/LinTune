@@ -59,6 +59,7 @@ func NewApplier(p Paths) (*Applier, error) {
 
 // Step examines the spool once. It returns the result written, if any.
 func (a *Applier) Step() (*Result, error) {
+	a.refreshPrivilegedFacts()
 	var sm protocol.SignedManifest
 	if err := readJSON(a.p.SpoolManifest(), &sm); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -83,16 +84,30 @@ func (a *Applier) Step() (*Result, error) {
 		return nil, nil
 	}
 	res := &Result{Generation: m.Generation, At: a.now(), Resources: []ResourceResult{}}
-	for _, r := range m.Resources {
-		if !SupportedKinds[r.Kind] {
-			res.Resources = append(res.Resources, ResourceResult{Kind: r.Kind, ID: r.ID, Outcome: "unsupported"})
+	switch {
+	case m.Observing():
+		// Observe mode: nothing is changed. Each resource is reported as
+		// observed; comparing it with the system's state arrives with the
+		// resource kinds themselves.
+		for _, r := range m.Resources {
+			res.Resources = append(res.Resources, ResourceResult{Kind: r.Kind, ID: r.ID, Outcome: "observed"})
+		}
+		res.Status = "observed"
+		res.Detail = "observe mode: nothing was changed"
+	default:
+		for _, r := range m.Resources {
+			if !SupportedKinds[r.Kind] {
+				res.Resources = append(res.Resources, ResourceResult{Kind: r.Kind, ID: r.ID, Outcome: "unsupported"})
+			}
+		}
+		if len(res.Resources) > 0 {
+			res.Status = "refused"
+			res.Detail = "the manifest contains resource kinds this agent does not support; nothing was applied"
+		} else {
+			res.Status = "applied"
 		}
 	}
-	if len(res.Resources) > 0 {
-		res.Status = "refused"
-		res.Detail = "the manifest contains resource kinds this agent does not support; nothing was applied"
-	} else {
-		res.Status = "applied"
+	if res.Status != "refused" {
 		a.state = applierState{AppliedGeneration: m.Generation, AppliedAt: res.At}
 		if err := writeJSONAtomic(a.p.ApplierState(), a.state, 0o600); err != nil {
 			return nil, err
