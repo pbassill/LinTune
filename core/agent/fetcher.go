@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package agent
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"log"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/pbassill/lintune/core/pki"
+	"github.com/pbassill/lintune/core/protocol"
+)
+
+// HeartbeatInterval is the base interval between heartbeats.
+const HeartbeatInterval = 60 * time.Second
+
+// InventoryInterval is how often a full inventory is sent regardless.
+const InventoryInterval = 4 * time.Hour
+
+type heartbeatResponse struct {
+	Status       string    `json:"status"` // pending, active, retired, lost
+	Generation   uint64    `json:"generation"`
+	InventoryDue bool      `json:"inventory_due"`
+	ServerTime   time.Time `json:"server_time"`
+}
+
+type fetcherState struct {
+	LastInventory  time.Time `json:"last_inventory"`
+	ReportedResult uint64    `json:"reported_result"`
+}
+
+// FetcherStatus is published for the lintune command.
+type FetcherStatus struct {
+	SystemID          string    `json:"system_id"`
+	Tenant            string    `json:"tenant"`
+	Server            string    `json:"server"`
+	ServerStatus      string    `json:"server_status"`
+	LastHeartbeat     time.Time `json:"last_heartbeat"`
+	LastError         string    `json:"last_error,omitempty"`
+	LastErrorAt       time.Time `json:"last_error_at,omitempty"`
+	TargetGeneration  uint64    `json:"target_generation"`
+	SpooledGeneration uint64    `json:"spooled_generation"`
+	CertificateExpiry time.Time `json:"certificate_expiry"`
+	LastInventory     time.Time `json:"last_inventory"`
+	AgentVersion      string    `json:"agent_version"`
+}
+
+// Fetcher is the unprivileged half of the agent.
+type Fetcher struct {
+	p      Paths
+	c      *client
+	cfg    *AgentConfig
+	trust  *protocol.TrustStore
+	state  fetcherState
+	status FetcherStatus
+	now    func() time.Time
+}
+
+// NewFetcher loads the enrolled agent's configuration.
+func NewFetcher(p Paths) (*Fetcher, error) {
+	c, cfg, err := clientFromDisk(p)
+	if err != nil {
+		return nil, err
+	}
+	var store protocol.TrustStore
+	if err := readJSON(p.TrustFile(), &store); err != nil {
+		return nil, err
+	}
+	f := &Fetcher{p: p, c: c, cfg: cfg, trust: &store, now: func() time.Time { return time.Now().UTC() }}
+	_ = readJSON(p.FetcherState(), &f.state)
+	f.status = FetcherStatus{SystemID: cfg.SystemID, Tenant: cfg.Tenant, Server: cfg.ServerURL, AgentVersion: Version}
+	return f, nil
+}
+
+func (f *Fetcher) spooledGeneration() uint64 {
+	var sm protocol.SignedManifest
+	if err := readJSON(f.p.SpoolManifest(), &sm); err != nil {
+		return 0
+	}
+	m, err := f.trust.VerifyManifest(&sm, protocol.ManifestCheck{Tenant: f.cfg.Tenant, SystemID: f.cfg.SystemID, Now: f.now()})
+	if err != nil {
+		return 0
+	}
+	return m.Generation
+}
+
+// Cycle performs one heartbeat and whatever it calls for.
+func (f *Fetcher) Cycle() error {
+	var hb heartbeatResponse
+	if err := f.c.do("GET", "/agent/v1/heartbeat", nil, &hb); err != nil {
+		return err
+	}
+	f.status.LastHeartbeat = f.now()
+	f.status.ServerStatus = hb.Status
+	f.status.TargetGeneration = hb.Generation
+	if hb.Status != "active" {
+		return nil
+	}
+
+	spooled := f.spooledGeneration()
+	if hb.Generation > spooled {
+		if err := f.fetchManifest(spooled); err != nil {
+			return fmt.Errorf("manifest: %w", err)
+		}
+	}
+	f.status.SpooledGeneration = f.spooledGeneration()
+
+	if hb.InventoryDue || f.now().Sub(f.state.LastInventory) > InventoryInterval {
+		inv := CollectInventory()
+		if err := f.c.do("POST", "/agent/v1/inventory", inv, nil); err != nil {
+			return fmt.Errorf("inventory: %w", err)
+		}
+		f.state.LastInventory = f.now()
+	}
+	f.status.LastInventory = f.state.LastInventory
+
+	if err := f.sendResults(); err != nil {
+		return fmt.Errorf("report: %w", err)
+	}
+	if err := f.renewIfDue(); err != nil {
+		return fmt.Errorf("certificate renewal: %w", err)
+	}
+	return nil
+}
+
+// fetchManifest downloads, verifies and spools the current manifest. The
+// applier verifies it again for itself before acting on it.
+func (f *Fetcher) fetchManifest(current uint64) error {
+	var sm protocol.SignedManifest
+	if err := f.c.do("GET", "/agent/v1/manifest", nil, &sm); err != nil {
+		return err
+	}
+	if _, err := f.trust.VerifyManifest(&sm, protocol.ManifestCheck{Tenant: f.cfg.Tenant, SystemID: f.cfg.SystemID, LastGeneration: current, Now: f.now()}); err != nil {
+		return err
+	}
+	return writeJSONAtomic(f.p.SpoolManifest(), sm, 0o644)
+}
+
+// Result is written by the applier for each generation it acts on.
+type Result struct {
+	Generation uint64           `json:"generation"`
+	Status     string           `json:"status"` // applied, failed, refused
+	Detail     string           `json:"detail,omitempty"`
+	At         time.Time        `json:"at"`
+	Resources  []ResourceResult `json:"resources"`
+}
+
+// ResourceResult is the outcome for one resource.
+type ResourceResult struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	Outcome string `json:"outcome"` // unchanged, changed, failed, unsupported
+	Detail  string `json:"detail,omitempty"`
+}
+
+func (f *Fetcher) sendResults() error {
+	entries, err := os.ReadDir(f.p.ResultsDir())
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "result-") && strings.HasSuffix(e.Name(), ".json") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		var r Result
+		if err := readJSON(filepath.Join(f.p.ResultsDir(), n), &r); err != nil {
+			continue
+		}
+		if r.Generation <= f.state.ReportedResult {
+			continue
+		}
+		if err := f.c.do("POST", "/agent/v1/report", r, nil); err != nil {
+			return err
+		}
+		f.state.ReportedResult = r.Generation
+	}
+	return nil
+}
+
+// renewIfDue replaces the agent certificate when it has less than a third of
+// its life left.
+func (f *Fetcher) renewIfDue() error {
+	b, err := os.ReadFile(f.p.CertFile())
+	if err != nil {
+		return err
+	}
+	cert, err := pki.ParseCertPEM(b)
+	if err != nil {
+		return err
+	}
+	f.status.CertificateExpiry = cert.NotAfter
+	life := cert.NotAfter.Sub(cert.NotBefore)
+	if f.now().Before(cert.NotAfter.Add(-life / 3)) {
+		return nil
+	}
+	key, csr, err := pki.NewClientRequest(f.cfg.SystemID)
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		CertificatePEM string `json:"certificate_pem"`
+	}
+	if err := f.c.do("POST", "/agent/v1/certificate/renew", map[string]string{"csr_pem": string(csr)}, &resp); err != nil {
+		return err
+	}
+	nc, err := pki.ParseCertPEM([]byte(resp.CertificatePEM))
+	if err != nil {
+		return err
+	}
+	if !key.PublicKey.Equal(nc.PublicKey) || nc.Subject.CommonName != f.cfg.SystemID {
+		return errors.New("renewed certificate does not match the request")
+	}
+	pool := x509.NewCertPool()
+	caPEM, _ := os.ReadFile(f.p.CAFile())
+	pool.AppendCertsFromPEM(caPEM)
+	if _, err := nc.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		return fmt.Errorf("renewed certificate does not chain to the pinned authority: %w", err)
+	}
+	keyPEM, err := pki.KeyPEM(key)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(f.p.KeyFile(), keyPEM, 0o600); err != nil {
+		return err
+	}
+	if err := writeAtomic(f.p.CertFile(), []byte(resp.CertificatePEM), 0o644); err != nil {
+		return err
+	}
+	kp, err := tls.X509KeyPair([]byte(resp.CertificatePEM), keyPEM)
+	if err != nil {
+		return err
+	}
+	tlsCfg, err := pinnedTLS(caPEM, f.cfg.ServerName, &kp)
+	if err != nil {
+		return err
+	}
+	f.c = newClient(f.cfg.ServerURL, tlsCfg)
+	f.status.CertificateExpiry = nc.NotAfter
+	return nil
+}
+
+func (f *Fetcher) persist() {
+	if err := writeJSONAtomic(f.p.FetcherState(), f.state, 0o600); err != nil {
+		log.Printf("save state: %v", err)
+	}
+	if err := writeJSONAtomic(f.p.FetcherStatus(), f.status, 0o644); err != nil {
+		log.Printf("save status: %v", err)
+	}
+}
+
+// Run loops until the context ends, with jitter so that a fleet does not
+// check in all at once.
+func (f *Fetcher) Run(ctx context.Context) {
+	backoff := time.Duration(0)
+	for {
+		if err := f.Cycle(); err != nil {
+			log.Printf("cycle: %v", err)
+			f.status.LastError, f.status.LastErrorAt = err.Error(), f.now()
+			if backoff < 10*time.Minute {
+				backoff = backoff*2 + 30*time.Second
+			}
+		} else {
+			f.status.LastError = ""
+			backoff = 0
+		}
+		f.persist()
+		wait := HeartbeatInterval + time.Duration(rand.Int64N(int64(10*time.Second))) + backoff
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
