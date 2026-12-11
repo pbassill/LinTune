@@ -1,29 +1,45 @@
 # Installing LinTune
 
-This guide installs a LinTune server on Ubuntu 24.04 or 26.04 LTS and enrols the first system. It uses only packages from Ubuntu's main component. Read [STATUS.md](STATUS.md) first: LinTune is not yet ready for production.
+This guide covers four things:
 
-Throughout, `lintune.example.org` is the console's name and `agent.lintune.example.org` is the name agents use. Replace both with your own.
+- building the LinTune packages;
+- publishing them to a signed repository;
+- installing a LinTune server on Ubuntu 24.04 or 26.04 LTS;
+- building and enrolling the first systems.
 
-## 1. Packages
+It uses only packages from Ubuntu's main component. Read [STATUS.md](STATUS.md) first: LinTune is not yet ready for production. All times are UTC.
+
+Throughout, two placeholder names are used. Replace both with your own:
+
+- `lintune.example.org` is the console;
+- `agent.lintune.example.org` is the name agents use.
+
+The agent name should be used for nothing else.
+
+## 1. Build and publish the packages
+
+On a build machine with Go, `apt-utils` and `gnupg`:
 
 ```sh
-sudo apt install apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring php-intl \
-                 mysql-server valkey-server golang-go
-sudo a2dismod mpm_event && sudo a2enmod mpm_prefork php8.3 ssl headers
+packaging/deb/build.sh dist
 ```
 
-Build the Go programs on a build machine, not on the server, and copy the binaries across:
+This produces `lintune-agent`, `lintune-server`, `lintune-signer` and `lintune-keytools`. Builds are reproducible: anyone building the same commit gets the same `SHA256SUMS`.
+
+Create the repository signing key once, on the build machine, and keep it there:
 
 ```sh
-cd core && go build -trimpath -o ../bin/ ./cmd/...
-sudo install -m 0755 bin/lintune-signer /usr/sbin/
+gpg --quick-gen-key "LinTune Archive Signing Key <you@example.org>" ed25519 sign 2y
+packaging/deb/publish-repo.sh dist repo <key fingerprint>
 ```
 
-The server's PHP code goes to `/usr/share/lintune/server`, owned by root and not writable by the web server.
+Copy the `repo` directory to `/var/lib/lintune/repo` on the server. It is published at `https://agent.lintune.example.org/repo`. Republish whenever you release.
 
 ## 2. The key ceremony
 
-Carry out the ceremony on a machine that has never been and will never be connected to a network, with the custodians present. Each custodian should be a member of the sysadmin group. The quorum should be at least two and should leave enough custodians that the loss of some does not strand the estate; three of five is a sensible starting point.
+Carry out the ceremony on a machine that has never been, and never will be, connected to a network, with the custodians present. Install `lintune-keytools` there; it has no dependencies.
+
+Each custodian should be a member of the sysadmin group. The quorum should be at least two, and it should leave enough custodians that losing some does not strand the estate. Three of five is a sensible starting point.
 
 ```sh
 lintune-rootkey init -out ceremony -custodians 5 -threshold 3 \
@@ -37,19 +53,36 @@ lintune-rootkey trust-statement -roots ceremony/roots.json -ca-cert ca/ca.pem \
     -name agent.lintune.example.org -share … -share … -share … -out trust.json
 ```
 
-Give each custodian their active and successor shares on separate media, store the successor shares at a different site, and destroy the `shares` directory. Note the active root's fingerprint from `roots.json`; it goes in the server configuration and in every enrolment token. Take `roots.json`, the online key, the key certificate, the authority, the server certificate and the trust statement to the server. Key certificates expire, so the endorsement is repeated before the ninety days are out.
+After the ceremony:
 
-## 3. The signing service
+- Give each custodian their active and successor shares on separate media.
+- Store the successor shares at a different site from the active shares.
+- Destroy the `shares` directory.
+- Note the active root's fingerprint from `roots.json`. It goes in the server's configuration and in every enrolment token.
+- Repeat the endorsement before its ninety days run out, because key certificates expire.
+
+## 3. Install the server
 
 ```sh
-sudo useradd --system --home /var/lib/lintune-signer --shell /usr/sbin/nologin --gid www-data lintune-signer
-sudo install -d -o lintune-signer -g www-data -m 0750 /etc/lintune/signer /var/lib/lintune-signer
+sudo apt install mysql-server valkey-server ./lintune-server_*.deb ./lintune-signer_*.deb
 ```
 
-Place `roots.json`, `trust.json`, `ca.pem`, `ca.key`, the online key and the key certificate in `/etc/lintune/signer`, owned by `lintune-signer` with mode 0600 for the keys, and write `/etc/lintune/signer/signer.json`:
+The packages create an account for each part of the server: `lintune-console`, `lintune-agentapi`, `lintune-worker` and `lintune-signer`. Only `lintune-agentapi` and `lintune-worker` may reach the signing service. Every part except the signer may reach Valkey.
+
+### The signing service
+
+Place these files in `/etc/lintune/signer`, owned by `lintune-signer` with mode 0600:
+
+- `roots.json`;
+- `trust.json`;
+- `ca.pem` and `ca.key`;
+- the online key;
+- the key certificate.
+
+Then write `/etc/lintune/signer/signer.json`:
 
 ```json
-{ "socket": "/run/lintune/signer.sock", "socket_group": "www-data",
+{ "socket": "/run/lintune/signer.sock", "socket_group": "lintune-signclients",
   "roots": "/etc/lintune/signer/roots.json", "trust_statement": "/etc/lintune/signer/trust.json",
   "ca_cert": "/etc/lintune/signer/ca.pem", "ca_key": "/etc/lintune/signer/ca.key",
   "log": "/var/lib/lintune-signer/signing.log", "client_cert_days": 30,
@@ -57,41 +90,69 @@ Place `roots.json`, `trust.json`, `ca.pem`, `ca.key`, the online key and the key
                          "keycert": "/etc/lintune/signer/keycert-acme.json" } } }
 ```
 
-Install `packaging/systemd/lintune-signer.service` and start it.
+Start it with `sudo systemctl start lintune-signer`.
 
-## 4. Database
+### The database and configuration
 
-Fill in `packaging/mysql/grants.sql.in` with four long random passwords, run it as the MySQL administrator, and keep the filled-in copy only as long as it takes to write the server configuration. Copy `server/config/server.example.php` to `/etc/lintune/server.php`, owned by root and group `www-data` with mode 0640, and complete it. Generate `secret_box_key` with `php -r 'echo base64_encode(random_bytes(32)), "\n";'`. Then:
+Fill in `/usr/share/lintune/mysql/grants.sql.in` with four long random passwords and run it as the MySQL administrator.
 
-```sh
-sudo -u www-data LINTUNE_CONFIG=/etc/lintune/server.php php /usr/share/lintune/server/bin/lintune-migrate
-sudo mysql < packaging/mysql/grants-app.sql
-```
+Copy `/usr/share/lintune/config/*.php` to `/etc/lintune/` and fill them in. `common.php` holds what every part shares and no secrets. Each other file adds one part's database account:
 
-## 5. Apache
+| File | Owner | Mode | Holds |
+|:-----|:------|:-----|:------|
+| `common.php` | `root:root` | 0644 | Addresses, root fingerprint, sockets |
+| `console.php` | `root:lintune-console` | 0640 | Console database account, `secret_box_key` |
+| `agent.php` | `root:lintune-agentapi` | 0640 | Agent API database account |
+| `worker.php` | `root:lintune-worker` | 0640 | Worker database account |
+| `admin.php` | `root:root` | 0600 | Schema and shell administration account |
 
-Copy `packaging/apache/lintune-common.conf` to `/etc/lintune/apache/`, the two virtual hosts to `/etc/apache2/sites-available/`, set their names and certificates, and enable them. The agent host uses the certificate made in the ceremony and must have `/etc/lintune/ca.pem` (the authority certificate, not its key). The console host may use a certificate from your usual authority. Restrict the console to your management network with `Require ip`. Check `https://lintune.example.org/api/v1/health`, which reports the database, the signing service and Valkey.
-
-Install and start `packaging/systemd/lintune-worker.service`.
-
-## 6. The first administrator
-
-```sh
-sudo LINTUNE_CONFIG=/etc/lintune/server.php php /usr/share/lintune/server/bin/lintune-admin create-tenant acme "Acme Ltd"
-sudo LINTUNE_CONFIG=/etc/lintune/server.php php /usr/share/lintune/server/bin/lintune-admin create-admin acme alice alice@example.org global_admin "Alice Smith"
-```
-
-At first sign-in the administrator enrols an authenticator and replaces the initial password.
-
-## 7. The first system
-
-In the console, under Enrolment, create a token. On a freshly built Ubuntu system:
+Then create the schema and grant each account its tables:
 
 ```sh
-sudo useradd --system --home /var/lib/lintune --shell /usr/sbin/nologin lintune
-sudo install -m 0755 lintune-agent /usr/sbin/ && sudo install -m 0755 lintune /usr/bin/
-sudo lintune-agent enrol --token 'lt1.…'
-sudo systemctl enable --now lintune-fetcher lintune-applier
+sudo php /usr/share/lintune/server/bin/lintune-migrate
+sudo mysql < /usr/share/lintune/mysql/grants-app.sql
 ```
 
-Approve the system in the console. Within a minute it receives its first signed manifest, and its inventory appears.
+### The Apache instances
+
+```sh
+sudo /usr/share/lintune/apache/setup-instances.sh
+```
+
+This creates two instances:
+
+- `apache2@lintune-agent`, the agent API and repository, on port 443, running as `lintune-agentapi`;
+- `apache2@lintune-console`, the console, on port 8443, running as `lintune-console`.
+
+Set the server names and certificates in `/etc/apache2-lintune-*/sites-available/`. The agent instance must use the certificate made in the ceremony and must have `/etc/lintune/ca.pem`: the authority's certificate, never its key. The console may use a certificate from your usual authority. Restrict the console to your management network with `Require ip`.
+
+Start the two instances and the worker:
+
+```sh
+sudo systemctl start apache2@lintune-agent apache2@lintune-console lintune-worker
+```
+
+`https://lintune.example.org:8443/api/v1/health` then reports the database, Valkey, the worker and the signing service.
+
+## 4. The first administrator
+
+```sh
+sudo php /usr/share/lintune/server/bin/lintune-admin create-tenant acme "Acme Ltd"
+sudo php /usr/share/lintune/server/bin/lintune-admin create-admin acme alice alice@example.org global_admin "Alice Smith"
+```
+
+At first sign-in, the administrator enrols an authenticator and replaces the initial password. Further administrators are added from the console.
+
+## 5. Building systems
+
+**Zero-touch.** In the console, open Builds, choose what to build and download the autoinstall file. Write it to a small second USB stick whose filesystem is labelled `CIDATA`, as a file named `user-data` beside an empty file named `meta-data` (the cloud-init NoCloud format the Ubuntu installer reads), and boot the machine from unmodified Ubuntu installation media with both sticks attached. The same file can be served over the network to a netboot install instead. The machine installs itself, enrols at first boot, and appears under Builds with its progress.
+
+**One command.** On a system already installed by hand, create a token under Enrolment and run:
+
+```sh
+sudo lintune-bootstrap --token 'lt1.…'
+```
+
+Take `lintune-bootstrap` from the `lintune-agent` package or from `server/resources` in the source. It checks the server against your root before it installs anything.
+
+Register machines in advance under Assets, by serial number with their role. They then go to the right place without anyone touching them.

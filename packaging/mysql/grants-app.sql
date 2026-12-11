@@ -40,3 +40,9 @@ GRANT SELECT, INSERT, DELETE ON lintune.manifests TO 'lintune_worker'@'localhost
 GRANT SELECT, DELETE ON lintune.admin_sessions TO 'lintune_worker'@'localhost';
 
 FLUSH PRIVILEGES;
+
+-- Added by migration 0002: asset records and labels.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.assets TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.system_labels TO 'lintune_console'@'localhost';
+GRANT SELECT, UPDATE ON lintune.assets TO 'lintune_agent'@'localhost';
+FLUSH PRIVILEGES;

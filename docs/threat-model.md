@@ -36,6 +36,14 @@ LinTune does not protect against an attacker who holds a quorum of root key shar
 
 **Browser-side attacks on the console.** The content security policy forbids inline script and style and any third-party source; every value is escaped at output; every state change requires a CSRF token; cookies are `__Host-`, `Secure`, `HttpOnly` and `SameSite=Strict`; frames are refused.
 
+**A part of the server is compromised.** Each part runs under its own account and reads a configuration file that holds only its own database account; the agent API and the console run in separate Apache instances. The console cannot reach the signing service at all, so a compromised console cannot obtain a signature or a certificate even by asking.
+
+**The agent package is substituted.** `lintune-bootstrap` installs nothing until it has verified the root-signed trust statement, fetches the repository key only over a connection pinned to the authority that statement names, and apt verifies the package against that key. The packages are reproducible, so anyone can check that a published package was built from the published source.
+
+**A build file is lost.** A zero-touch build file carries a pre-approved build token. It is limited in machines and in days (at most thirty), is shown once and never stored, can be revoked at once under Enrolment, and every machine it enrols is recorded with the token that enrolled it. The installer's build account has a random password that is never disclosed. An interim administrator, where one is named, is stored only as an SSH public key or a salted SHA-512 password hash.
+
+**An unattended console session.** Changes to administrators ask again for the acting administrator's authenticator code, so a session left open cannot be used to create or alter privileged accounts; no administrator can change their own account, and the last global administrator cannot be removed.
+
 ## Known gaps in this release
 
-The three faces of the server share one Apache instance, so a compromise of the agent face could read the console's database credentials; separate instances are planned for the rest of phase 1. Valkey, used for rate limits and short-lived caches, has no authentication when reached over its Unix socket, which is restricted to the web server's group. The applier does not yet report a rejected manifest to the server; it logs it and records it in its status file, and the fetcher will carry it in its next report from phase 3.
+Valkey, used for rate limits and short-lived caches, has no authentication when reached over its Unix socket, which is restricted to the `valkey` group, whose only LinTune members are the console, agent API and worker accounts. The applier does not yet report a rejected manifest to the server; it logs it and records it in its status file, and the fetcher will carry it in its next report from phase 3.
