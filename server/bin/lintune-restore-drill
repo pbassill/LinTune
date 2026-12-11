@@ -17,7 +17,8 @@
 // --record writes the result to the LinTune database named by
 // /etc/lintune/admin.php, so that the console, the metrics and the alerts see
 // it. The scratch database is created through the local MySQL server as its
-// administrator (root over the local socket). Exit status is 0 on success.
+// administrator (root over the local socket, with MYSQL_PWD if root has a
+// password). Exit status is 0 on success.
 
 declare(strict_types=1);
 
@@ -110,7 +111,9 @@ try {
     if ($rc2 !== 0) {
         throw new RuntimeException('stop');
     }
-    $db = new PDO('mysql:unix_socket=' . (getenv('LINTUNE_DRILL_SOCKET') ?: '/run/mysqld/mysqld.sock') . ";dbname={$scratch};charset=utf8mb4", 'root', '',
+    // The MySQL administrator, by the local socket; MYSQL_PWD where root has a
+    // password (the mysql client reads the same variable).
+    $db = new PDO('mysql:unix_socket=' . (getenv('LINTUNE_DRILL_SOCKET') ?: '/run/mysqld/mysqld.sock') . ";dbname={$scratch};charset=utf8mb4", 'root', (string) getenv('MYSQL_PWD'),
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
     $db->exec("SET time_zone = '+00:00'");
 
