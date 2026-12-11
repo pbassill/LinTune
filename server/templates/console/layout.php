@@ -2,13 +2,22 @@
 /** @var string $content */
 $theme = $admin['theme'] ?? 'auto';
 $variant = $admin['vt100_variant'] ?? 'green';
+// The navigation, grouped so that it fits: each entry is a page, or a menu of pages.
 $items = [
     'dashboard' => ['/', 'fa-gauge', 'Overview', 'view'],
-    'systems' => ['/systems', 'fa-server', 'Systems', 'view'],
-    'groups' => ['/groups', 'fa-layer-group', 'Groups', 'view'],
-    'assets' => ['/asset-register', 'fa-barcode', 'Assets', 'view'],
-    'builds' => ['/builds', 'fa-compact-disc', 'Builds', 'tokens.manage'],
-    'tokens' => ['/tokens', 'fa-key', 'Enrolment', 'view'],
+    'estate' => [null, 'fa-server', 'Systems', 'view', [
+        'systems' => ['/systems', 'fa-server', 'Systems', 'view'],
+        'groups' => ['/groups', 'fa-layer-group', 'System groups', 'view'],
+        'assets' => ['/asset-register', 'fa-barcode', 'Asset register', 'view'],
+        'builds' => ['/builds', 'fa-compact-disc', 'Builds', 'tokens.manage'],
+        'tokens' => ['/tokens', 'fa-key', 'Enrolment tokens', 'view'],
+    ]],
+    'people' => [null, 'fa-users', 'People', 'view', [
+        'users' => ['/users', 'fa-users', 'People', 'view'],
+        'user_groups' => ['/user-groups', 'fa-people-group', 'User groups and grants', 'view'],
+        'sudo_roles' => ['/sudo-roles', 'fa-terminal', 'Sudo roles', 'view'],
+        'approvals' => ['/approvals', 'fa-user-check', 'Approvals', 'view'],
+    ]],
     'alerts' => ['/alerts', 'fa-bell', 'Alerts', 'view'],
     'health' => ['/health', 'fa-heart-pulse', 'Health', 'view'],
     'audit' => ['/audit', 'fa-scroll', 'Audit', 'audit.view'],
@@ -38,11 +47,22 @@ $signedIn = $admin !== null && isset($auth) && $auth->fullyAuthenticated();
     </button>
     <div class="collapse navbar-collapse" id="ltnav">
       <ul class="navbar-nav me-auto">
-        <?php foreach ($items as $key => [$href, $icon, $label, $perm]): if (!$auth->can($perm)) { continue; } ?>
+        <?php foreach ($items as $key => $item): [$href, $icon, $label, $perm] = $item; if (!$auth->can($perm)) { continue; } ?>
+        <?php if ($href === null): $children = array_filter($item[4], fn($c) => $auth->can($c[3])); $here = isset($children[$nav]); ?>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle<?= $here ? ' active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fa-solid <?= e($icon) ?> me-1" aria-hidden="true"></i><?= e($label) ?><?php if ($key === 'people' && !empty($pendingApprovals)): ?> <span class="badge rounded-pill text-bg-info"><?= e($pendingApprovals) ?><span class="visually-hidden"> waiting for approval</span></span><?php endif; ?></a>
+          <ul class="dropdown-menu">
+            <?php foreach ($children as $ck => [$chref, $cicon, $clabel]): ?>
+            <li><a class="dropdown-item<?= $nav === $ck ? ' active' : '' ?>"<?= $nav === $ck ? ' aria-current="page"' : '' ?> href="<?= e($chref) ?>"><i class="fa-solid <?= e($cicon) ?> fa-fw me-2" aria-hidden="true"></i><?= e($clabel) ?><?php if ($ck === 'approvals' && !empty($pendingApprovals)): ?> <span class="badge rounded-pill text-bg-info"><?= e($pendingApprovals) ?></span><?php endif; ?></a></li>
+            <?php endforeach; ?>
+          </ul>
+        </li>
+        <?php else: ?>
         <li class="nav-item"><a class="nav-link<?= $nav === $key ? ' active' : '' ?>"<?= $nav === $key ? ' aria-current="page"' : '' ?> href="<?= e($href) ?>"><i class="fa-solid <?= e($icon) ?> me-1" aria-hidden="true"></i><?= e($label) ?><?php if ($key === 'alerts' && !empty($alertCounts) && ($alertCounts['critical'] + $alertCounts['warning']) > 0): ?> <span class="badge rounded-pill <?= $alertCounts['critical'] > 0 ? 'text-bg-danger' : 'text-bg-warning' ?>"><?= e($alertCounts['critical'] + $alertCounts['warning']) ?><span class="visually-hidden"> unacknowledged alerts</span></span><?php endif; ?></a></li>
+        <?php endif; ?>
         <?php endforeach; ?>
       </ul>
-      <span class="navbar-text me-3 small"><i class="fa-solid fa-building me-1" aria-hidden="true"></i><?= e($admin['tenant_name']) ?></span>
+      <span class="navbar-text me-3 small text-nowrap"><i class="fa-solid fa-building me-1" aria-hidden="true"></i><?= e($admin['tenant_name']) ?></span>
       <a class="btn btn-sm btn-outline-secondary me-2" href="/profile"><i class="fa-solid fa-user me-1" aria-hidden="true"></i><?= e($admin['username']) ?></a>
       <form method="post" action="/logout" class="d-inline">
         <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">

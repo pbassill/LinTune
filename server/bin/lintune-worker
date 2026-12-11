@@ -2,7 +2,8 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The LinTune background worker: compiles and signs manifests and tidies up.
+// The LinTune background worker: issues SSH certificates, compiles and signs
+// manifests, watches the estate and the directory, sends mail, and tidies up.
 // Usage: lintune-worker [--once]
 
 declare(strict_types=1);
@@ -16,6 +17,8 @@ use LinTune\Core\Db;
 use LinTune\Core\Signer;
 use LinTune\Core\Valkey;
 use LinTune\Domain\Compiler;
+use LinTune\Domain\Mail;
+use LinTune\Domain\SshKeys;
 use LinTune\Domain\Monitor;
 use LinTune\Domain\Notifier;
 
@@ -31,6 +34,11 @@ do {
     try {
         $db = Db::connect('worker');
         $signer = new Signer();
+        // Certificates first: an administrator is waiting at the portal.
+        $certs = SshKeys::issueQueued($db, $signer);
+        if ($certs > 0) {
+            fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " issued {$certs} SSH certificate(s)\n");
+        }
         $c = new Compiler($db, $signer);
         $n = $c->run();
         $c->tidy();
@@ -47,7 +55,7 @@ do {
             $beat = json_decode((string) $v->get('worker:heartbeat'), true) ?: [];
             $v->setex('worker:heartbeat', 180, json_encode(['at' => gmdate('Y-m-d\TH:i:s\Z'), 'unix' => time()] + $beat));
         }
-        $sent = (new Notifier($db))->run();
+        $sent = (new Notifier($db))->run() + Mail::run($db);
         if ($sent > 0) {
             fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " sent {$sent} notification(s)\n");
         }
@@ -61,7 +69,7 @@ do {
             exit(1);
         }
     }
-    for ($i = 0; !$once && !$stop && $i < 15; $i++) {
+    for ($i = 0; !$once && !$stop && $i < 10; $i++) {
         sleep(1);
     }
 } while (!$once && !$stop);

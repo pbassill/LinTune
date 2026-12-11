@@ -72,6 +72,7 @@ final class Util
             $s < 60 => $s . ' s ago',
             $s < 3600 => intdiv($s, 60) . ' min ago',
             $s < 86400 => intdiv($s, 3600) . ' h ago',
+            $s < 172800 => '1 day ago',
             default => intdiv($s, 86400) . ' days ago',
         };
     }

@@ -64,3 +64,55 @@ GRANT SELECT ON lintune.audit_log TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.audit_head TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.admins TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;
+
+-- Added by migration 0004: identity.
+GRANT SELECT, UPDATE ON lintune.tenants TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT ON lintune.id_allocations TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.users TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.user_groups TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, DELETE ON lintune.user_group_members TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.sudo_roles TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, DELETE ON lintune.grants TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.approvals TO 'lintune_console'@'localhost';
+GRANT SELECT, UPDATE ON lintune.user_ssh_keys TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.ssh_certificates TO 'lintune_console'@'localhost';
+GRANT SELECT, DELETE ON lintune.portal_sessions TO 'lintune_console'@'localhost';
+GRANT DELETE ON lintune.user_recovery_codes TO 'lintune_console'@'localhost';
+GRANT INSERT ON lintune.mail_outbox TO 'lintune_console'@'localhost';
+
+GRANT SELECT ON lintune.users TO 'lintune_worker'@'localhost';
+GRANT UPDATE (status, status_reason, deleted_at, removed_at, last_login_at) ON lintune.users TO 'lintune_worker'@'localhost';
+GRANT SELECT, DELETE ON lintune.portal_sessions TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.user_groups TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.user_group_members TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.sudo_roles TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.grants TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.group_members TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.system_groups TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.system_facts TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.user_ssh_keys TO 'lintune_worker'@'localhost';
+GRANT SELECT, UPDATE ON lintune.ssh_certificates TO 'lintune_worker'@'localhost';
+GRANT SELECT, UPDATE ON lintune.mail_outbox TO 'lintune_worker'@'localhost';
+GRANT INSERT ON lintune.audit_log TO 'lintune_worker'@'localhost';
+GRANT UPDATE ON lintune.audit_head TO 'lintune_worker'@'localhost';
+
+-- The self-service portal: one person's own record, and nothing else.
+GRANT SELECT ON lintune.tenants TO 'lintune_portal'@'localhost';
+-- So that people can see which user groups they are in.
+GRANT SELECT ON lintune.user_groups TO 'lintune_portal'@'localhost';
+GRANT SELECT ON lintune.user_group_members TO 'lintune_portal'@'localhost';
+GRANT SELECT ON lintune.users TO 'lintune_portal'@'localhost';
+GRANT UPDATE (password_hash, password_changed_at, totp_secret_enc, totp_last_counter, enrolment_code_hash, enrolment_expires_at,
+              failed_attempts, locked_until, status, last_portal_at) ON lintune.users TO 'lintune_portal'@'localhost';
+-- A password change must reach the systems: the portal may ask for new
+-- manifests, and nothing else about systems.
+GRANT SELECT (tenant_id, status, mode, desired_generation), UPDATE (desired_generation) ON lintune.systems TO 'lintune_portal'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.portal_sessions TO 'lintune_portal'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.user_recovery_codes TO 'lintune_portal'@'localhost';
+GRANT SELECT, INSERT ON lintune.user_ssh_keys TO 'lintune_portal'@'localhost';
+GRANT UPDATE (revoked_at) ON lintune.user_ssh_keys TO 'lintune_portal'@'localhost';
+GRANT SELECT, INSERT ON lintune.ssh_certificates TO 'lintune_portal'@'localhost';
+GRANT INSERT ON lintune.mail_outbox TO 'lintune_portal'@'localhost';
+GRANT SELECT, INSERT ON lintune.audit_log TO 'lintune_portal'@'localhost';
+GRANT SELECT, UPDATE ON lintune.audit_head TO 'lintune_portal'@'localhost';
+FLUSH PRIVILEGES;

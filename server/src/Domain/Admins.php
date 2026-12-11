@@ -19,7 +19,7 @@ use PDO;
  */
 final class Admins
 {
-    public const ROLES = ['global_admin' => 'Global administrator', 'systems_admin' => 'Systems administrator', 'auditor' => 'Auditor'];
+    public const ROLES = ['global_admin' => 'Global administrator', 'systems_admin' => 'Systems administrator', 'user_admin' => 'People administrator', 'auditor' => 'Auditor'];
 
     public function __construct(private PDO $db, private string $tenantId)
     {

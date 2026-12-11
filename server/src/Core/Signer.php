@@ -64,6 +64,16 @@ final class Signer
         return $this->call('POST', '/v1/certificate', ['tenant' => $tenant, 'system_id' => $systemId, 'csr_pem' => $csrPem]);
     }
 
+    /**
+     * Asks for an SSH user certificate for a hardware-backed key. The signer
+     * enforces what may be certified; see core/signer.
+     */
+    public function sshCertificate(string $tenant, string $publicKey, string $principal, string $keyId, int $validitySeconds): array
+    {
+        return $this->call('POST', '/v1/ssh-certificate', ['tenant' => $tenant, 'public_key' => $publicKey,
+            'principal' => $principal, 'key_id' => $keyId, 'validity_seconds' => $validitySeconds]);
+    }
+
     public function logHead(): array
     {
         return $this->call('GET', '/v1/log/head');

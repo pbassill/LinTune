@@ -14,6 +14,7 @@ CREATE USER IF NOT EXISTS 'lintune_migrate'@'localhost' IDENTIFIED BY '@MIGRATE_
 CREATE USER IF NOT EXISTS 'lintune_console'@'localhost' IDENTIFIED BY '@CONSOLE_PASSWORD@';
 CREATE USER IF NOT EXISTS 'lintune_agent'@'localhost'   IDENTIFIED BY '@AGENT_PASSWORD@';
 CREATE USER IF NOT EXISTS 'lintune_worker'@'localhost'  IDENTIFIED BY '@WORKER_PASSWORD@';
+CREATE USER IF NOT EXISTS 'lintune_portal'@'localhost'  IDENTIFIED BY '@PORTAL_PASSWORD@';
 
 -- Schema changes and shell administration only.
 GRANT ALL PRIVILEGES ON lintune.* TO 'lintune_migrate'@'localhost';

@@ -53,8 +53,10 @@
 }
 [data-bs-theme="vt100"] .card,
 [data-bs-theme="vt100"] .list-group-item,
-[data-bs-theme="vt100"] .navbar,
-[data-bs-theme="vt100"] .dropdown-menu { background: transparent; color: var(--vt-fg); border-color: var(--vt-dim); }
+[data-bs-theme="vt100"] .navbar { background: transparent; color: var(--vt-fg); border-color: var(--vt-dim); }
+[data-bs-theme="vt100"] .dropdown-menu { --bs-dropdown-bg: var(--vt-bg); --bs-dropdown-color: var(--vt-fg); --bs-dropdown-link-color: var(--vt-fg);
+  --bs-dropdown-link-hover-color: var(--vt-bg); --bs-dropdown-link-hover-bg: var(--vt-fg); --bs-dropdown-link-active-color: var(--vt-bg);
+  --bs-dropdown-link-active-bg: var(--vt-fg); --bs-dropdown-border-color: var(--vt-fg); border-radius: 0; }
 [data-bs-theme="vt100"] .card-header { background: transparent; border-bottom: 1px dashed var(--vt-dim); text-transform: uppercase; letter-spacing: .05em; }
 [data-bs-theme="vt100"] .table { --bs-table-hover-bg: rgba(255, 255, 255, .04); --bs-table-hover-color: var(--vt-fg); border-color: var(--vt-dim); }
 [data-bs-theme="vt100"] .form-control,

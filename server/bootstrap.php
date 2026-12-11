@@ -15,7 +15,8 @@ declare(strict_types=1);
             $files[] = $f->getPathname();
         }
     }
-    sort($files);
+    // Traits first, as a class that uses one needs it already loaded.
+    usort($files, fn($a, $b) => [!str_ends_with($a, 'Pages.php'), $a] <=> [!str_ends_with($b, 'Pages.php'), $b]);
     foreach ($files as $file) {
         require_once $file;
     }
