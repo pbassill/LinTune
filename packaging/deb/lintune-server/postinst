@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -e
+if [ "$1" = configure ]; then
+    getent group lintune-signclients >/dev/null || addgroup --system --quiet lintune-signclients
+    for u in lintune-console lintune-agentapi lintune-worker; do
+        if ! getent passwd "$u" >/dev/null; then
+            adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin --quiet "$u"
+        fi
+        # Rate limits and caches live in Valkey, reached over its socket.
+        if getent group valkey >/dev/null; then adduser --quiet "$u" valkey >/dev/null; fi
+    done
+    # Only the agent API and the worker may ask the signing service for anything.
+    adduser --quiet lintune-agentapi lintune-signclients >/dev/null
+    adduser --quiet lintune-worker lintune-signclients >/dev/null
+    install -d -m 0755 /etc/lintune /var/lib/lintune /var/lib/lintune/repo
+    deb-systemd-helper unmask lintune-worker.service >/dev/null || true
+    deb-systemd-helper enable lintune-worker.service >/dev/null || true
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+    if [ ! -f /etc/lintune/common.php ]; then
+        echo "LinTune server installed. Follow /usr/share/doc/lintune-server or docs/install.md to configure it:"
+        echo "  copy /usr/share/lintune/config/*.php to /etc/lintune/, then run /usr/share/lintune/apache/setup-instances.sh"
+    fi
+fi
+exit 0

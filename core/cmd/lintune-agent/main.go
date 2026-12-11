@@ -13,6 +13,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/pbassill/lintune/core/agent"
@@ -35,7 +36,15 @@ func main() {
 	case "enrol", "enroll":
 		fs := flag.NewFlagSet("enrol", flag.ExitOnError)
 		token := fs.String("token", "", "enrolment token (or set LINTUNE_TOKEN)")
+		tokenFile := fs.String("token-file", "", "file holding the enrolment token, readable only by root")
 		_ = fs.Parse(os.Args[2:])
+		if *token == "" && *tokenFile != "" {
+			b, err := readTokenFile(*tokenFile)
+			if err != nil {
+				log.Fatal(err)
+			}
+			*token = b
+		}
 		if *token == "" {
 			*token = os.Getenv("LINTUNE_TOKEN")
 		}
@@ -92,4 +101,21 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: lintune-agent enrol|fetcher|applier|version")
 	os.Exit(2)
+}
+
+// readTokenFile reads an enrolment token from a file that no one but its
+// owner can read, since the token admits machines to the estate.
+func readTokenFile(path string) (string, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("%s must not be readable by group or others (mode %o)", path, fi.Mode().Perm())
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
 }

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 # The privileged half of the agent. It has no network access at all: it acts
 # only on manifests in the spool that it has verified for itself.
 

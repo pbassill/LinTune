@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -e
+if [ "$1" = configure ]; then
+    if ! getent passwd lintune >/dev/null; then
+        adduser --system --group --home /var/lib/lintune --no-create-home --shell /usr/sbin/nologin --quiet lintune
+    fi
+    install -d -m 0755 /etc/lintune /var/lib/lintune
+    for u in lintune-fetcher.service lintune-applier.service lintune-enrol.service; do
+        deb-systemd-helper unmask "$u" >/dev/null || true
+        deb-systemd-helper enable "$u" >/dev/null || true
+    done
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        if [ -f /etc/lintune/agent.json ]; then
+            deb-systemd-invoke restart lintune-fetcher.service lintune-applier.service >/dev/null || true
+        fi
+    fi
+fi
+exit 0

@@ -3,3 +3,6 @@ server/vendor/
 server/.phpunit.cache/
 *.key
 *.share
+server/.phpunit.result.cache
+/dist/
+__pycache__/

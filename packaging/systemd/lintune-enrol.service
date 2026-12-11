@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Enrols the system at first boot, when a build left an enrolment token in
+# /etc/lintune/enrol.token. The token is deleted once it has been used.
+
+[Unit]
+Description=LinTune enrolment at first boot
+Documentation=https://github.com/pbassill/LinTune
+ConditionPathExists=/etc/lintune/enrol.token
+ConditionPathExists=!/etc/lintune/agent.json
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/lintune-agent enrol -token-file /etc/lintune/enrol.token
+ExecStartPost=/usr/bin/rm -f /etc/lintune/enrol.token
+ExecStartPost=/usr/bin/systemctl --no-block start lintune-fetcher.service lintune-applier.service
+Restart=on-failure
+RestartSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

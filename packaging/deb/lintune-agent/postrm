@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -e
+if [ "$1" = purge ]; then
+    for u in lintune-fetcher.service lintune-applier.service lintune-enrol.service; do
+        deb-systemd-helper purge "$u" >/dev/null || true
+    done
+    # The system's identity: its key, certificate and state. Purging means
+    # the system must be enrolled again; retire it in the console as well.
+    rm -rf /var/lib/lintune
+    rm -f /etc/lintune/agent.json /etc/lintune/trust.json /etc/lintune/ca.pem /etc/lintune/enrol.token
+    rmdir /etc/lintune 2>/dev/null || true
+fi
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+exit 0
