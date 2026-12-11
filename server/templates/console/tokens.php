@@ -37,7 +37,7 @@
   <?php foreach ($tokens as $t):
       $dead = $t['revoked_at'] !== null || strtotime($t['expires_at'] . ' UTC') < time() || (int) $t['uses'] >= (int) $t['max_uses']; ?>
     <tr class="<?= $dead ? 'text-body-secondary' : '' ?>">
-      <td><?= e($t['name']) ?><?php if ($t['revoked_at'] !== null): ?> <span class="badge text-bg-danger">Revoked</span><?php elseif ($dead): ?> <span class="badge text-bg-secondary">Spent or expired</span><?php endif; ?></td>
+      <td><?= e($t['name']) ?><?php if ($t['purpose'] === 'build'): ?> <span class="badge text-bg-info">Build</span><?php endif; ?><?php if ($t['revoked_at'] !== null): ?> <span class="badge text-bg-danger">Revoked</span><?php elseif ($dead): ?> <span class="badge text-bg-secondary">Spent or expired</span><?php endif; ?></td>
       <td><?= e($t['group_name'] ?? '—') ?></td>
       <td><?= e($t['uses']) ?> of <?= e($t['max_uses']) ?></td>
       <td><?= (int) $t['pre_approved'] === 1 ? '<span class="badge text-bg-warning">Automatic</span>' : 'Manual' ?></td>

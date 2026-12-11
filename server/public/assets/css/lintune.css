@@ -81,3 +81,9 @@
 }
 [data-bs-theme="vt100"] .navbar-text { color: var(--vt-dim); }
 [data-bs-theme="vt100"] .nav-link:hover { text-decoration: underline; }
+.lt-code-input { width: 8rem; }
+.lt-label-x { line-height: 1; vertical-align: baseline; }
+.lt-stages li.lt-done { color: var(--bs-success-text-emphasis); }
+.lt-stages li.lt-todo { color: var(--bs-secondary-color); }
+[data-bs-theme="vt100"] .lt-stages li.lt-done { color: var(--vt-fg); }
+[data-bs-theme="vt100"] .lt-stages li.lt-todo { color: var(--vt-dim); }

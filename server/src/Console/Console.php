@@ -16,7 +16,10 @@ use LinTune\Core\SecretBox;
 use LinTune\Core\Totp;
 use LinTune\Core\Util;
 use LinTune\Core\View;
+use LinTune\Domain\Admins;
+use LinTune\Domain\Assets;
 use LinTune\Domain\Auth;
+use LinTune\Domain\Builds;
 use LinTune\Domain\Estate;
 use PDO;
 
@@ -38,6 +41,14 @@ final class Console
         'token_revoked' => 'The token has been revoked.',
         'theme' => 'Your display preference has been saved.',
         'password' => 'Your password has been changed.',
+        'admin_role' => 'The role has been changed.',
+        'admin_disabled' => 'The administrator has been disabled and signed out.',
+        'admin_enabled' => 'The administrator has been enabled.',
+        'admin_unlocked' => 'The account has been unlocked.',
+        'admin_mfa' => 'The second factor has been reset. They will enrol a new authenticator at their next sign-in.',
+        'asset_created' => 'The asset has been registered.',
+        'asset_deleted' => 'The asset record has been deleted.',
+        'label' => 'The labels have been updated.',
         'signed_out' => 'You have signed out.',
     ];
 
@@ -78,6 +89,18 @@ final class Console
 
         $r->add('GET', '/audit', fn() => $this->audit());
         $r->add('GET', '/admins', fn() => $this->admins());
+        $r->add('POST', '/admins', fn() => $this->createAdmin());
+        $r->add('GET', '/admins/{id}', fn($q, $p) => $this->admin($p['id']));
+        foreach (['role', 'disable', 'enable', 'unlock', 'reset-mfa', 'reset-password'] as $op) {
+            $r->add('POST', '/admins/{id}/' . $op, fn($q, $p) => $this->adminAction($p['id'], $op));
+        }
+        $r->add('GET', '/builds', fn() => $this->builds());
+        $r->add('POST', '/builds', fn() => $this->generateBuild());
+        $r->add('GET', '/asset-register', fn() => $this->assets());
+        $r->add('POST', '/asset-register', fn() => $this->createAsset());
+        $r->add('POST', '/asset-register/import', fn() => $this->importAssets());
+        $r->add('POST', '/asset-register/{id}/delete', fn($q, $p) => $this->deleteAsset($p['id']));
+        $r->add('POST', '/systems/{id}/labels', fn($q, $p) => $this->systemLabels($p['id']));
         $r->add('GET', '/profile', fn() => $this->profile());
         $r->add('POST', '/profile/theme', fn() => $this->saveTheme());
         $r->add('POST', '/profile/password', fn() => $this->changePassword());
@@ -240,6 +263,8 @@ final class Console
             'package_count' => $e->packageCount($s['id']), 'report' => $e->latestReport($s['id']),
             'certificates' => $e->certificates($s['id']), 'memberOf' => $memberOf, 'available' => $available,
             'audit' => $audit->fetchAll(),
+            'labels' => (new Assets($this->db, $this->auth->admin['tenant_id']))->labels($s['id']),
+            'asset' => (new Assets($this->db, $this->auth->admin['tenant_id']))->forSystem($s['id']),
         ], 'systems');
     }
 
@@ -334,10 +359,134 @@ final class Console
         return $this->page('audit', 'Audit record', ['rows' => $rows, 'action' => $action, 'verify' => $verify], 'audit');
     }
 
-    private function admins(): Response
+    /**
+     * Asks again for the acting administrator's authenticator code before a
+     * change to another administrator, so that an unattended session cannot
+     * be used to create or alter privileged accounts.
+     */
+    private function stepUp(): void
+    {
+        $a = $this->auth->admin;
+        $counter = Totp::verify(SecretBox::open($a['totp_secret_enc']), $this->req->input('code'),
+            $a['totp_last_counter'] !== null ? (int) $a['totp_last_counter'] : null);
+        if ($counter === null) {
+            throw new HttpError(400, 'Your authenticator code was not accepted. Each code can be used once; wait for the next one and try again.');
+        }
+        $this->db->prepare('UPDATE admins SET totp_last_counter = ? WHERE id = ?')->execute([$counter, $a['id']]);
+        $this->auth->admin['totp_last_counter'] = $counter;
+    }
+
+    private function admins(?array $created = null): Response
     {
         $e = $this->gate('admins.manage');
-        return $this->page('admins', 'Administrators', ['admins' => $e->admins()], 'admins');
+        return $this->page('admins', 'Administrators', ['admins' => $e->admins(), 'created' => $created, 'roles' => Admins::ROLES], 'admins');
+    }
+
+    private function createAdmin(): Response
+    {
+        $this->gate('admins.manage', true);
+        $this->stepUp();
+        $admins = new Admins($this->db, $this->auth->admin['tenant_id']);
+        [$id, $password] = $admins->create($this->auth->admin, $this->req->input('username'), $this->req->input('display_name'),
+            $this->req->input('email'), $this->req->input('role'), $this->ip());
+        return $this->admins(['username' => strtolower($this->req->input('username')), 'password' => $password, 'id' => $id]);
+    }
+
+    private function admin(string $id, ?string $password = null): Response
+    {
+        $this->gate('admins.manage');
+        $t = (new Admins($this->db, $this->auth->admin['tenant_id']))->get($id);
+        $st = $this->db->prepare("SELECT * FROM audit_log WHERE tenant_id = ? AND ((target_type = 'admin' AND target_id = ?) OR (actor_type = 'admin' AND actor_id = ?)) ORDER BY seq DESC LIMIT 30");
+        $st->execute([$this->auth->admin['tenant_id'], $id, $id]);
+        return $this->page('admin', $t['display_name'], ['t' => $t, 'roles' => Admins::ROLES, 'password' => $password,
+            'self' => $t['id'] === $this->auth->admin['id'], 'history' => $st->fetchAll()], 'admins');
+    }
+
+    private function adminAction(string $id, string $op): Response
+    {
+        $this->gate('admins.manage', true);
+        $this->stepUp();
+        $admins = new Admins($this->db, $this->auth->admin['tenant_id']);
+        $a = $this->auth->admin;
+        $m = match ($op) {
+            'role' => [$admins->setRole($a, $id, $this->req->input('role'), $this->ip()), 'admin_role'][1],
+            'disable' => [$admins->setStatus($a, $id, false, $this->ip()), 'admin_disabled'][1],
+            'enable' => [$admins->setStatus($a, $id, true, $this->ip()), 'admin_enabled'][1],
+            'unlock' => [$admins->unlock($a, $id, $this->ip()), 'admin_unlocked'][1],
+            'reset-mfa' => [$admins->resetSecondFactor($a, $id, $this->ip()), 'admin_mfa'][1],
+            'reset-password' => null,
+        };
+        if ($m === null) {
+            // The new temporary password is shown once, in this response.
+            return $this->admin($id, $admins->resetPassword($a, $id, $this->ip()));
+        }
+        return Response::redirect('/admins/' . rawurlencode($id) . '?m=' . $m);
+    }
+
+    private function builds(): Response
+    {
+        $e = $this->gate('tokens.manage');
+        $b = new Builds($this->db, $this->auth->admin['tenant_id']);
+        $systems = array_map(fn($s) => $s + ['progress' => $b->progress($s)], $b->recent());
+        $groups = array_values(array_filter($e->groups(), fn($g) => $g['kind'] === 'static'));
+        return $this->page('builds', 'Builds', ['systems' => $systems, 'groups' => $groups, 'targets' => Builds::TARGETS, 'stages' => Builds::STAGES], 'builds');
+    }
+
+    private function generateBuild(): Response
+    {
+        $e = $this->gate('tokens.manage', true);
+        $b = new Builds($this->db, $this->auth->admin['tenant_id']);
+        [$file, $yaml] = $b->generate($this->auth->admin, $e, array_map(fn($v) => is_string($v) ? $v : '', $this->req->post), $this->ip());
+        return new Response($yaml, 200, [
+            'Content-Type' => 'application/yaml; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="' . $file . '"',
+        ]);
+    }
+
+    private function assets(?array $import = null): Response
+    {
+        $e = $this->gate();
+        $groups = array_values(array_filter($e->groups(), fn($g) => $g['kind'] === 'static'));
+        return $this->page('assets', 'Assets', ['assets' => (new Assets($this->db, $this->auth->admin['tenant_id']))->all(),
+            'groups' => $groups, 'import' => $import], 'assets');
+    }
+
+    private function createAsset(): Response
+    {
+        $this->gate('systems.manage', true);
+        (new Assets($this->db, $this->auth->admin['tenant_id']))->create($this->auth->admin, $this->req->input('serial'), $this->req->input('group_id'),
+            $this->req->input('hostname'), $this->req->input('primary_user'), $this->req->input('notes'), $this->ip());
+        return Response::redirect('/asset-register?m=asset_created');
+    }
+
+    private function importAssets(): Response
+    {
+        $this->gate('systems.manage', true);
+        $csv = (string) ($this->req->post['csv'] ?? '');
+        if (strlen($csv) > 1024 * 1024) {
+            throw new HttpError(413, 'Import at most 1 MB at a time.');
+        }
+        return $this->assets((new Assets($this->db, $this->auth->admin['tenant_id']))->import($this->auth->admin, $csv, $this->ip()));
+    }
+
+    private function deleteAsset(string $id): Response
+    {
+        $this->gate('systems.manage', true);
+        (new Assets($this->db, $this->auth->admin['tenant_id']))->delete($this->auth->admin, $id, $this->ip());
+        return Response::redirect('/asset-register?m=asset_deleted');
+    }
+
+    private function systemLabels(string $id): Response
+    {
+        $e = $this->gate('systems.manage', true);
+        $s = $e->system($id);
+        $assets = new Assets($this->db, $this->auth->admin['tenant_id']);
+        if ($this->req->input('op') === 'remove') {
+            $assets->removeLabel($this->auth->admin, $s, $this->req->input('key'), $this->ip());
+        } else {
+            $assets->setLabel($this->auth->admin, $s, $this->req->input('key'), $this->req->input('value'), $this->ip());
+        }
+        return Response::redirect('/systems/' . rawurlencode($id) . '?m=label');
     }
 
     private function profile(?string $error = null): Response
