@@ -616,6 +616,12 @@ MaxAuthTries 3
 	}
 	if c && id.root == "" {
 		if _, err := exec.LookPath("sshd"); err == nil {
+			// With socket activation (Ubuntu 24.04 and later) sshd's
+			// privilege separation directory exists only while a connection
+			// is open, and "sshd -t" refuses to run without it.
+			if err := os.MkdirAll("/run/sshd", 0o755); err == nil {
+				_ = os.Chmod("/run/sshd", 0o755)
+			}
 			if _, err := id.run("sshd", "-t"); err != nil {
 				if oldErr == nil {
 					_ = os.WriteFile(path, old, 0o644)

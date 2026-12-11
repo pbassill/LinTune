@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -334,7 +335,7 @@ type SSHCertificateRequest struct {
 // SSHCertificateResponse returns the certificate in authorized_keys form.
 type SSHCertificateResponse struct {
 	Certificate string    `json:"certificate"`
-	Serial      uint64    `json:"serial"`
+	Serial      string    `json:"serial"` // decimal, as JSON numbers cannot hold every uint64 exactly
 	ValidBefore time.Time `json:"valid_before"`
 }
 
@@ -404,7 +405,7 @@ func (s *Service) handleSSHCertificate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, SSHCertificateResponse{Certificate: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(cert))),
-		Serial: cert.Serial, ValidBefore: time.Unix(int64(cert.ValidBefore), 0).UTC()})
+		Serial: strconv.FormatUint(cert.Serial, 10), ValidBefore: time.Unix(int64(cert.ValidBefore), 0).UTC()})
 }
 
 func (s *Service) handleLogHead(w http.ResponseWriter, _ *http.Request) {
