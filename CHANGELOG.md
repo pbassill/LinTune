@@ -2,6 +2,29 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.7.0 (2026-12-12): daily patching, rings, the health gate and restarts
+
+The second part of phase 3 of the specification.
+
+### Added
+
+Patching policies, assigned to a system, a group or every system: the ring (pilot or broad), the maintenance window in UTC, the day for other updates, whether to restart services, and the restart limits for workstations and servers.
+
+Daily snapshots of the Ubuntu archive, from Ubuntu's own snapshot service, carried to each system in its signed manifest as a new resource, `patch_policy`. Pilot systems install the newest snapshot; the health gate promotes it once they have run it healthily, or halts it, with an alert, when too many did not report, failed, or had a service fail; broad systems install only promoted snapshots. A person can promote or halt any snapshot, confirming with their second factor.
+
+The agent's patching: in the window, or shortly after a missed window on a workstation, it completes interrupted transactions, refuses a nearly full disk, installs the security updates (and the LinTune repository's) from the snapshot, and other updates on their day; it sets snaps to refresh in the window; it restarts services still running replaced code, never LinTune's own or the session's; and it reports every run.
+
+Restart debt: a restart is due a set number of days after it was first needed. A server restarts in its window; a workstation's users are told each day, and it restarts at once if nobody is signed in, or after a warning.
+
+The expedited lane: named packages, a scope and a reason, approved by a second administrator, applied at the next check-in from a snapshot taken at approval.
+
+Alerts for a halted snapshot, a system failing to patch two days running, and an overdue restart. A patching page for the estate, and one for each system's runs.
+
+### Changed
+
+- The agent's one-shot fetcher also sends patching reports.
+- Patching is sent only to agents of 0.7.0 or later.
+
 ## 0.6.0 (2026-12-12): applications, repositories and the assignment model
 
 The first part of phase 3 of the specification.

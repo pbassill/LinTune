@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.6.0 as of 12 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.7.0 as of 12 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -92,6 +92,12 @@ Console administrators and portal users may register security keys by WebAuthn a
 
 **The component policy.** Each installed package is recorded with where it came from: main, restricted, universe or multiverse of the Ubuntu archive, another repository, or nowhere a repository still offers. In strict mode LinTune installs packages from main and restricted only, besides those approved by name and those from repositories it configures, and the console shows how much of the estate comes from each component.
 
+**Daily patching.** Every managed system under a patching policy looks for and applies security updates every day, in its maintenance window, without a fresh approval for each fix. Each day LinTune takes a snapshot of the Ubuntu archive, using Ubuntu's own snapshot service, which needs no subscription. Systems under a pilot policy install it first; a health gate then promotes it if they came through it healthy (they reported the run, it succeeded, and no service failed during it), and systems under a broad policy install only promoted snapshots. A snapshot that fails the gate is halted and raises an alert, and a person can promote or halt any snapshot. The snapshot is carried in each system's signed manifest. Other updates are taken weekly, on a chosen day, or daily; packages from the LinTune repository, the agent included, go with the security updates; snaps refresh in the same window. A workstation that was off during its window patches shortly after it next starts. Before each run the agent completes an interrupted package transaction and refuses to run on a nearly full disk, and it records held packages. A system that fails to patch on two consecutive days raises an alert.
+
+**Restarts and restart debt.** After each run the agent restarts the services still running replaced code, where the policy says so, and reports those it left and whether a restart is needed. A restart is due a set number of days after it was first needed, three for workstations and seven for servers unless changed. A server then restarts in its next window; a workstation's users are told each day until then, and it restarts at once if nobody is signed in, or after a quarter of an hour's warning. An overdue restart raises an alert. Each system's patching page shows every run: what was updated, what was restarted, what is still waiting.
+
+**The expedited lane.** A fix that cannot wait is named, with its scope (a system, a group or every system) and a reason, approved by a second administrator, and applied at each system's next check-in, outside the rings and the window, from a snapshot taken at approval.
+
 **Approvals for what cannot be undone quietly.** Besides administrative accounts and sudo grants, these now need a second administrator: clearing an administrative account's forgotten password, issuing a new enrolment code to a person who has already enrolled, a sign-in bypass, and a break-glass retrieval. Changing an administrative password in the portal needs the current one.
 
 **The self-service portal.** People enrol with their code: they choose a password that meets the Cyber Essentials rule, set up an authenticator app and keep ten recovery codes. They then sign in with their password and their authenticator or a recovery code, change their password, reset a forgotten one with their second factor, and make new recovery codes. Administrators also set their administrative account's password there, register security keys and collect certificates. Ten failures lock an account for fifteen minutes. People are emailed when their password changes or their sign-in is reset. The portal offers light, dark and VT100 themes.
@@ -154,7 +160,9 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 
 **Manifests carry identity and software, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps and the component policy, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. Operating system configuration arrives in phase 4. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
 
-**Software changes take effect at the next check-in.** Update rings, maintenance windows and the halting of a rollout on failure arrive with daily patching in the second part of phase 3. Until then a required application is installed at each system's next check-in, wherever its assignment reaches, so new assignments are best made in audit mode first, or to a small group.
+**Application changes take effect at the next check-in.** Rings and maintenance windows govern patching. A new required application, or a version change, is still installed at each system's next check-in wherever its assignment reaches, without a staged rollout; new assignments are best made in audit mode first, or to a small group.
+
+**The patching rings are two: pilot and broad.** The specification allows a longer series of groups with delays between them. A kernel fix rated critical or known to be exploited does not yet shorten the restart limit, which needs the advisory data of the third part of phase 3. A workstation's users are warned of a coming restart by `wall`, which reaches terminals and not the graphical desktop, and cannot yet put a restart off themselves.
 
 **An older agent is sent no software.** An agent before 0.6.0 would refuse a manifest carrying software, its identity resources included, so the server sends software only to agents that report 0.6.0 or later, and each system's applications page says when an agent is too old.
 
@@ -195,14 +203,12 @@ The delivery items of phases 0 and 1 are in place. These pieces are left over:
 
 ## What remains of phase 3
 
-The first part of phase 3 is in place: repositories, the catalogue, the assignment model with its three intents, audit mode, self-service installation and the component policy. Still to come:
-- update rings and maintenance windows, with a rollout that halts itself on failure;
-- daily patching from snapshots, with the health gate, the signed promotion and the expedited lane;
-- the restart policy and restart debt;
+The first two parts of phase 3 are in place: the catalogue, repositories, the assignment model and the component policy, then daily patching from snapshots with its rings, maintenance windows, health gate, expedited lane and restart policy. Still to come:
+- staged rollout of new applications and version changes through rings and windows;
 - firmware updates;
 - advisory data, the vulnerability view and end-of-support detection;
 - software outside the package manager;
-- the content repository's own hosting of internal packages and snapshots.
+- the content repository's own hosting of internal packages.
 
 ## Phases not yet started
 

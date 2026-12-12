@@ -66,6 +66,8 @@ with sync_playwright() as p:
     page.goto(CONSOLE + '/systems')
     ws = re.search(r'href="/systems/([0-9a-f-]{36})">ws-dux-014<', page.content()).group(1)
     page.goto(CONSOLE + '/systems/' + ws + '/applications'); shot(page, 'console-system-applications')
+    page.goto(CONSOLE + '/patching'); shot(page, 'console-patching', full=True)
+    page.goto(CONSOLE + '/systems/' + ws + '/patching'); shot(page, 'console-system-patching')
     page.goto(CONSOLE + '/approvals'); shot(page, 'console-approvals')
     page.goto(CONSOLE + '/alerts'); shot(page, 'console-alerts')
     # The other two themes.

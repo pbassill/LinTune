@@ -79,7 +79,7 @@ An agent that does not support a resource kind applies nothing from that manifes
 
 ### Identity resources
 
-This release defines eleven resource kinds. The first seven concern who may log in and who may become root; the last four concern software. Their rules are written once, in `core/resources`, and enforced twice: by the signing service, which refuses to sign a manifest carrying a resource that breaks them, and by the agent, which refuses to apply one. An agent applies them in the order below, so that every group exists before an account names it.
+This release defines twelve resource kinds. The first seven concern who may log in and who may become root; the next four concern software; the last, patching. Their rules are written once, in `core/resources`, and enforced twice: by the signing service, which refuses to sign a manifest carrying a resource that breaks them, and by the agent, which refuses to apply one. An agent applies them in the order below, so that every group exists before an account names it.
 
 | Kind | Identifier | Specification |
 |:-----|:-----------|:--------------|
@@ -94,6 +94,7 @@ This release defines eleven resource kinds. The first seven concern who may log 
 | `apt_repository` | the repository's name | `{"uri": "https://…", "suites": […], "components": […], "architectures": […], "key": "<binary OpenPGP keyring, base64>", "priority": 500, "audit": false}` |
 | `package` | the package's name | `{"state": "present" or "absent", "version": "1.2-3" or "1.2*", "hold": false, "audit": false}` |
 | `snap` | the snap's name | `{"state": "present" or "absent", "channel": "latest/stable", "classic": false, "audit": false}` |
+| `patch_policy` | `daily` | `{"snapshot": "20261212T000000Z", "window": {"days": [1, 2, 3, 4, 5], "start": "02:00", "hours": 4}, "other_updates": "weekly", "other_weekday": 6, "restart_services": true, "reboot_days": 7, "class": "server", "expedite": [{"id", "packages", "snapshot"}]}` |
 
 An account's `uid` lies from 20000 to 59999 for a person and from 60000 to 64998 for an administrative account, whose name ends in `-adm`. Its home is `/home/<name>`; its shell is one of the usual login shells; its `state` is `active`, `disabled` or `absent`. A disabled account is locked and expired, its processes ended and its scheduled jobs set aside, and enabling it restores them. An absent account is removed, and its home kept, owned by root with mode 0700, or deleted, as `home_policy` says. `password_hash` is a SHA-512, yescrypt, gost-yescrypt or scrypt crypt hash; without it the account has no password. Only an administrative account may be in `sysadmin`, and no account may be in a root-equivalent group (`sudo`, `admin`, `wheel`, `lxd`, `docker`, `libvirt`, `disk`, `kvm`). The agent never touches an account outside LinTune's ranges, and refuses to take over an existing account whose ID differs. It disables any account in LinTune's ranges that the manifest no longer lists.
 
@@ -118,6 +119,18 @@ A present package is installed with `apt-get install` unattended, keeping existi
 The component policy, in strict mode, refuses to install a package whose candidate comes from neither main nor restricted, unless it is named as an exception or comes from a repository LinTune configures. Each resource marked `audit` is reported as `would_change` or `unchanged`, and nothing is done. A snap is installed, refreshed to its channel, or removed with `snap`.
 
 The signing service adds two allow-lists of its own, set by its operator in `signer.json`: `repository_keys`, the fingerprints of the keys whose repositories may be signed, and `classic_snaps`, the snaps that may have classic confinement. It publishes both in the trust response so that the console can say in advance what would be refused. An agent older than 0.6.0 would refuse a manifest carrying software resources, identity and all, so the server sends software only to agents that report 0.6.0 or later.
+
+### Patching
+
+The patch policy is the standing rule a system patches under. Its `snapshot` is an identifier for Ubuntu's own snapshot service (snapshot.ubuntu.com, which needs no subscription), and is the signed pointer of the specification: an agent installs updates only as the archive stood at the snapshot its manifest names. A repository without snapshots, such as LinTune's own, is read as it stands. The window is in UTC and may run past midnight.
+
+The applier checks the policy every few seconds. When the window is open and today's run has not happened, or when a workstation has missed its window for more than a day, it hands a plan to a short-lived systemd unit running `lintune-agent patch-apply`, as it does for software. The run first completes any interrupted package transaction and refuses to start with less than 1 GiB free on `/` or `/var`; it records held packages. It fetches the package lists from the snapshot, simulates a full upgrade, and installs with `apt-get install --only-upgrade` the security updates (those from a `-security` suite, and those from the LinTune repository), and on their day, or daily if the policy says so, all others. It sets snapd's refresh timer to the window. It then finds, with `needrestart` where installed, the services still running replaced files, restarts them if the policy says so (never LinTune's own, D-Bus, the display manager, logind or the journal), and notes whether the kernel or libraries need a restart. It reports the packages updated, those left waiting, held packages, the services restarted and still pending, units that failed during the run, and whether a restart is needed, by `POST /agent/v1/patching`.
+
+An expedited update in the policy names packages and its own snapshot, taken when it was approved; it is applied at once, whatever the window, and only to the packages named.
+
+Restarts follow the policy's `reboot_days` from when a restart was first needed. Until then a workstation's users are told once a day, by `wall`. Once it is due, a server restarts in its next window with five minutes' notice, and a workstation restarts at once if nobody is signed in and otherwise after a quarter of an hour's warning.
+
+The server keeps one snapshot a day per tenant. Systems under a pilot policy are given the newest; those under a broad policy the newest the health gate has promoted. The gate decides once every pilot system has reported a daily run of the snapshot, or a day after it was taken: it promotes the snapshot unless the share of pilots that did not report, failed, or had a unit fail exceeds the tenant's threshold (10 per cent unless changed), in which case it halts it and raises an alert for a person to decide. With no pilot systems, a snapshot is promoted after a day. A 0.6 agent does not know the patch policy and would refuse the whole manifest, so the server sends it only to agents of 0.7.0 or later.
 
 Inventory now records each installed package's `component`: `main`, `restricted`, `universe` or `multiverse` of the Ubuntu archive, `third-party` for another repository, or `local` where no configured repository offers it, found from apt's own package lists.
 
@@ -175,6 +188,7 @@ All other calls present the agent's client certificate. The server accepts it on
 | `POST /agent/v1/report` | `{generation, status, detail, at, resources: [{kind, id, outcome, detail}]}` | `{ok}` |
 | `POST /agent/v1/certificate/renew` | `{csr_pem}` | `{certificate_pem}` |
 | `POST /agent/v1/escrow` | `{kind: "breakglass", rotation, sealed, created_at}` | `{ok}` |
+| `POST /agent/v1/patching` | a patching report: `{kind, id, snapshot, started, finished, status, detail, upgraded: [{name, from, to, security}], pending, held, checks, services_restarted, services_pending, failed_units, reboot_required, reboot_due}` | `{ok}` |
 
 A report's `status` is `applied`, `observed`, `failed` or `refused`.
 
