@@ -276,6 +276,17 @@ func (f *Fetcher) renewIfDue() error {
 	return nil
 }
 
+// Once performs one cycle and saves what it learnt, as each cycle of Run does,
+// so that a run by hand does not repeat a deposit or an inventory.
+func (f *Fetcher) Once() error {
+	err := f.Cycle()
+	if err != nil {
+		f.status.LastError, f.status.LastErrorAt = err.Error(), f.now()
+	}
+	f.persist()
+	return err
+}
+
 func (f *Fetcher) persist() {
 	if err := writeJSONAtomic(f.p.FetcherState(), f.state, 0o600); err != nil {
 		log.Printf("save state: %v", err)
