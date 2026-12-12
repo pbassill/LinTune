@@ -44,6 +44,12 @@ func (p Paths) CertFile() string      { return filepath.Join(p.FetcherDir(), "ce
 func (p Paths) FetcherState() string  { return filepath.Join(p.FetcherDir(), "state.json") }
 func (p Paths) SpoolManifest() string { return filepath.Join(p.SpoolDir(), "manifest.json") }
 func (p Paths) ApplierState() string  { return filepath.Join(p.ApplierDir(), "state.json") }
+
+// BreakglassState records the rotation of the break-glass password last made.
+func (p Paths) BreakglassState() string { return filepath.Join(p.ApplierDir(), "breakglass.json") }
+
+// EscrowDeposit is a sealed break-glass password waiting for the fetcher.
+func (p Paths) EscrowDeposit() string { return filepath.Join(p.ResultsDir(), "escrow-breakglass.json") }
 func (p Paths) FetcherStatus() string { return filepath.Join(p.StatusDir(), "fetcher.json") }
 func (p Paths) ApplierStatus() string { return filepath.Join(p.ResultsDir(), "applier-status.json") }
 func (p Paths) PrivilegedFacts() string {

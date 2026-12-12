@@ -257,7 +257,7 @@ func lastLogins(root string) map[string]time.Time {
 	out := map[string]time.Time{}
 	accounts := map[string]int{}
 	for _, a := range readAccounts(filepath.Join(root, "etc/passwd")) {
-		if a.UID >= resources.UserMin && a.UID <= resources.AdminMax {
+		if (a.UID >= resources.UserMin && a.UID <= resources.AdminMax) || a.UID == resources.BreakglassID {
 			accounts[a.Name] = a.UID
 		}
 	}

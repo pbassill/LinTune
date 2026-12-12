@@ -36,6 +36,8 @@ type heartbeatResponse struct {
 type fetcherState struct {
 	LastInventory  time.Time `json:"last_inventory"`
 	ReportedResult uint64    `json:"reported_result"`
+	// Deposited is the creation time of the last escrow deposit made.
+	Deposited time.Time `json:"deposited"`
 }
 
 // FetcherStatus is published for the lintune command.
@@ -131,6 +133,9 @@ func (f *Fetcher) Cycle() error {
 	if err := f.sendResults(); err != nil {
 		return fmt.Errorf("report: %w", err)
 	}
+	if err := f.depositEscrow(); err != nil {
+		return fmt.Errorf("escrow: %w", err)
+	}
 	if err := f.renewIfDue(); err != nil {
 		return fmt.Errorf("certificate renewal: %w", err)
 	}
@@ -192,6 +197,20 @@ func (f *Fetcher) sendResults() error {
 		}
 		f.state.ReportedResult = r.Generation
 	}
+	return nil
+}
+
+// depositEscrow hands the server a sealed break-glass password that the
+// applier has made, once. The fetcher cannot open it.
+func (f *Fetcher) depositEscrow() error {
+	d, err := readEscrowDeposit(f.p.EscrowDeposit())
+	if err != nil || !d.CreatedAt.After(f.state.Deposited) {
+		return nil
+	}
+	if err := f.c.do("POST", "/agent/v1/escrow", d, nil); err != nil {
+		return err
+	}
+	f.state.Deposited = d.CreatedAt
 	return nil
 }
 

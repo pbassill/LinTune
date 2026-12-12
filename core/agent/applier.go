@@ -22,6 +22,7 @@ import (
 var SupportedKinds = map[string]bool{
 	resources.KindGroup: true, resources.KindAccount: true, resources.KindSudoRole: true,
 	resources.KindRootPolicy: true, resources.KindSSHPolicy: true,
+	resources.KindLoginPolicy: true, resources.KindBreakglass: true,
 }
 
 type applierState struct {
@@ -41,12 +42,14 @@ type applierStatus struct {
 // to the server; it reads the spool written by the fetcher, verifies every
 // manifest itself against the roots pinned at enrolment, and only then acts.
 type Applier struct {
-	p      Paths
-	cfg    AgentConfig
-	trust  protocol.TrustStore
-	state  applierState
-	now    func() time.Time
-	runner Runner
+	p     Paths
+	cfg   AgentConfig
+	trust protocol.TrustStore
+	state applierState
+	// leasesAt is when account leases were last renewed.
+	leasesAt time.Time
+	now      func() time.Time
+	runner   Runner
 }
 
 // NewApplier loads the root-owned configuration and trust store.
@@ -100,11 +103,16 @@ func (a *Applier) Step() (*Result, error) {
 		// normal state between changes. One that fails verification in any
 		// other way has been altered, misdirected or replayed from elsewhere:
 		// nothing is applied, and the rejection is logged and published.
-		if _, integrity := a.trust.VerifyManifest(&sm, protocol.ManifestCheck{
+		current, integrity := a.trust.VerifyManifest(&sm, protocol.ManifestCheck{
 			Tenant: a.cfg.Tenant, SystemID: a.cfg.SystemID, LastGeneration: 0, Now: a.now(),
-		}); integrity != nil {
+		})
+		if integrity != nil {
 			log.Printf("refused a spooled manifest: %v", integrity)
 			_ = a.writeShared(a.p.ApplierStatus(), applierStatus{applierState: a.state, LastRejection: integrity.Error(), LastRejectionAt: a.now()})
+		} else if current.Generation == a.state.AppliedGeneration && !current.Observing() {
+			// The manifest in force: keep its account leases moving on as
+			// the system keeps checking in.
+			a.renewLeases(current.Resources)
 		}
 		return nil, nil
 	}
@@ -176,6 +184,42 @@ func (a *Applier) Run(ctx context.Context) {
 	}
 }
 
+// lastCheckin is when the fetcher last reached the server, from its status.
+func (a *Applier) lastCheckin() time.Time {
+	var st struct {
+		LastHeartbeat time.Time `json:"last_heartbeat"`
+	}
+	_ = readJSON(a.p.FetcherStatus(), &st)
+	if st.LastHeartbeat.After(a.now()) {
+		return a.now() // a clock ahead of ours gains nothing
+	}
+	return st.LastHeartbeat
+}
+
+// renewLeases renews account leases from the manifest in force, at most
+// once a minute.
+func (a *Applier) renewLeases(list []protocol.Resource) {
+	if a.now().Sub(a.leasesAt) < time.Minute {
+		return
+	}
+	a.leasesAt = a.now()
+	accounts := map[string]resources.Account{}
+	for _, r := range list {
+		if spec, err := resources.Validate(r.Kind, r.ID, r.Spec); err == nil {
+			if acc, ok := spec.(resources.Account); ok && acc.LeaseDays > 0 {
+				accounts[r.ID] = acc
+			}
+		}
+	}
+	if len(accounts) == 0 {
+		return
+	}
+	id := &identity{root: a.p.Root, runner: a.runner, now: a.now, anchor: a.lastCheckin()}
+	if renewed := id.renewLeases(accounts); len(renewed) > 0 {
+		log.Printf("applier: renewed the leases of %s", strings.Join(renewed, ", "))
+	}
+}
+
 // writeShared writes a file into the results directory that the unprivileged
 // fetcher must be able to read: owned by root, readable by the directory's
 // group (the lintune account's group), and by no one else.
@@ -197,7 +241,8 @@ func (a *Applier) writeShared(path string, v any) error {
 // order and reports each one. Accounts that LinTune manages but the manifest
 // no longer lists are disabled.
 func (a *Applier) apply(list []protocol.Resource) []ResourceResult {
-	id := &identity{root: a.p.Root, runner: a.runner, now: a.now}
+	id := &identity{root: a.p.Root, runner: a.runner, now: a.now, anchor: a.lastCheckin()}
+	login := false
 	sorted := append([]protocol.Resource(nil), list...)
 	sort.SliceStable(sorted, func(i, j int) bool { return resources.Order[sorted[i].Kind] < resources.Order[sorted[j].Kind] })
 	out := []ResourceResult{}
@@ -234,7 +279,21 @@ func (a *Applier) apply(list []protocol.Resource) []ResourceResult {
 		case resources.SSHPolicy:
 			changed, detail, err := id.applySSHPolicy(v, admins)
 			report(r, changed, detail, err)
+		case resources.LoginPolicy:
+			login = true
+			changed, detail, err := id.applyLoginPolicy(v)
+			report(r, changed, detail, err)
+		case resources.Breakglass:
+			changed, detail, deposit, err := id.applyBreakglass(v, a.p.BreakglassState())
+			if err == nil && deposit != nil {
+				// The fetcher deposits it; the plain password is already gone.
+				err = a.writeShared(a.p.EscrowDeposit(), deposit)
+			}
+			report(r, changed, detail, err)
 		}
+	}
+	if !login && id.removeLoginPolicy() {
+		out = append(out, ResourceResult{Kind: resources.KindLoginPolicy, ID: "pam", Outcome: "changed", Detail: "withdrawn"})
 	}
 	changed, err := id.applySudoRoles(roles)
 	names := make([]string, 0, len(roles))

@@ -16,6 +16,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -33,6 +34,8 @@ import (
 	"github.com/pbassill/lintune/core/pki"
 	"github.com/pbassill/lintune/core/protocol"
 	"github.com/pbassill/lintune/core/resources"
+	"golang.org/x/crypto/curve25519"
+	"golang.org/x/crypto/nacl/box"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -57,6 +60,10 @@ type TenantConfig struct {
 	// "lintune-rootkey ssh-ca-init". Optional: without it no SSH
 	// certificates are issued for the tenant.
 	SSHUserCA string `json:"ssh_user_ca,omitempty"`
+	// EscrowKey is the tenant's escrow key for break-glass passwords, made
+	// by "lintune-rootkey escrow-init". Optional: without it systems are
+	// given no break-glass account.
+	EscrowKey string `json:"escrow_key,omitempty"`
 }
 
 type tenantKeys struct {
@@ -64,6 +71,8 @@ type tenantKeys struct {
 	keycert *protocol.Envelope
 	kc      *protocol.KeyCert
 	sshCA   ssh.Signer
+	// escrow is the X25519 key break-glass passwords are sealed to.
+	escrow, escrowPub *[32]byte
 }
 
 // Service is a running signer.
@@ -150,6 +159,21 @@ func Load(cfg Config) (*Service, error) {
 				return nil, err
 			}
 		}
+		if tc.EscrowKey != "" {
+			raw, err := os.ReadFile(tc.EscrowKey)
+			if err != nil {
+				return nil, err
+			}
+			if tk.escrow, err = pki.DecodeX25519(raw); err != nil {
+				return nil, fmt.Errorf("escrow key for %s: %w", tenant, err)
+			}
+			tk.escrowPub = new([32]byte)
+			pubKey, err := curve25519.X25519(tk.escrow[:], curve25519.Basepoint)
+			if err != nil {
+				return nil, err
+			}
+			copy(tk.escrowPub[:], pubKey)
+		}
 		s.tenants[tenant] = tk
 	}
 	if s.log, err = openLog(cfg.Log); err != nil {
@@ -173,6 +197,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/manifest", s.handleManifest)
 	mux.HandleFunc("POST /v1/certificate", s.handleCertificate)
 	mux.HandleFunc("POST /v1/ssh-certificate", s.handleSSHCertificate)
+	mux.HandleFunc("POST /v1/escrow/open", s.handleEscrowOpen)
 	mux.HandleFunc("GET /v1/log/head", s.handleLogHead)
 	return mux
 }
@@ -202,6 +227,8 @@ type TrustResponse struct {
 	// SSHUserCAs gives each tenant's SSH certificate authority public key,
 	// in authorized_keys form, for the SSH policy LinTune delivers.
 	SSHUserCAs map[string]string `json:"ssh_user_cas"`
+	// EscrowKeys gives each tenant's escrow public key (X25519, base64).
+	EscrowKeys map[string]string `json:"escrow_keys"`
 }
 
 func (s *Service) handleTrust(w http.ResponseWriter, _ *http.Request) {
@@ -209,13 +236,16 @@ func (s *Service) handleTrust(w http.ResponseWriter, _ *http.Request) {
 	for t, k := range s.tenants {
 		kcs[t] = k.keycert
 	}
-	cas := map[string]string{}
+	cas, escrow := map[string]string{}, map[string]string{}
 	for t, k := range s.tenants {
+		if k.escrowPub != nil {
+			escrow[t] = base64.StdEncoding.EncodeToString(k.escrowPub[:])
+		}
 		if k.sshCA != nil {
 			cas[t] = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k.sshCA.PublicKey())))
 		}
 	}
-	writeJSON(w, http.StatusOK, TrustResponse{Roots: s.roots, TrustStatement: s.trust, KeyCerts: kcs, CAPEM: string(pki.CertPEM(s.ca)), SSHUserCAs: cas})
+	writeJSON(w, http.StatusOK, TrustResponse{Roots: s.roots, TrustStatement: s.trust, KeyCerts: kcs, CAPEM: string(pki.CertPEM(s.ca)), SSHUserCAs: cas, EscrowKeys: escrow})
 }
 
 // ManifestRequest asks for a manifest to be signed.
@@ -406,6 +436,68 @@ func (s *Service) handleSSHCertificate(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, SSHCertificateResponse{Certificate: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(cert))),
 		Serial: strconv.FormatUint(cert.Serial, 10), ValidBefore: time.Unix(int64(cert.ValidBefore), 0).UTC()})
+}
+
+// EscrowOpenRequest asks for a sealed break-glass password to be opened and
+// sealed again to a one-time key of the administrator who retrieves it, so
+// that it is never in plain text outside the signer and their browser.
+type EscrowOpenRequest struct {
+	Tenant    string `json:"tenant"`
+	Sealed    string `json:"sealed"`    // base64, sealed to the tenant's escrow key
+	Recipient string `json:"recipient"` // base64 X25519 public key, one-time
+	Reference string `json:"reference"` // the retrieval, for the signing log
+}
+
+// handleEscrowOpen re-seals an escrowed secret to a one-time recipient key.
+// The worker calls it only for a retrieval that a second administrator has
+// approved; every call is written to the signing log.
+func (s *Service) handleEscrowOpen(w http.ResponseWriter, r *http.Request) {
+	var req EscrowOpenRequest
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	tk, ok := s.tenants[req.Tenant]
+	if !ok || tk.escrow == nil {
+		fail(w, http.StatusUnprocessableEntity, errors.New("no escrow key for this tenant"))
+		return
+	}
+	if !sshKeyIDRE.MatchString(req.Reference) {
+		fail(w, http.StatusUnprocessableEntity, errors.New("invalid reference"))
+		return
+	}
+	sealed, err1 := base64.StdEncoding.DecodeString(req.Sealed)
+	recipient, err2 := base64.StdEncoding.DecodeString(req.Recipient)
+	if err1 != nil || err2 != nil || len(recipient) != 32 || len(sealed) > 4096 {
+		fail(w, http.StatusUnprocessableEntity, errors.New("sealed data or recipient key could not be read"))
+		return
+	}
+	plain, ok := box.OpenAnonymous(nil, sealed, tk.escrowPub, tk.escrow)
+	if !ok {
+		fail(w, http.StatusUnprocessableEntity, errors.New("the sealed data was not made for this tenant's escrow key"))
+		return
+	}
+	var to [32]byte
+	copy(to[:], recipient)
+	out, err := box.SealAnonymous(nil, plain, &to, rand.Reader)
+	for i := range plain {
+		plain[i] = 0
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.log.append(logEntry{Kind: "escrow-open", Tenant: req.Tenant, Subject: req.Reference,
+		Detail: "re-sealed to a one-time key", Digest: hex.EncodeToString(sha256Sum(sealed))}); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"sealed": base64.StdEncoding.EncodeToString(out)})
+}
+
+func sha256Sum(b []byte) []byte {
+	h := sha256.Sum256(b)
+	return h[:]
 }
 
 func (s *Service) handleLogHead(w http.ResponseWriter, _ *http.Request) {
