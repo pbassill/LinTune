@@ -9,6 +9,15 @@
 </div>
 <?php if ($g['kind'] === 'static'): ?><p class="small">Add systems to this group from each system's page.</p><?php endif; ?>
 <div class="card mb-3"><div class="card-body py-2">
+  <form class="d-flex flex-wrap align-items-center gap-2" method="post" action="/groups/<?= e($g['id']) ?>/priority"><?= Ui::csrf($csrf) ?>
+    <span><i class="fa-solid fa-arrow-up-wide-short me-1" aria-hidden="true"></i><strong>Priority <?= e($g['priority'] ?? 0) ?>.</strong> Where two groups’ assignments disagree, the higher priority wins.</span>
+    <?php if ($auth->can('apps.manage')): ?>
+    <label class="visually-hidden" for="priority">Priority</label><input class="form-control form-control-sm w-auto" id="priority" name="priority" type="number" min="-1000" max="1000" value="<?= e($g['priority'] ?? 0) ?>">
+    <button class="btn btn-sm btn-outline-primary" type="submit">Set priority</button>
+    <?php endif; ?>
+  </form>
+</div></div>
+<div class="card mb-3"><div class="card-body py-2">
   <form class="d-flex flex-wrap align-items-center gap-2" method="post" action="/groups/<?= e($g['id']) ?>/lease"><?= Ui::csrf($csrf) ?>
     <span><i class="fa-solid fa-hourglass-half me-1" aria-hidden="true"></i><strong>Account lease.</strong>
       <?= $g['lease_days'] !== null ? 'Managed accounts on these systems stop working ' . e($g['lease_days']) . ' days after the system last checked in.' : 'None: accounts keep working however long a system is out of contact.' ?></span>

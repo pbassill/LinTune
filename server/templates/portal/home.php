@@ -57,6 +57,24 @@ $err = fn(string $s) => $error && $section === $s ? '<div class="alert alert-dan
     }
     return $o . '</select>';
 }; ?>
+<?php if ($offers !== []): ?>
+<h2 class="h4 mt-5 mb-1" id="applications"><i class="fa-solid fa-cubes me-2" aria-hidden="true"></i>Applications you can install</h2>
+<p class="lt-lede">Your IT team has made these available. Choose one and it is installed on that computer within a few minutes, without needing administrative rights.</p>
+<?= $err('applications') ?>
+<?php foreach ($offers as $sid => $o): ?>
+<div class="card mb-3"><div class="card-header"><i class="fa-solid fa-desktop me-2" aria-hidden="true"></i><?= e($o['hostname']) ?></div>
+  <ul class="list-group list-group-flush">
+  <?php foreach ($o['apps'] as $a): $on = $a['state'] === 'installed'; ?>
+    <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+      <span><strong><?= e($a['name']) ?></strong><?= $a['publisher'] !== '' ? ' <span class="small text-body-secondary">' . e($a['publisher']) . '</span>' : '' ?><?= $a['description'] !== '' ? '<div class="small">' . e($a['description']) . '</div>' : '' ?></span>
+      <form method="post" action="/applications"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>"><input type="hidden" name="system_id" value="<?= e($sid) ?>"><input type="hidden" name="application_id" value="<?= e($a['application_id']) ?>">
+        <input type="hidden" name="do" value="<?= $on ? 'remove' : 'install' ?>"><button class="btn btn-sm <?= $on ? 'btn-outline-secondary' : 'btn-primary' ?>" type="submit"><?= $on ? 'Remove' : 'Install' ?></button></form>
+    </li>
+  <?php endforeach; ?>
+  </ul></div>
+<?php endforeach; ?>
+<?php endif; ?>
+
 <h2 class="h4 mt-5 mb-1" id="security"><i class="fa-solid fa-key me-2" aria-hidden="true"></i>Your security keys</h2>
 <p class="lt-lede">Your YubiKey is your second factor everywhere: a touch when you sign in to your computer, unlock it or use sudo; a touch to sign in here; and, for administrators, SSH to servers.</p>
 <?= $err('security') ?>

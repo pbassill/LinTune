@@ -115,7 +115,7 @@ final class Estate
 
     public function packages(string $systemId, string $search = ''): array
     {
-        $sql = 'SELECT name, version, arch FROM system_packages WHERE system_id = ?';
+        $sql = 'SELECT name, version, arch, component FROM system_packages WHERE system_id = ?';
         $args = [$systemId];
         if ($search !== '') {
             $sql .= ' AND name LIKE ?';

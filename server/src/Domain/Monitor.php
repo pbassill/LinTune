@@ -48,6 +48,10 @@ final class Monitor
             $trust = $this->signer->trust();
             $cas = (array) ($trust['ssh_user_cas'] ?? []);
             $escrow = (array) ($trust['escrow_keys'] ?? []);
+            // The console cannot reach the signing service; it reads its
+            // allow-lists from what the worker last saw.
+            \LinTune\Core\Valkey::instance()->setex('signer:allow', 3600, json_encode([
+                'repository_keys' => (array) ($trust['repository_keys'] ?? []), 'classic_snaps' => (array) ($trust['classic_snaps'] ?? [])]));
             foreach ((array) ($trust['keycerts'] ?? []) as $slug => $env) {
                 $kc = json_decode((string) base64_decode((string) ($env['payload'] ?? ''), true), true);
                 if (is_array($kc) && isset($kc['not_after'])) {

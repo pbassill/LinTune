@@ -128,6 +128,11 @@ $canGroups = $auth->can('groups.manage');
       <?php endif; ?>
     </div>
 
+    <div class="card mb-4"><div class="card-body d-flex justify-content-between align-items-center gap-2">
+      <span><i class="fa-solid fa-cubes me-2" aria-hidden="true"></i>Applications, repositories and what each assignment asks of this system</span>
+      <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/applications">Effective applications</a>
+    </div></div>
+
     <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-hammer me-2" aria-hidden="true"></i>Break-glass account</div><div class="card-body">
       <?php if ($breakglass === null): ?>
         <p class="small mb-0">No break-glass password has been deposited yet. The system makes one when its manifest first names an escrow key.</p>
@@ -195,8 +200,8 @@ $canGroups = $auth->can('groups.manage');
           <input class="form-control form-control-sm" id="pkg" name="pkg" value="<?= e($pkgq) ?>" placeholder="Find a package">
           <button class="btn btn-sm btn-outline-secondary" type="submit">Find</button></form>
         <div class="lt-scroll"><table class="table table-sm small mb-0">
-          <thead><tr><th scope="col">Package</th><th scope="col">Version</th><th scope="col">Arch</th></tr></thead>
-          <tbody><?php foreach (array_slice($packages, 0, 500) as $p): ?><tr><td class="font-monospace"><?= e($p['name']) ?></td><td class="font-monospace"><?= e($p['version']) ?></td><td><?= e($p['arch']) ?></td></tr><?php endforeach; ?></tbody>
+          <thead><tr><th scope="col">Package</th><th scope="col">Version</th><th scope="col">Arch</th><th scope="col">From</th></tr></thead>
+          <tbody><?php foreach (array_slice($packages, 0, 500) as $p): ?><tr><td class="font-monospace"><?= e($p['name']) ?></td><td class="font-monospace"><?= e($p['version']) ?></td><td><?= e($p['arch']) ?></td><td><?= \LinTune\Console\Ui::component($p['component'] ?? null) ?></td></tr><?php endforeach; ?></tbody>
         </table></div>
         <?php if (count($packages) > 500): ?><p class="small text-body-secondary mt-2 mb-0">Showing the first 500. Narrow the search to see others.</p><?php endif; ?>
       </div>
