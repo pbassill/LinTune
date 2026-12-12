@@ -95,7 +95,8 @@ Then write `/etc/lintune/signer/signer.json`:
   "tenants": { "acme": { "online_key": "/etc/lintune/signer/online-acme.key",
                          "keycert": "/etc/lintune/signer/keycert-acme.json",
                          "ssh_user_ca": "/etc/lintune/signer/ssh-user-ca-acme.key",
-                         "escrow_key": "/etc/lintune/signer/escrow-acme.key" } } }
+                         "escrow_key": "/etc/lintune/signer/escrow-acme.key",
+                         "repository_keys": [], "classic_snaps": [] } } }
 ```
 
 Start it with `sudo systemctl start lintune-signer`.
@@ -282,3 +283,21 @@ sudo php /usr/share/lintune/server/bin/lintune-admin reset-mfa acme alice
 **The break-glass account.** Once the escrow key is in place, every system makes its break-glass account at its next check-in and deposits the sealed password. To retrieve one, open the system's page, give a reason and ask; a second global administrator approves under **Approvals**; the password is then shown once to the administrator who asked, who logs in as `breakglass` at the machine. It is changed four hours later, unless the tenant has chosen otherwise, or as soon as the account is used. Every retrieval raises a critical alert.
 
 **Leases and end dates.** Give a contractor an end date on their page. For laptops, set a lease on their system group: their accounts then stop working that many days after the laptop last reached LinTune, and start again when it checks in.
+
+## 12. Applications
+
+**Repositories.** Systems take packages from the Ubuntu archive, snaps from the Snap Store, and anything else only from repositories you add under **Applications, Repositories**. For each, obtain the publisher's public signing key, check its fingerprint against the one the publisher gives by a separate route, and paste it in armoured form. The signing service will sign a repository only once its operator has added the key's fingerprint to `repository_keys` for the tenant in `signer.json` and restarted it:
+
+```sh
+gpg --show-keys --with-colons publisher-key.asc | awk -F: '/^fpr/ {print $10; exit}'
+```
+
+The repositories page shows, for each key, whether the signing service names it. The same goes for snaps that need classic confinement, which are named in `classic_snaps`.
+
+**The catalogue and assignments.** Add each application to the catalogue, then assign it to a system, a system group or every system as required, available or prohibited. Make new assignments in audit mode first, or to a small group: until update rings and maintenance windows arrive with daily patching, a required application is installed at each system's next check-in. Each system's page links to its effective applications, which show what every assignment asks of it and what the agent reported. Give system groups priorities where their assignments may disagree.
+
+**Self-service.** An application assigned as available to workstations appears in the self-service portal for each person with an account on them, who can install it and remove it again.
+
+**The component policy.** Under **Applications**, choose strict to install packages from main and restricted only, and list by name the universe packages you approve, such as `libpam-u2f` and the Nextcloud desktop client.
+
+Agents must be 0.6.0 or later to receive software; update them from the LinTune repository first.

@@ -2,6 +2,34 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.6.0 (2026-12-12): applications, repositories and the assignment model
+
+The first part of phase 3 of the specification.
+
+### Added
+
+The application catalogue: each application's name, publisher, and the Debian package or snap that provides it, with its repository, a version to pin, a hold, or a channel and confinement.
+
+The assignment model, which later phases use for configuration too: an application is assigned to one system, a system group or every system, as required, available or prohibited, optionally excluding groups and optionally in audit mode. One to a system outranks one to a group, which outranks one to every system; between groups the higher priority wins; an exclusion always wins; between equals the more restrictive intent wins. Each system's effective applications show the winning assignment, what it overrode and what the agent reported.
+
+Repositories, each with a signing key trusted for it alone and a priority, given to a system only while an application it receives comes from it, and withdrawn afterwards.
+
+Self-service installation of available applications from the portal, without administrative rights.
+
+The component policy: in strict mode only packages from main and restricted, with named exceptions and packages from LinTune's repositories. Inventory records each installed package's component, and the console shows the estate by component.
+
+Four resource kinds, `component_policy`, `apt_repository`, `package` and `snap`, with strict rules: plain HTTPS repositories that cannot take over the Ubuntu archive or force downgrades, keys that are version 4 OpenPGP public keys and nothing else, protected packages that are never removed, and no policy over LinTune's own packages.
+
+The agent applies software through a short-lived systemd unit with network access, since the applier has none, checking every resource again; it simulates every removal and refuses one that would take a protected, Essential or required package with it.
+
+The signing service's allow-lists, `repository_keys` and `classic_snaps`, set by its operator and published in its trust response.
+
+### Changed
+
+- The server sends software only to agents of 0.6.0 or later, which understand it.
+- Groups carry a priority.
+- The portal may name the systems it asks to update.
+
 ## 0.5.0 (2026-12-12): security keys, workstation sign-in and the break-glass account
 
 The second part of phase 2 of the specification, with the break-glass escrow that the specification places in phase 7 brought forward.

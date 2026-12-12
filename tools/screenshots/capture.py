@@ -62,6 +62,10 @@ with sync_playwright() as p:
     web1 = re.search(r'href="/systems/([0-9a-f-]{36})">web-slo-01<', page.content()).group(1)
     page.goto(CONSOLE + '/systems/' + web1); page.wait_for_timeout(400)
     page.locator('.card', has_text='Break-glass account').first.screenshot(path=f'{OUT}/console-breakglass.png'); print('captured console-breakglass')
+    page.goto(CONSOLE + '/applications'); shot(page, 'console-applications', full=True)
+    page.goto(CONSOLE + '/systems')
+    ws = re.search(r'href="/systems/([0-9a-f-]{36})">ws-dux-014<', page.content()).group(1)
+    page.goto(CONSOLE + '/systems/' + ws + '/applications'); shot(page, 'console-system-applications')
     page.goto(CONSOLE + '/approvals'); shot(page, 'console-approvals')
     page.goto(CONSOLE + '/alerts'); shot(page, 'console-alerts')
     # The other two themes.
@@ -77,6 +81,7 @@ with sync_playwright() as p:
     portal.fill('#username', 'bob'); portal.fill('#password', 'Meadow-Signal-Ember-58'); portal.click('button[type=submit]')
     portal.fill('#code', fresh(STATE['bob_secret'])); portal.click('button[type=submit]')
     portal.goto(PORTAL + '/'); shot(portal, 'portal-home', full=True)
+    portal.evaluate("document.getElementById('applications').scrollIntoView()"); shot(portal, 'portal-applications')
     portal.locator('#security').scroll_into_view_if_needed(); portal.evaluate("document.getElementById('security').scrollIntoView()"); shot(portal, 'portal-security-keys')
     browser.close()
 

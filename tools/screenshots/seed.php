@@ -58,7 +58,7 @@ foreach ($systems as [$host, $class, $os, $ver, $seen, $g]) {
     $id = Util::uuid();
     $db->prepare("INSERT INTO systems (id, tenant_id, hostname, machine_id, status, class, os_pretty, os_version, kernel, agent_version, enrolled_at, approved_at,
                                        last_seen_at, last_inventory_at, inventory_requested, desired_generation, reported_generation)
-                  VALUES (?,?,?,?, 'active', ?,?,?,?, '0.5.0', ?,?,?,?, 0, 14, 14)")
+                  VALUES (?,?,?,?, 'active', ?,?,?,?, '0.6.0', ?,?,?,?, 0, 14, 14)")
         ->execute([$id, $tenant, $host, bin2hex(random_bytes(16)), $class, $os, $ver, $ver === '26.04' ? '7.0.0-14-generic' : '6.8.0-88-generic',
                    $ago('40 days'), $ago('40 days'), $ago($seen), $ago('2 hours')]);
     if ($g) {
@@ -199,5 +199,78 @@ if ((int) $db->query("SELECT COUNT(*) FROM security_keys WHERE tenant_id = '$ten
         ->execute([Util::uuid(), $tenant, $web1, $esc, 'Agent stopped after a failed kernel update; repairing at the console', $actor['id'], base64_encode(random_bytes(32)),
                    $ago('9 days 2 hours'), $ago('9 days 1 hour'), $ago('9 days 1 hour'), $ago('9 days'), $ago('9 days')]);
     $db->prepare('UPDATE systems SET breakglass_rotation = 2 WHERE tenant_id = ?')->execute([$tenant]);
+}
+// The end-to-end test's own applications are set aside too.
+$db->prepare("DELETE FROM app_self_installs WHERE application_id IN (SELECT id FROM applications WHERE tenant_id = ? AND (package LIKE 'e2e-%' OR package = 'cowsay'))")->execute([$tenant]);
+$db->prepare("DELETE FROM app_assignments WHERE application_id IN (SELECT id FROM applications WHERE tenant_id = ? AND (package LIKE 'e2e-%' OR package = 'cowsay'))")->execute([$tenant]);
+$db->prepare("DELETE FROM applications WHERE tenant_id = ? AND (package LIKE 'e2e-%' OR package = 'cowsay')")->execute([$tenant]);
+$db->prepare("DELETE FROM repositories WHERE tenant_id = ? AND name = 'e2e'")->execute([$tenant]);
+// Applications: a catalogue, a repository, assignments, and what one workstation reported.
+if ((int) $db->query("SELECT COUNT(*) FROM applications WHERE tenant_id = '$tenant' AND package = 'libreoffice-writer'")->fetchColumn() === 0) {
+    $body = "\x04\x65\x00\x00\x00\x16";
+    for ($i = 0; $i < 40; $i++) {
+        $body .= chr(7 + $i);
+    }
+    $keyring = "\xC6" . chr(strlen($body)) . $body;
+    $repo = Util::uuid();
+    $db->prepare('INSERT INTO repositories (id, tenant_id, name, description, uri, suites, components, architectures, keyring, fingerprints, priority, created_by, created_at)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([$repo, $tenant, 'wazuh', 'Wazuh’s own signed repository', 'https://packages.wazuh.com/4.x/apt/', 'stable', 'main', 'amd64', $keyring,
+                   implode(' ', LinTune\Domain\Applications::fingerprints($keyring)), 500, $actor['id'], $ago('20 days')]);
+    $apps = [];
+    foreach ([
+        ['LibreOffice Writer', 'The Document Foundation', 'libreoffice-writer', null, '', 0, 'Word processing for every workstation'],
+        ['Nextcloud desktop', 'Nextcloud', 'nextcloud-desktop', null, '', 0, 'File sync with the company Nextcloud'],
+        ['Wazuh agent', 'Wazuh', 'wazuh-agent', $repo, '4.9*', 1, 'XDR agent, pinned to the 4.9 series'],
+        ['Wireshark', 'Wireshark Foundation', 'wireshark', null, '', 0, 'Network protocol analyser'],
+        ['GIMP', 'The GIMP Team', 'gimp', null, '', 0, 'Image editing'],
+        ['Telnet client', '', 'telnet', null, '', 0, 'Plain-text remote login; not to be used'],
+        ['Nmap', 'Nmap Project', 'nmap', null, '', 0, 'Network scanner for the penetration testing team'],
+    ] as [$name, $pub, $pkg, $r, $ver, $hold, $desc]) {
+        $id = Util::uuid();
+        $db->prepare("INSERT INTO applications (id, tenant_id, name, publisher, description, kind, package, repository_id, version, hold, created_by, created_at)
+                      VALUES (?,?,?,?,?, 'deb', ?,?,?,?,?,?)")->execute([$id, $tenant, $name, $pub, $desc, $pkg, $r, $ver, $hold, $actor['id'], $ago('20 days')]);
+        $apps[$pkg] = $id;
+    }
+    $wsAll = (string) $db->query("SELECT id FROM system_groups WHERE tenant_id = '$tenant' AND kind = 'builtin_workstations'")->fetchColumn();
+    $assign = function (string $pkg, string $type, ?string $target, string $intent, array $excl = [], string $mode = 'enforce') use ($db, $tenant, $apps, $actor, $ago) {
+        $db->prepare('INSERT INTO app_assignments (id, tenant_id, application_id, target_type, target_id, intent, mode, exclusions, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+            ->execute([Util::uuid(), $tenant, $apps[$pkg], $type, $target, $intent, $mode, json_encode($excl), $actor['id'], $ago('15 days')]);
+    };
+    $assign('libreoffice-writer', 'group', $wsAll, 'required');
+    $assign('nextcloud-desktop', 'group', $wsAll, 'required');
+    $assign('wazuh-agent', 'tenant', null, 'required');
+    $assign('wireshark', 'group', $soc, 'available');
+    $assign('gimp', 'group', $dux, 'available');
+    $assign('telnet', 'tenant', null, 'prohibited');
+    $assign('nmap', 'tenant', null, 'prohibited');
+    $assign('nmap', 'group', $dux, 'required', [], 'audit');
+    $db->prepare("UPDATE system_groups SET priority = 10 WHERE id = ?")->execute([$soc]);
+    $db->prepare("UPDATE tenants SET component_policy = 'strict', component_exceptions = ? WHERE id = ?")->execute([json_encode(['libpam-u2f', 'nextcloud-desktop']), $tenant]);
+    // What ws-dux-014 reported, and its packages' components.
+    $ws = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = 'ws-dux-014'")->fetchColumn();
+    $db->prepare("INSERT INTO reports (system_id, generation, status, result, received_at) VALUES (?, 14, 'applied', ?, ?)")
+        ->execute([$ws, json_encode(['generation' => 14, 'status' => 'applied', 'resources' => [
+            ['kind' => 'component_policy', 'id' => 'apt', 'outcome' => 'unchanged', 'detail' => 'mode strict'],
+            ['kind' => 'apt_repository', 'id' => 'wazuh', 'outcome' => 'unchanged', 'detail' => ''],
+            ['kind' => 'package', 'id' => 'libreoffice-writer', 'outcome' => 'unchanged', 'detail' => '4:24.8.4-0ubuntu1'],
+            ['kind' => 'package', 'id' => 'nextcloud-desktop', 'outcome' => 'unchanged', 'detail' => '3.15.3-1'],
+            ['kind' => 'package', 'id' => 'wazuh-agent', 'outcome' => 'changed', 'detail' => 'installed 4.9.2-1'],
+            ['kind' => 'package', 'id' => 'telnet', 'outcome' => 'changed', 'detail' => 'removed'],
+            ['kind' => 'package', 'id' => 'nmap', 'outcome' => 'would_change', 'detail' => 'audit mode: would install nmap'],
+            ['kind' => 'package', 'id' => 'gimp', 'outcome' => 'changed', 'detail' => 'installed 3.0.2-1'],
+        ]]), $ago('3 minutes')]);
+    $choose = $db->prepare("INSERT INTO app_self_installs (id, tenant_id, user_id, system_id, application_id, state, changed_at) VALUES (?,?,?,?,?, 'installed', ?)");
+    $choose->execute([Util::uuid(), $tenant, $ids['grace'], $ws, $apps['gimp'], $ago('1 hour')]);
+    foreach ([['libreoffice-writer', 'main'], ['nextcloud-desktop', 'universe'], ['wazuh-agent', 'third-party'], ['gimp', 'main'], ['bash', 'main'], ['openssh-server', 'main'], ['libpam-u2f', 'universe']] as [$pkg, $comp]) {
+        $db->prepare('INSERT IGNORE INTO system_packages (system_id, name, arch, version, component) VALUES (?,?,?,?,?)')->execute([$ws, $pkg, 'amd64', '1.0', $comp]);
+    }
+    // What Bob may install for himself, on the workstation he uses.
+    $bob = (string) $db->query("SELECT id FROM users WHERE tenant_id = '$tenant' AND username = 'bob'")->fetchColumn();
+    if ($bob !== '') {
+        foreach (['gimp', 'wireshark'] as $pkg) {
+            $db->prepare('INSERT IGNORE INTO self_service (tenant_id, user_id, system_id, hostname, application_id) VALUES (?,?,?,?,?)')->execute([$tenant, $bob, $ws, 'ws-dux-014', $apps[$pkg]]);
+        }
+    }
 }
 echo "seeded\n";

@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.5.0 as of 12 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.6.0 as of 12 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -84,6 +84,14 @@ Console administrators and portal users may register security keys by WebAuthn a
 
 **Fixed terms and leases.** A person may be given an end date, after which their accounts, the administrative one included, stop working on every system, even one that has lost contact. A system group may carry a lease: its systems' accounts stop working that many days after the system last checked in, so that a lost laptop does not keep working accounts for ever. The agent renews the lease at each check-in.
 
+**Applications.** A catalogue describes each application: its name and publisher, and the Debian package or snap that provides it, with the repository it comes from, a version to pin and whether to hold it. An assignment gives an application to one system, a system group or every system, as required (installed and kept installed), available (offered to people in the self-service portal) or prohibited (removed and kept away), and may exclude groups. Where assignments disagree, one to the system outranks one to a group, which outranks one to every system; between groups the higher priority wins; an exclusion always wins; and between equals the more restrictive intent wins. Any assignment can be made in audit mode first, in which systems report what they would change and change nothing. Each system's page shows its effective applications: what each one asks for, which assignment decided it, what it overrode, and what the agent last reported.
+
+**Repositories.** Besides the Ubuntu archive and the Snap Store, systems take software only from repositories LinTune configures, each with a signing key trusted for it alone and a priority. A system is given a repository only while an application it receives comes from it, and LinTune removes the repositories it configured once they are no longer needed. The signing service signs a repository only if its operator has named the repository's key, so the set of places software comes from is decided where the web application cannot change it.
+
+**Self-service installation.** People see in the portal the applications available to them on each workstation where they have an account, and install or remove them there without administrative rights. A choice reaches the workstation at its next check-in.
+
+**The component policy.** Each installed package is recorded with where it came from: main, restricted, universe or multiverse of the Ubuntu archive, another repository, or nowhere a repository still offers. In strict mode LinTune installs packages from main and restricted only, besides those approved by name and those from repositories it configures, and the console shows how much of the estate comes from each component.
+
 **Approvals for what cannot be undone quietly.** Besides administrative accounts and sudo grants, these now need a second administrator: clearing an administrative account's forgotten password, issuing a new enrolment code to a person who has already enrolled, a sign-in bypass, and a break-glass retrieval. Changing an administrative password in the portal needs the current one.
 
 **The self-service portal.** People enrol with their code: they choose a password that meets the Cyber Essentials rule, set up an authenticator app and keep ten recovery codes. They then sign in with their password and their authenticator or a recovery code, change their password, reset a forgotten one with their second factor, and make new recovery codes. Administrators also set their administrative account's password there, register security keys and collect certificates. Ten failures lock an account for fifteen minutes. People are emailed when their password changes or their sign-in is reset. The portal offers light, dark and VT100 themes.
@@ -144,7 +152,11 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 
 ## What is deliberately limited in this release
 
-**Manifests carry identity and nothing else.** The signing service signs accounts, groups, sudo roles and the root and SSH policies once each passes strict rules, which the agent enforces again, and refuses every other kind of resource. Applications and patching arrive in phase 3 and operating system configuration in phase 4. Before phase 7, the signing service does not itself demand an administrator's signature on identity changes; the second approval for changes that give root is enforced by the console. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
+**Manifests carry identity and software, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps and the component policy, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. Operating system configuration arrives in phase 4. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
+
+**Software changes take effect at the next check-in.** Update rings, maintenance windows and the halting of a rollout on failure arrive with daily patching in the second part of phase 3. Until then a required application is installed at each system's next check-in, wherever its assignment reaches, so new assignments are best made in audit mode first, or to a small group.
+
+**An older agent is sent no software.** An agent before 0.6.0 would refuse a manifest carrying software, its identity resources included, so the server sends software only to agents that report 0.6.0 or later, and each system's applications page says when an agent is too old.
 
 **Second factors at the screen are only as strong as PAM.** The security-key prompt on workstations is enforced by PAM on the machine. Someone with root on a workstation, or with the disk and no encryption (managed disk encryption is phase 4), can remove it. LinTune does not yet test that `pam_u2f` is present on a workstation before it is enrolled: the agent refuses to apply the policy where it is missing, and reports why, so that nobody is locked out.
 
@@ -181,14 +193,20 @@ The delivery items of phases 0 and 1 are in place. These pieces are left over:
 - The ticketing adaptor for alerts is not built.
 - Escalation offers one further step, not a chain.
 
-## What remains of phase 2
+## What remains of phase 3
 
-The delivery items of phase 2 are in place. Nothing of phase 2 is left over.
+The first part of phase 3 is in place: repositories, the catalogue, the assignment model with its three intents, audit mode, self-service installation and the component policy. Still to come:
+- update rings and maintenance windows, with a rollout that halts itself on failure;
+- daily patching from snapshots, with the health gate, the signed promotion and the expedited lane;
+- the restart policy and restart debt;
+- firmware updates;
+- advisory data, the vulnerability view and end-of-support detection;
+- software outside the package manager;
+- the content repository's own hosting of internal packages and snapshots.
 
 ## Phases not yet started
 
-Phases 3 to 10 of the specification:
-- applications and daily patching;
+Phases 4 to 10 of the specification:
 - operating system configuration, the Cyber Essentials and Level 1 and Level 2 standard configurations, and managed disk encryption;
 - application configuration, remote support and the standard tooling;
 - security controls, including USB control, malware protection and Wazuh;
