@@ -15,6 +15,7 @@ $items = [
     'software' => [null, 'fa-cubes', 'Applications', 'view', [
         'applications' => ['/applications', 'fa-cubes', 'Catalogue and assignments', 'view'],
         'repositories' => ['/repositories', 'fa-box-archive', 'Repositories', 'view'],
+        'patching' => ['/patching', 'fa-bandage', 'Patching', 'view'],
     ]],
     'people' => [null, 'fa-users', 'People', 'view', [
         'users' => ['/users', 'fa-users', 'People', 'view'],

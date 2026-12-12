@@ -164,3 +164,19 @@ GRANT SELECT (id, tenant_id, name, publisher, description, kind) ON lintune.appl
 GRANT SELECT ON lintune.self_service TO 'lintune_portal'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON lintune.app_self_installs TO 'lintune_portal'@'localhost';
 FLUSH PRIVILEGES;
+
+-- Added by migration 0007: daily patching.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.patch_policies TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.patch_assignments TO 'lintune_console'@'localhost';
+GRANT SELECT, UPDATE ON lintune.patch_snapshots TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.patch_runs TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.expedited_updates TO 'lintune_console'@'localhost';
+
+GRANT SELECT, INSERT ON lintune.patch_runs TO 'lintune_agent'@'localhost';
+
+GRANT SELECT ON lintune.patch_policies TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.patch_assignments TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.patch_snapshots TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.patch_runs TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.expedited_updates TO 'lintune_worker'@'localhost';
+FLUSH PRIVILEGES;

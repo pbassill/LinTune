@@ -85,6 +85,18 @@ final class Monitor
                 }
                 error_log('lintune identity checks for ' . $slug . ' failed: ' . $t->getMessage());
             }
+            try {
+                $p = Patching::cycle($this->db, $tid);
+                Patching::watch($this->db, $tid);
+                if ($p['taken'] !== null || $p['decided'] !== null) {
+                    $m['patching'][$slug] = $p;
+                }
+            } catch (\Throwable $t) {
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                error_log('lintune patching for ' . $slug . ' failed: ' . $t->getMessage());
+            }
             // Conditions of the installation are reported to every tenant.
             $this->condition($tid, 'audit.chain_broken', $audit === false, 'critical', 'The audit record no longer verifies: an entry has been changed or removed outside LinTune.');
             $this->condition($tid, 'backup.stale', $m['backup_at'] === null || $now - $m['backup_at'] > self::BACKUP_MAX_HOURS * 3600, 'warning',

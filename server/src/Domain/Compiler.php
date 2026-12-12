@@ -39,6 +39,7 @@ final class Compiler
         $signed = 0;
         $tenants = [];
         $apps = [];
+        $patch = [];
         $compiled = [];
         $cas = null;
         $escrow = [];
@@ -70,6 +71,10 @@ final class Compiler
                 if (Applications::agentSupports($s['agent_version'])) {
                     $apps[$s['tenant_id']] ??= Applications::load($this->db, $s['tenant_id']);
                     array_push($resources, ...Applications::build($apps[$s['tenant_id']], $s['id'], $groups));
+                }
+                if (Patching::agentSupports($s['agent_version'])) {
+                    $patch[$s['tenant_id']] ??= Patching::load($this->db, $s['tenant_id']);
+                    array_push($resources, ...Patching::build($patch[$s['tenant_id']], $s, $groups));
                 }
             }
             $compiled[$s['tenant_id']] = true;
