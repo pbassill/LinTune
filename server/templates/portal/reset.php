@@ -7,7 +7,7 @@
       <input type="hidden" name="_pre" value="<?= e($pre) ?>">
       <div class="mb-3"><label class="form-label" for="tenant">Organisation</label><input class="form-control" id="tenant" name="tenant" value="<?= e($tenant) ?>" required></div>
       <div class="mb-3"><label class="form-label" for="username">Username</label><input class="form-control" id="username" name="username" required autocomplete="username" autofocus></div>
-      <div class="mb-3"><label class="form-label" for="code">Authenticator or recovery code</label><input class="form-control font-monospace" id="code" name="code" required maxlength="24" autocomplete="one-time-code"></div>
+      <div class="mb-3"><label class="form-label" for="code">Authenticator or recovery code</label><input class="form-control font-monospace" id="code" name="code" required maxlength="48" autocomplete="one-time-code"></div>
       <div class="mb-3"><label class="form-label" for="new">New password</label><input class="form-control" id="new" name="new" type="password" required minlength="12" autocomplete="new-password"></div>
       <div class="mb-3"><label class="form-label" for="again">The same again</label><input class="form-control" id="again" name="again" type="password" required minlength="12" autocomplete="new-password"></div>
       <button class="btn btn-primary w-100" type="submit">Reset password</button>

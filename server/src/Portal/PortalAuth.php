@@ -17,6 +17,8 @@ use LinTune\Core\Util;
 use LinTune\Domain\Directory;
 use LinTune\Domain\Identity;
 use LinTune\Domain\Mail;
+use LinTune\Domain\Passkeys;
+use LinTune\Domain\SecurityKeys;
 use PDO;
 
 /**
@@ -184,6 +186,12 @@ final class PortalAuth
                 return 'totp';
             }
         }
+        // A touch of the person's YubiKey types a one-time password.
+        $otp = strtolower(trim($code));
+        if (strlen($otp) === 44) {
+            $key = (new SecurityKeys($this->db, $u['tenant_id']))->verifyOtp($u, $otp, (string) Config::get('otp_secret_key', ''));
+            return $key !== null ? 'security key' : null;
+        }
         $norm = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $code));
         if (strlen($norm) === 16) {
             $st = $this->db->prepare('UPDATE user_recovery_codes SET used_at = ? WHERE user_id = ? AND code_hash = ? AND used_at IS NULL');
@@ -216,6 +224,34 @@ final class PortalAuth
         $token = $this->newSession($req, $this->user['id'], 'signin', true);
         Audit::record($this->db, $this->user['tenant_id'], 'user', $this->user['id'], $this->user['username'], 'portal.signed_in', 'user', $this->user['id'],
             ['second_factor' => $how], $req->ip());
+        $this->db->commit();
+        return $token;
+    }
+
+    public function passkeys(?array $u = null): Passkeys
+    {
+        $u ??= $this->user;
+        return new Passkeys($this->db, $u['tenant_id'], 'user', $u['id']);
+    }
+
+    /** Second factor by security key (WebAuthn). */
+    public function keyStep(Request $req, array $response): string
+    {
+        if ($this->user === null || $this->session['purpose'] !== 'signin') {
+            throw new HttpError(400, 'Sign in again.');
+        }
+        try {
+            $this->passkeys()->verify('signin', $response);
+        } catch (HttpError $e) {
+            $this->fail($this->user, 'portal.key_failed', $req->ip());
+            throw $e;
+        }
+        $this->db->beginTransaction();
+        $this->db->prepare('UPDATE users SET failed_attempts = 0, last_portal_at = ? WHERE id = ?')->execute([Util::sql(), $this->user['id']]);
+        $this->db->prepare('DELETE FROM portal_sessions WHERE token_hash = ?')->execute([$this->session['token_hash']]);
+        $token = $this->newSession($req, $this->user['id'], 'signin', true);
+        Audit::record($this->db, $this->user['tenant_id'], 'user', $this->user['id'], $this->user['username'], 'portal.signed_in', 'user', $this->user['id'],
+            ['second_factor' => 'security key'], $req->ip());
         $this->db->commit();
         return $token;
     }
@@ -336,7 +372,7 @@ final class PortalAuth
      */
     public function setPassword(Request $req, array $u, array $target, ?string $current, string $code, string $new, string $again): void
     {
-        if ($current !== null && !Passwords::systemVerify($current, $u['password_hash'])) {
+        if ($current !== null && !Passwords::systemVerify($current, $target['password_hash'])) {
             $this->fail($u, 'portal.password_failed', $req->ip());
             throw new HttpError(400, 'Your current password was not correct.');
         }
@@ -366,7 +402,8 @@ final class PortalAuth
             // End every other session of this person.
             $this->db->prepare('DELETE FROM portal_sessions WHERE user_id = ? AND token_hash <> ?')->execute([$u['id'], $this->session['token_hash'] ?? '']);
         }
-        $action = $current === null ? 'portal.password_reset' : ($target['id'] === $u['id'] ? 'portal.password_changed' : 'portal.admin_password_changed');
+        $action = $target['id'] !== $u['id'] ? ($current === null ? 'portal.admin_password_set' : 'portal.admin_password_changed')
+            : ($current === null ? 'portal.password_reset' : 'portal.password_changed');
         Audit::record($this->db, $u['tenant_id'], 'user', $u['id'], $u['username'], $action, 'user', $target['id'],
             ['account' => $target['username'], 'second_factor' => $how], $req->ip());
         Identity::touch($this->db, $u['tenant_id']);

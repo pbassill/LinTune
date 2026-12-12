@@ -14,6 +14,7 @@ use LinTune\Core\Router;
 use LinTune\Core\Signer;
 use LinTune\Core\Util;
 use LinTune\Core\Valkey;
+use LinTune\Domain\Breakglass;
 use LinTune\Domain\Assets;
 use PDO;
 
@@ -43,6 +44,7 @@ final class AgentApi
         $r->add('POST', '/agent/v1/inventory', fn(Request $q) => $this->inventory($q));
         $r->add('POST', '/agent/v1/report', fn(Request $q) => $this->report($q));
         $r->add('POST', '/agent/v1/certificate/renew', fn(Request $q) => $this->renew($q));
+        $r->add('POST', '/agent/v1/escrow', fn(Request $q) => $this->escrow($q));
         return $r;
     }
 
@@ -263,6 +265,17 @@ final class AgentApi
                        $str('os_version', 32), $str('kernel', 128), $now, $now, $s['id']]);
         $this->db->commit();
         return Response::json(['ok' => true]);
+    }
+
+    /** A sealed break-glass password from the system; nobody here can open it. */
+    private function escrow(Request $q): Response
+    {
+        $s = $this->system($q);
+        if (strlen($q->body) > 16384) {
+            throw new HttpError(413, 'deposit too large');
+        }
+        Breakglass::deposit($this->db, $s, $q->json());
+        return Response::json(['stored' => true]);
     }
 
     private function report(Request $req): Response

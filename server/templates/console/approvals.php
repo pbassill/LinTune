@@ -1,5 +1,5 @@
 <?php use LinTune\Console\Ui;
-$codeField = fn(string $id) => '<label class="visually-hidden" for="' . e($id) . '">Your authenticator code</label><input class="form-control form-control-sm font-monospace lt-code-input" id="' . e($id) . '" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" placeholder="Your code" required>';
+$codeField = fn(string $id) => Ui::stepUp($id);
 ?>
 <h1 class="h3 mb-1">Approvals</h1>
 <p class="lt-lede">Changes that give root need two people: one global administrator asks, and a different one approves with a fresh authenticator code. A request lapses after seven days.</p>

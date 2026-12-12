@@ -45,3 +45,103 @@
     });
   });
 })();
+
+// Security keys (WebAuthn). A button with data-webauthn="create" or "get"
+// carries the server's options, binary fields in base64url. Pressing it asks
+// the browser to use the key, puts the response in hidden fields of the
+// button's form, and submits the form. No secret leaves the key.
+(function () {
+  'use strict';
+  const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)).buffer;
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const field = (form, name, value) => {
+    let input = form.querySelector('input[name="' + name + '"]');
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      form.appendChild(input);
+    }
+    input.value = value;
+  };
+  document.querySelectorAll('[data-webauthn]').forEach((button) => {
+    if (!window.PublicKeyCredential) {
+      button.disabled = true;
+      button.title = 'This browser cannot use security keys.';
+      return;
+    }
+    button.addEventListener('click', async () => {
+      const form = button.closest('form');
+      const status = form.querySelector('[data-webauthn-status]');
+      const say = (text) => { if (status) { status.textContent = text; } };
+      try {
+        const o = JSON.parse(button.dataset.options);
+        o.challenge = unb64u(o.challenge);
+        (o.excludeCredentials || []).forEach((c) => { c.id = unb64u(c.id); });
+        (o.allowCredentials || []).forEach((c) => { c.id = unb64u(c.id); });
+        // Fields a form checks for itself are not needed when a key answers.
+        form.querySelectorAll('[data-webauthn-optional]').forEach((el) => { el.required = false; });
+        if (!form.reportValidity()) {
+          return;
+        }
+        say('Touch your security key…');
+        let cred;
+        if (button.dataset.webauthn === 'create') {
+          o.user.id = unb64u(o.user.id);
+          cred = await navigator.credentials.create({ publicKey: o });
+          field(form, 'webauthn_data', b64u(cred.response.attestationObject));
+        } else {
+          cred = await navigator.credentials.get({ publicKey: o });
+          field(form, 'webauthn_data', b64u(cred.response.authenticatorData));
+          field(form, 'webauthn_sig', b64u(cred.response.signature));
+        }
+        field(form, 'webauthn_client', b64u(cred.response.clientDataJSON));
+        field(form, 'webauthn_id', b64u(cred.rawId));
+        form.submit();
+      } catch (e) {
+        say(e && e.name === 'NotAllowedError' ? 'The security key was not used, or took too long. Try again.' : 'The security key could not be used: ' + (e && e.message ? e.message : e));
+      }
+    });
+  });
+})();
+
+// Sensitive forms of an administrator who has a security key: sending the
+// form asks for the key first, and its answer goes with the form.
+(function () {
+  'use strict';
+  const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)).buffer;
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  document.querySelectorAll('input[data-stepup-options]').forEach((marker) => {
+    const form = marker.closest('form');
+    if (!form || !window.PublicKeyCredential) {
+      return;
+    }
+    form.addEventListener('submit', async (ev) => {
+      if (form.dataset.keyAnswered === '1') {
+        return;
+      }
+      ev.preventDefault();
+      const status = form.querySelector('[data-webauthn-status]');
+      try {
+        const o = JSON.parse(marker.dataset.stepupOptions);
+        o.challenge = unb64u(o.challenge);
+        (o.allowCredentials || []).forEach((c) => { c.id = unb64u(c.id); });
+        if (status) { status.textContent = 'Touch your security key…'; }
+        const cred = await navigator.credentials.get({ publicKey: o });
+        const put = (name, value) => {
+          const i = document.createElement('input');
+          i.type = 'hidden'; i.name = name; i.value = value;
+          form.appendChild(i);
+        };
+        put('webauthn_client', b64u(cred.response.clientDataJSON));
+        put('webauthn_data', b64u(cred.response.authenticatorData));
+        put('webauthn_sig', b64u(cred.response.signature));
+        put('webauthn_id', b64u(cred.rawId));
+        form.dataset.keyAnswered = '1';
+        form.submit();
+      } catch (e) {
+        if (status) { status.textContent = 'The security key was not used. Try again.'; }
+      }
+    });
+  });
+})();

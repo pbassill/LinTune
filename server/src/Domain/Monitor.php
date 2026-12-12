@@ -36,6 +36,7 @@ final class Monitor
         $tenants = $this->db->query('SELECT id, slug FROM tenants')->fetchAll(PDO::FETCH_KEY_PAIR);
         $m = ['signer' => false, 'keycerts' => []];
         $cas = [];
+        $escrow = [];
 
         // The signing service: reachable, how quickly, and its key certificates.
         $t0 = microtime(true);
@@ -46,6 +47,7 @@ final class Monitor
             $m['signer_latency_seconds'] = round(microtime(true) - $t0, 4);
             $trust = $this->signer->trust();
             $cas = (array) ($trust['ssh_user_cas'] ?? []);
+            $escrow = (array) ($trust['escrow_keys'] ?? []);
             foreach ((array) ($trust['keycerts'] ?? []) as $slug => $env) {
                 $kc = json_decode((string) base64_decode((string) ($env['payload'] ?? ''), true), true);
                 if (is_array($kc) && isset($kc['not_after'])) {
@@ -71,7 +73,8 @@ final class Monitor
             $this->refusals($tid);
             $this->keycert($tid, $slug, $m['keycerts'][$slug] ?? null, $now, $m['signer']);
             try {
-                $m['identity'][$slug] = (new IdentityMonitor($this->db))->run($tid, isset($cas[$slug]) ? (string) $cas[$slug] : null);
+                $m['identity'][$slug] = (new IdentityMonitor($this->db))->run($tid, isset($cas[$slug]) ? (string) $cas[$slug] : null,
+                    isset($escrow[$slug]) ? (string) $escrow[$slug] : null);
             } catch (\Throwable $t) {
                 if ($this->db->inTransaction()) {
                     $this->db->rollBack();

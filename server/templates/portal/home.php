@@ -20,7 +20,7 @@ $err = fn(string $s) => $error && $section === $s ? '<div class="alert alert-dan
           <div class="col-sm-6"><label class="form-label" for="new">New password</label><input class="form-control" id="new" name="new" type="password" required minlength="12" autocomplete="new-password"></div>
           <div class="col-sm-6"><label class="form-label" for="again">The same again</label><input class="form-control" id="again" name="again" type="password" required minlength="12" autocomplete="new-password"></div>
         </div>
-        <div class="mb-3"><label class="form-label" for="code">Authenticator code</label><input class="form-control font-monospace" id="code" name="code" maxlength="24" autocomplete="one-time-code" required></div>
+        <div class="mb-3"><label class="form-label" for="code">Authenticator code</label><input class="form-control font-monospace" id="code" name="code" maxlength="48" autocomplete="one-time-code" required></div>
         <button class="btn btn-primary" type="submit">Change password</button>
       </form>
     </div></div>
@@ -47,6 +47,62 @@ $err = fn(string $s) => $error && $section === $s ? '<div class="alert alert-dan
   </div>
 </div>
 
+<?php $keySelect = function (string $id) use ($held) {
+    if ($held === []) {
+        return '';
+    }
+    $o = '<label class="form-label small" for="' . e($id) . '">Which of your keys is it?</label><select class="form-select form-select-sm mb-2" id="' . e($id) . '" name="key_id">';
+    foreach ($held as $k) {
+        $o .= '<option value="' . e($k['id']) . '">' . e($k['model'] . ', serial ' . $k['serial']) . '</option>';
+    }
+    return $o . '</select>';
+}; ?>
+<h2 class="h4 mt-5 mb-1" id="security"><i class="fa-solid fa-key me-2" aria-hidden="true"></i>Your security keys</h2>
+<p class="lt-lede">Your YubiKey is your second factor everywhere: a touch when you sign in to your computer, unlock it or use sudo; a touch to sign in here; and, for administrators, SSH to servers.</p>
+<?= $err('security') ?>
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card h-100"><div class="card-header">Keys you hold</div><div class="card-body">
+      <?php if ($held === []): ?><p class="mb-0">None issued to you yet. Your IT team issues them.</p><?php endif; ?>
+      <?php foreach ($held as $k): ?>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-2"><span><?= e($k['model']) ?><br><span class="small font-monospace">serial <?= e($k['serial']) ?></span>
+          <?php foreach ($k['advisories'] as $a): ?><span class="badge text-bg-warning"><?= e($a['id']) ?></span><?php endforeach; ?></span>
+          <form method="post" action="/security/keys/<?= e($k['id']) ?>/lost"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>"><button class="btn btn-sm btn-outline-danger" type="submit" data-confirm="Report this key lost? Everything it holds is withdrawn at once.">Report lost</button></form></div>
+      <?php endforeach; ?>
+    </div></div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100"><div class="card-header">Signing in to your computer</div><div class="card-body">
+      <?php foreach ($u2f as $c): ?>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-2"><span class="small"><?= e($c['label'] !== '' ? $c['label'] : 'Security key') ?>, added <?= e(substr($c['created_at'], 0, 10)) ?></span>
+          <form method="post" action="/security/u2f/<?= e($c['id']) ?>/revoke"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>"><button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button></form></div>
+      <?php endforeach; ?>
+      <p class="small">With your key plugged in to a LinTune computer, run this in a terminal, touch the key, and paste the line it prints:</p>
+      <pre class="small border rounded p-2 user-select-all">pamu2fcfg -o pam://lintune -i pam://lintune</pre>
+      <form method="post" action="/security/u2f"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+        <?= $keySelect('u2f-key') ?>
+        <label class="visually-hidden" for="credential">The line pamu2fcfg printed</label>
+        <textarea class="form-control font-monospace small mb-2" id="credential" name="credential" rows="2" required maxlength="6000" placeholder="<?= e($user['username']) ?>:…,…,es256,+presence"></textarea>
+        <button class="btn btn-sm btn-outline-primary" type="submit">Enrol for computer sign-in</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100"><div class="card-header">Signing in to this portal</div><div class="card-body">
+      <?php foreach ($webauthn as $w): ?>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-2"><span class="small"><?= e($w['label']) ?><?= (int) $w['attested'] ? ' <i class="fa-solid fa-certificate text-success" title="Proved genuine" aria-label="Proved genuine"></i>' : '' ?>, added <?= e(substr($w['created_at'], 0, 10)) ?></span>
+          <form method="post" action="/security/webauthn/<?= e($w['id']) ?>/revoke"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>"><button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button></form></div>
+      <?php endforeach; ?>
+      <p class="small">Sign in here with a touch of your key instead of a code.</p>
+      <form method="post" action="/security/webauthn"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+        <?= $keySelect('webauthn-key') ?>
+        <button type="button" class="btn btn-sm btn-outline-primary" data-webauthn="create" data-options="<?= e(json_encode($registerOptions, JSON_UNESCAPED_SLASHES)) ?>"><i class="fa-solid fa-key me-1" aria-hidden="true"></i>Register this key</button>
+        <div class="small mt-2" role="status" data-webauthn-status></div>
+      </form>
+    </div></div>
+  </div>
+</div>
+
 <?php if ($admin !== null): ?>
 <h2 class="h4 mt-5 mb-1" id="admin"><i class="fa-solid fa-user-gear me-2" aria-hidden="true"></i>Your administrative account</h2>
 <p class="lt-lede">You administer systems with a separate account, <span class="font-monospace"><?= e($admin['username']) ?></span>. It is the only kind of account that may use sudo, and it signs in to servers with a security key and a certificate, never a password.</p>
@@ -60,9 +116,10 @@ $err = fn(string $s) => $error && $section === $s ? '<div class="alert alert-dan
       <p class="small text-body-secondary">sudo asks for this password. It must differ from your everyday password. Last changed <?= e($utc($admin['password_changed_at'])) ?>.</p>
       <form method="post" action="/admin-password">
         <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+        <?php if ($admin['password_hash'] !== null): ?><div class="mb-2"><label class="form-label" for="acurrent">Its current password</label><input class="form-control" id="acurrent" name="current" type="password" required autocomplete="current-password"></div><?php endif; ?>
         <div class="mb-2"><label class="form-label" for="anew">New password</label><input class="form-control" id="anew" name="new" type="password" required minlength="12" autocomplete="new-password"></div>
         <div class="mb-2"><label class="form-label" for="aagain">The same again</label><input class="form-control" id="aagain" name="again" type="password" required minlength="12" autocomplete="new-password"></div>
-        <div class="mb-3"><label class="form-label" for="acode">Authenticator code</label><input class="form-control font-monospace" id="acode" name="code" maxlength="24" autocomplete="one-time-code" required></div>
+        <div class="mb-3"><label class="form-label" for="acode">Authenticator code</label><input class="form-control font-monospace" id="acode" name="code" maxlength="48" autocomplete="one-time-code" required></div>
         <button class="btn btn-primary" type="submit">Set password</button>
       </form>
     </div></div>
@@ -90,6 +147,7 @@ $err = fn(string $s) => $error && $section === $s ? '<div class="alert alert-dan
       <?php endif; ?>
       <form method="post" action="/keys" class="mt-2">
         <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+        <?= $keySelect('ssh-key-of') ?>
         <div class="mb-2"><label class="form-label" for="key">Public key</label><textarea class="form-control font-monospace small" id="key" name="key" rows="2" required maxlength="2000" placeholder="sk-ssh-ed25519@openssh.com AAAA…"></textarea></div>
         <div class="row g-2 align-items-end">
           <div class="col-sm-7"><label class="form-label" for="label">Label</label><input class="form-control" id="label" name="label" maxlength="100" placeholder="Blue YubiKey"></div>

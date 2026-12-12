@@ -26,6 +26,10 @@ final class Access
     public const APPROVAL_KINDS = [
         'admin_account' => 'Give a person an administrative account in sysadmin',
         'sudo_grant' => 'Let sysadmin use a sudo role on a system group',
+        'login_bypass' => 'Let a person sign in without their security key on one system, for a day at most',
+        'breakglass_retrieval' => 'Release a system’s break-glass password',
+        'enrolment_reset' => 'Give an enrolled person a new enrolment code, ending their sign-in',
+        'admin_password_reset' => 'Clear an administrative account’s forgotten password',
     ];
     public const APPROVAL_DAYS = 7;
 
@@ -207,11 +211,16 @@ final class Access
             throw new HttpError(409, 'The same request is already waiting for approval.');
         }
         $id = Util::uuid();
-        $this->db->beginTransaction();
+        $own = !$this->db->inTransaction();
+        if ($own) {
+            $this->db->beginTransaction();
+        }
         $this->db->prepare("INSERT INTO approvals (id, tenant_id, kind, payload, summary, state, requested_by, requested_at) VALUES (?,?,?,?,?, 'pending', ?, ?)")
             ->execute([$id, $this->tenantId, $kind, Util::json($payload), mb_substr($summary, 0, 300), $actor['id'], Util::sql()]);
         Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'approval.requested', 'approval', $id, ['kind' => $kind, 'summary' => $summary], $ip);
-        $this->db->commit();
+        if ($own) {
+            $this->db->commit();
+        }
         return $id;
     }
 
@@ -235,8 +244,9 @@ final class Access
      * Approves or rejects a request. The approver must be a different
      * administrator from the one who asked, and the request must be recent.
      */
-    public function decide(array $actor, string $id, bool $approve, string $ip): void
+    public function decide(array $actor, string $id, bool $approve, string $ip): ?array
     {
+        $result = null;
         if (!Util::isUuid($id)) {
             throw new HttpError(404, 'No such request.');
         }
@@ -252,11 +262,19 @@ final class Access
                 throw new HttpError(409, 'This request is more than ' . self::APPROVAL_DAYS . ' days old. Reject it and ask again.');
             }
             $payload = json_decode((string) $p['payload'], true, 8, JSON_THROW_ON_ERROR);
+            $dir = new Directory($this->db, $this->tenantId);
             if ($approve) {
                 match ($p['kind']) {
-                    'admin_account' => (new Directory($this->db, $this->tenantId))->grantAdminAccount($actor, (string) $payload['person_id'], $ip),
+                    'admin_account' => $dir->grantAdminAccount($actor, (string) $payload['person_id'], $ip),
                     'sudo_grant' => $this->makeGrant($actor, $payload + ['sudo_role_id' => null], $ip),
+                    'login_bypass' => $this->makeBypass($actor, $payload, $ip),
+                    'breakglass_retrieval' => (new Breakglass($this->db, $this->tenantId))->approve((string) $payload['retrieval_id']),
+                    'enrolment_reset' => $result = ['code' => $dir->newEnrolmentCode($actor, (string) $payload['user_id'], $ip),
+                                                    'user_id' => (string) $payload['user_id']],
+                    'admin_password_reset' => $dir->clearAdminPassword($actor, (string) $payload['person_id'], $ip),
                 };
+            } elseif ($p['kind'] === 'breakglass_retrieval') {
+                (new Breakglass($this->db, $this->tenantId))->reject((string) $payload['retrieval_id']);
             }
             $this->db->prepare('UPDATE approvals SET state = ?, decided_by = ?, decided_at = ? WHERE id = ?')
                 ->execute([$approve ? 'approved' : 'rejected', $actor['id'], Util::sql(), $id]);
@@ -269,5 +287,57 @@ final class Access
             }
             throw $t;
         }
+        return $result;
+    }
+
+    // --- sign-in without a security key ---
+
+    public const BYPASS_MAX_HOURS = 24;
+
+    /**
+     * Asks for a person to be let in without their security key on one
+     * system, for a few hours, when their key is lost or broken.
+     */
+    public function requestBypass(array $actor, string $userId, string $systemId, int $hours, string $reason, string $ip): string
+    {
+        $u = (new Directory($this->db, $this->tenantId))->user($userId);
+        $s = (new Estate($this->db, $this->tenantId))->system($systemId);
+        $reason = trim($reason);
+        if ($hours < 1 || $hours > self::BYPASS_MAX_HOURS || mb_strlen($reason) < 5 || mb_strlen($reason) > 200) {
+            throw new HttpError(400, 'A bypass lasts 1 to 24 hours and needs a reason.');
+        }
+        if ($u['kind'] !== 'person' || $u['status'] !== 'active' || $s['class'] !== 'workstation') {
+            throw new HttpError(409, 'A bypass is for an active person, on a workstation.');
+        }
+        return $this->request($actor, 'login_bypass', ['user_id' => $u['id'], 'system_id' => $s['id'], 'hours' => $hours, 'reason' => $reason],
+            'Let ' . $u['display_name'] . ' sign in to ' . ($s['hostname'] ?: $s['id']) . ' without a security key for ' . $hours . ' hour' . ($hours === 1 ? '' : 's') . ': ' . $reason, $ip);
+    }
+
+    private function makeBypass(array $actor, array $p, string $ip): void
+    {
+        $now = Util::now();
+        $hours = max(1, min(self::BYPASS_MAX_HOURS, (int) $p['hours']));
+        $id = Util::uuid();
+        $this->db->prepare('INSERT INTO login_bypasses (id, tenant_id, user_id, system_id, reason, starts_at, expires_at, created_by) VALUES (?,?,?,?,?,?,?,?)')
+            ->execute([$id, $this->tenantId, $p['user_id'], $p['system_id'], mb_substr((string) $p['reason'], 0, 200), Util::sql($now),
+                       Util::sql($now->modify('+' . $hours . ' hours')), $actor['id']]);
+        Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'login_bypass.granted', 'user', (string) $p['user_id'],
+            ['system' => $p['system_id'], 'hours' => $hours], $ip);
+        // The worker raises the alert, which stays open while the bypass lasts.
+        Identity::touch($this->db, $this->tenantId);
+    }
+
+    public function bypasses(?string $userId = null): array
+    {
+        $sql = 'SELECT b.*, u.username, s.hostname FROM login_bypasses b JOIN users u ON u.id = b.user_id JOIN systems s ON s.id = b.system_id
+                WHERE b.tenant_id = ? AND b.expires_at > ? AND b.ended_at IS NULL';
+        $args = [$this->tenantId, Util::sql()];
+        if ($userId !== null) {
+            $sql .= ' AND b.user_id = ?';
+            $args[] = $userId;
+        }
+        $st = $this->db->prepare($sql . ' ORDER BY b.expires_at');
+        $st->execute($args);
+        return $st->fetchAll();
     }
 }

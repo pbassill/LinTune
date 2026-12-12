@@ -75,7 +75,7 @@ final class SshKeys
     }
 
     /** Registers a key for an administrative account. */
-    public function add(array $admin, array $person, string $line, string $label, string $ip): string
+    public function add(array $admin, array $person, string $line, string $label, string $ip, ?string $securityKeyId = null): string
     {
         if ($admin['kind'] !== 'admin' || $admin['status'] !== 'active') {
             throw new HttpError(403, 'Only an active administrative account can hold SSH keys.');
@@ -89,8 +89,8 @@ final class SshKeys
         $label = mb_substr(trim($label) !== '' ? trim($label) : $comment, 0, 100);
         $id = Util::uuid();
         try {
-            $this->db->prepare('INSERT INTO user_ssh_keys (id, user_id, public_key, key_type, fingerprint, label, added_at) VALUES (?,?,?,?,?,?,?)')
-                ->execute([$id, $admin['id'], $type . ' ' . $b64, $type, $fp, $label, Util::sql()]);
+            $this->db->prepare('INSERT INTO user_ssh_keys (id, user_id, public_key, key_type, fingerprint, label, added_at, security_key_id) VALUES (?,?,?,?,?,?,?,?)')
+                ->execute([$id, $admin['id'], $type . ' ' . $b64, $type, $fp, $label, Util::sql(), $securityKeyId]);
         } catch (\PDOException) {
             throw new HttpError(409, 'That key is already registered.');
         }

@@ -31,7 +31,7 @@ final class Compiler
     public function run(int $limit = 500): int
     {
         $now = Util::now();
-        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, t.slug AS tenant_slug,
+        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, s.breakglass_rotation, t.slug AS tenant_slug,
                                          (SELECT MAX(m.generation) FROM manifests m WHERE m.system_id = s.id) AS latest,
                                          (SELECT m.not_after FROM manifests m WHERE m.system_id = s.id ORDER BY m.generation DESC LIMIT 1) AS latest_not_after
                                   FROM systems s JOIN tenants t ON t.id = s.tenant_id
@@ -40,6 +40,7 @@ final class Compiler
         $signed = 0;
         $tenants = [];
         $cas = null;
+        $escrow = [];
         foreach ($st->fetchAll() as $s) {
             $latest = (int) ($s['latest'] ?? 0);
             $desired = (int) $s['desired_generation'];
@@ -55,10 +56,13 @@ final class Compiler
             $resources = [];
             if ($s['mode'] !== 'observe') {
                 if ($cas === null) {
-                    $cas = (array) ($this->signer->trust()['ssh_user_cas'] ?? []);
+                    $trust = $this->signer->trust();
+                    $cas = (array) ($trust['ssh_user_cas'] ?? []);
+                    $escrow = (array) ($trust['escrow_keys'] ?? []);
                 }
-                $tenants[$s['tenant_id']] ??= Identity::load($this->db, $s['tenant_id'], isset($cas[$s['tenant_slug']]) ? (string) $cas[$s['tenant_slug']] : null);
-                [$resources] = Identity::build($tenants[$s['tenant_id']], Identity::systemGroupsOf($this->db, $s['tenant_id'], $s['id'], $s['class']));
+                $tenants[$s['tenant_id']] ??= Identity::load($this->db, $s['tenant_id'], isset($cas[$s['tenant_slug']]) ? (string) $cas[$s['tenant_slug']] : null,
+                    isset($escrow[$s['tenant_slug']]) ? (string) $escrow[$s['tenant_slug']] : null);
+                [$resources] = Identity::build($tenants[$s['tenant_id']], Identity::systemGroupsOf($this->db, $s['tenant_id'], $s['id'], $s['class']), $s);
             }
             $this->signOne($s['id'], $s['tenant_slug'], $gen, $s['mode'], $resources);
             $signed++;
@@ -104,5 +108,6 @@ final class Compiler
     {
         $this->db->prepare('DELETE FROM admin_sessions WHERE expires_at < ?')->execute([Util::sql()]);
         $this->db->prepare('DELETE FROM portal_sessions WHERE expires_at < ?')->execute([Util::sql()]);
+        $this->db->prepare('DELETE FROM webauthn_challenges WHERE expires_at < ?')->execute([Util::sql()]);
     }
 }

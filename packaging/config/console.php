@@ -25,4 +25,21 @@ return array_replace_recursive(require __DIR__ . '/common.php', [
     // /api/v1/metrics; leave empty to turn the endpoint off. To make one:
     //   t=$(openssl rand -hex 32); echo "$t" > scraper.token; printf %s "$t" | sha256sum
     'metrics_token_sha256' => '',
+    // Security keys (WebAuthn) for signing in to the console. The relying
+    // party is the console's host name; origins lists each address it is
+    // reached at, scheme and port included. A key registered for one host
+    // name does not work at another, so choose it once.
+    'webauthn' => [
+        'rp_id' => 'lintune.example.org',
+        'origins' => ['https://lintune.example.org:8443'],
+    ],
+    // PEM file of the roots a key's attestation must chain to before it is
+    // issued. For YubiKeys, Yubico's FIDO attestation root, from
+    // https://developers.yubico.com/PKI/ — check its fingerprint against the
+    // one Yubico publishes. Empty refuses every issue.
+    'attestation_roots' => '/etc/lintune/attestation-roots.pem',
+    // Public half of the portal's one-time password key; see
+    //   lintune-admin otp-keypair
+    // Empty means keys are issued without their one-time password slot.
+    'portal_otp_public_key' => '',
 ]);

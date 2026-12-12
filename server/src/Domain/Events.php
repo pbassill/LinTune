@@ -29,6 +29,11 @@ final class Events
         'identity.foreign_privilege' => 'A system has privilege that LinTune did not grant',
         'identity.unmanaged_accounts' => 'A system has login accounts that LinTune does not manage',
         'identity.no_admin' => 'Root and SSH are still open on a system, as nobody can administer it yet',
+        'breakglass.retrieved' => 'A break-glass password was released',
+        'breakglass.used' => 'The break-glass account was used',
+        'login_bypass.granted' => 'Someone may sign in without their security key',
+        'security_key.vulnerable' => 'Issued security keys have firmware with a published flaw',
+        'security_key.unattested' => 'Issued security keys have not proved they are genuine',
         'test' => 'Test notification',
     ];
     public const SEVERITIES = ['info' => 0, 'warning' => 1, 'critical' => 2];

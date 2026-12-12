@@ -16,6 +16,7 @@ $items = [
         'users' => ['/users', 'fa-users', 'People', 'view'],
         'user_groups' => ['/user-groups', 'fa-people-group', 'User groups and grants', 'view'],
         'sudo_roles' => ['/sudo-roles', 'fa-terminal', 'Sudo roles', 'view'],
+        'security_keys' => ['/security-keys', 'fa-key', 'Security keys', 'view'],
         'approvals' => ['/approvals', 'fa-user-check', 'Approvals', 'view'],
     ]],
     'alerts' => ['/alerts', 'fa-bell', 'Alerts', 'view'],

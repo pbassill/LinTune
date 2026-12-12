@@ -128,6 +128,25 @@ $canGroups = $auth->can('groups.manage');
       <?php endif; ?>
     </div>
 
+    <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-hammer me-2" aria-hidden="true"></i>Break-glass account</div><div class="card-body">
+      <?php if ($breakglass === null): ?>
+        <p class="small mb-0">No break-glass password has been deposited yet. The system makes one when its manifest first names an escrow key.</p>
+      <?php else: ?>
+        <p class="small">A password unique to this system, made on it and sealed to the escrow key, which only the signing service holds. Deposited <?= Ui::utc($breakglass['deposited_at']) ?> (rotation <?= e($breakglass['rotation']) ?>).<?= $s['breakglass_last_login'] ? ' <strong>Last used ' . Ui::utc($s['breakglass_last_login']) . '.</strong>' : ' Never used.' ?></p>
+        <?php if ($auth->can('breakglass.request')): ?>
+        <form method="post" action="/systems/<?= e($s['id']) ?>/breakglass"><?= Ui::csrf($csrf) ?>
+          <label class="form-label small" for="bg-reason">Why it is needed</label>
+          <div class="d-flex gap-2"><input class="form-control form-control-sm" id="bg-reason" name="reason" required minlength="10" maxlength="300" placeholder="For example: agent stopped and the console needs repair">
+          <button class="btn btn-sm btn-outline-danger text-nowrap" type="submit">Ask for it</button></div>
+          <div class="form-text">A second global administrator must approve. Every retrieval raises an alert, and the password is changed afterwards.</div>
+        </form>
+        <?php endif; ?>
+      <?php endif; ?>
+      <?php if ($retrievals !== []): ?>
+      <ul class="list-unstyled small mt-3 mb-0"><?php foreach ($retrievals as $x): ?><li><a href="/breakglass/<?= e($x['id']) ?>"><?= Ui::utc($x['requested_at']) ?></a> · <?= e($x['requested_by_name']) ?> · <?= e($x['state']) ?></li><?php endforeach; ?></ul>
+      <?php endif; ?>
+    </div></div>
+
     <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-certificate me-2" aria-hidden="true"></i>Agent certificates</div>
       <div class="table-responsive"><table class="table table-sm mb-0">
         <thead><tr><th scope="col">Serial</th><th scope="col">Issued</th><th scope="col">Expires</th><th scope="col">State</th></tr></thead>

@@ -32,8 +32,8 @@
       <div class="mb-3"><label class="form-label" for="email">Email</label><input class="form-control" id="email" name="email" type="email" required maxlength="254"></div>
       <div class="mb-3"><label class="form-label" for="role">Role</label>
         <select class="form-select" id="role" name="role"><?php foreach ($roles as $k => $v): ?><option value="<?= e($k) ?>"<?= $k === 'systems_admin' ? ' selected' : '' ?>><?= e($v) ?></option><?php endforeach; ?></select>
-        <div class="form-text">Global administrators manage administrators and everything else; systems administrators manage systems, groups and enrolment; auditors can only look.</div></div>
-      <div class="mb-3"><label class="form-label" for="code">Your authenticator code</label><input class="form-control font-monospace" id="code" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" required></div>
+        <div class="form-text">Global administrators manage administrators and everything else; systems administrators manage systems, groups and enrolment; people administrators manage people and user groups; auditors can only look.</div></div>
+      <div class="mb-3"><?= Ui::stepUp('code', 'md') ?></div>
       <button class="btn btn-primary" type="submit">Add administrator</button>
     </form>
   </div></div>
