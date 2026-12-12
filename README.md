@@ -8,7 +8,7 @@ The design is set out in full in the [LinTune Design Specification, version 0.9]
 
 ## What it does today
 
-Version 0.7.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, and applications and daily patching. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
+Version 0.8.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, and applications, daily patching and vulnerability management. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
 
 **Building and enrolling systems.** A zero-touch build turns a bare machine into an enrolled one with an Ubuntu autoinstall file; `lintune-bootstrap` enrols an installed one with a single command, after checking the server against the root key named in its token. Systems carry an inventory, labels, an asset record and group memberships, and existing systems can be adopted in observe mode, with a discovery report of what would change.
 
@@ -29,6 +29,8 @@ Version 0.7.0 covers the specification's foundations, the adoption and operation
 **Applications.** A catalogue of Debian packages and snaps, assigned to one system, a group or every system as required, available or prohibited, with exclusions, group priorities and an audit mode, and an effective view for each system that shows which assignment won and why. Software comes only from the Ubuntu archive, the Snap Store and repositories LinTune configures, each with its own key, and a strict component policy keeps the estate to Ubuntu's main component. People install available applications themselves from the portal.
 
 **Daily patching.** Each day LinTune takes a snapshot of the Ubuntu archive, from Ubuntu's own snapshot service and without a subscription. Pilot systems install it in their maintenance window; a health gate promotes it once they come through healthy, and the rest of the estate follows in its own windows. Services running replaced code are restarted, restarts are brought about within days, and a fix that cannot wait goes out at once by the expedited lane, with a second administrator's approval.
+
+**Vulnerability management.** Every system is matched continuously against Ubuntu's own advisories, CISA's catalogue of vulnerabilities known to be exploited and EPSS, held on the LinTune server so that nothing about the estate leaves it. Flaws are shown in order of attention, with known exploitation first and then severe flaws in software listening on the network; any CVE can be looked up to see which systems it affects; and the time from a fix's publication to its running is measured against the time each severity allows. End of support, firmware and software installed outside the package manager are tracked alongside.
 
 **The self-service portal.** People set up their sign-in with a one-time enrolment code, then change or reset their own password with their authenticator or a recovery code. They enrol their YubiKeys for sign-in, and report one lost, there too. Administrators keep their SSH keys and certificates there.
 
@@ -58,6 +60,8 @@ The screenshots show invented demonstration data.
 | The catalogue, with its sources and the component policy | A system's applications: which assignment won, what it overrode, what the agent reported |
 | ![Patching](docs/images/console-patching.png) | ![A system's patching runs](docs/images/console-system-patching.png) |
 | Patching: snapshots and the health gate, the estate, the expedited lane | A system's runs: what was updated and restarted |
+| ![Vulnerabilities](docs/images/console-vulnerabilities.png) | ![A system's vulnerabilities](docs/images/console-system-vulnerabilities.png) |
+| Vulnerabilities in order of attention, with end of support and the time allowed | A system's flaws, support, listening services, firmware and other software |
 | ![Applications in the portal](docs/images/portal-applications.png) | |
 | Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |

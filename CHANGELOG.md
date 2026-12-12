@@ -2,6 +2,31 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.8.0 (2026-12-12): advisory data, vulnerabilities, end of support, firmware and staged rollout
+
+The third and last part of phase 3 of the specification.
+
+### Added
+
+Advisory data held on the server: Ubuntu's advisories in OSV form, with Ubuntu's severity, the first fixed version in each release, whether that fix is free or only under subscription, and the security notice that published it; CISA's catalogue of vulnerabilities known to be exploited; EPSS; and end-of-support dates. `lintune-advisories`, on a timer four times a day, imports only what changed, and accepts local files for an installation without internet access.
+
+Vulnerability management: every system matched continuously against the advisory data, by source package, and for the kernel by the running kernel, so that a fix counts once the fixed code runs. A vulnerability page in order of attention (known exploitation, then severe flaws in software listening on the network, then the rest), any CVE looked up to see which systems it affects, each system's flaws, the time allowed for each severity, and the time from a fix's publication to its running.
+
+Alerts for fixes outstanding beyond the time allowed, for a new advisory of high severity or newly known to be exploited (with the number of systems it affects), for support ending within ninety days or ended, and for a halted rollout.
+
+End-of-support tracking for Ubuntu releases and for Node.js, PHP, Python, PostgreSQL, MySQL, MariaDB and Ruby from outside the archive; packages from universe and multiverse counted apart.
+
+Firmware updates through fwupd in the patching window, the Secure Boot revocation list included, and the firmware inventory. A restart brought forward when the running kernel has a critical or exploited flaw that the installed kernel fixes.
+
+The inventory of what the package database does not show: source packages, the services listening on the network and the packages behind them, and software installed by other means (language packages, snaps, Flatpaks, container images, programs under `/opt` and `/usr/local`).
+
+Staged rollout of required applications: pilot systems first, then the rest in their maintenance windows once the pilots have it; halted when a pilot fails; released or halted by hand.
+
+### Changed
+
+- The patch policy gains `firmware` and `reboot_urgent`, sent only to agents of 0.8.0 or later.
+- The server package depends on `xz-utils` and installs `lintune-advisories.timer`.
+
 ## 0.7.0 (2026-12-12): daily patching, rings, the health gate and restarts
 
 The second part of phase 3 of the specification.

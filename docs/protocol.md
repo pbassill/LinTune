@@ -94,7 +94,7 @@ This release defines twelve resource kinds. The first seven concern who may log 
 | `apt_repository` | the repository's name | `{"uri": "https://…", "suites": […], "components": […], "architectures": […], "key": "<binary OpenPGP keyring, base64>", "priority": 500, "audit": false}` |
 | `package` | the package's name | `{"state": "present" or "absent", "version": "1.2-3" or "1.2*", "hold": false, "audit": false}` |
 | `snap` | the snap's name | `{"state": "present" or "absent", "channel": "latest/stable", "classic": false, "audit": false}` |
-| `patch_policy` | `daily` | `{"snapshot": "20261212T000000Z", "window": {"days": [1, 2, 3, 4, 5], "start": "02:00", "hours": 4}, "other_updates": "weekly", "other_weekday": 6, "restart_services": true, "reboot_days": 7, "class": "server", "expedite": [{"id", "packages", "snapshot"}]}` |
+| `patch_policy` | `daily` | `{"snapshot": "20261212T000000Z", "window": {"days": [1, 2, 3, 4, 5], "start": "02:00", "hours": 4}, "other_updates": "weekly", "other_weekday": 6, "restart_services": true, "reboot_days": 7, "class": "server", "expedite": [{"id", "packages", "snapshot"}], "firmware": true, "reboot_urgent": false}` |
 
 An account's `uid` lies from 20000 to 59999 for a person and from 60000 to 64998 for an administrative account, whose name ends in `-adm`. Its home is `/home/<name>`; its shell is one of the usual login shells; its `state` is `active`, `disabled` or `absent`. A disabled account is locked and expired, its processes ended and its scheduled jobs set aside, and enabling it restores them. An absent account is removed, and its home kept, owned by root with mode 0700, or deleted, as `home_policy` says. `password_hash` is a SHA-512, yescrypt, gost-yescrypt or scrypt crypt hash; without it the account has no password. Only an administrative account may be in `sysadmin`, and no account may be in a root-equivalent group (`sudo`, `admin`, `wheel`, `lxd`, `docker`, `libvirt`, `disk`, `kvm`). The agent never touches an account outside LinTune's ranges, and refuses to take over an existing account whose ID differs. It disables any account in LinTune's ranges that the manifest no longer lists.
 
@@ -128,11 +128,19 @@ The applier checks the policy every few seconds. When the window is open and tod
 
 An expedited update in the policy names packages and its own snapshot, taken when it was approved; it is applied at once, whatever the window, and only to the packages named.
 
-Restarts follow the policy's `reboot_days` from when a restart was first needed. Until then a workstation's users are told once a day, by `wall`. Once it is due, a server restarts in its next window with five minutes' notice, and a workstation restarts at once if nobody is signed in and otherwise after a quarter of an hour's warning.
+With `firmware` (agents of 0.8.0 and later), the run then refreshes fwupd's metadata and applies the firmware updates it offers, the Secure Boot revocation list included. A firmware failure is reported among the run's checks and does not fail the run; a device left needing a restart marks a restart as pending. The report lists the devices updated under `firmware`.
+
+Restarts follow the policy's `reboot_days` from when a restart was first needed; `reboot_urgent`, which the server sets when the running kernel has a critical flaw or one known to be exploited and a restart is pending, makes the restart due at once. Until then a workstation's users are told once a day, by `wall`. Once it is due, a server restarts in its next window with five minutes' notice, and a workstation restarts at once if nobody is signed in and otherwise after a quarter of an hour's warning.
 
 The server keeps one snapshot a day per tenant. Systems under a pilot policy are given the newest; those under a broad policy the newest the health gate has promoted. The gate decides once every pilot system has reported a daily run of the snapshot, or a day after it was taken: it promotes the snapshot unless the share of pilots that did not report, failed, or had a unit fail exceeds the tenant's threshold (10 per cent unless changed), in which case it halts it and raises an alert for a person to decide. With no pilot systems, a snapshot is promoted after a day. A 0.6 agent does not know the patch policy and would refuse the whole manifest, so the server sends it only to agents of 0.7.0 or later.
 
-Inventory now records each installed package's `component`: `main`, `restricted`, `universe` or `multiverse` of the Ubuntu archive, `third-party` for another repository, or `local` where no configured repository offers it, found from apt's own package lists.
+Inventory now records each installed package's `component`: `main`, `restricted`, `universe` or `multiverse` of the Ubuntu archive, `third-party` for another repository, or `local` where no configured repository offers it, found from apt's own package lists. Since 0.8.0 it also records each package's `source` and `source_version`, the source package it was built from, which is what security advisories name.
+
+### Advisory data and matching
+
+The server matches inventory against advisory data it holds itself, and sends nothing about the estate anywhere to do so. `lintune-advisories` brings four feeds up to date: Ubuntu's advisories in OSV form (`osv-all.tar.xz` from security-metadata.canonical.com, read as a stream through `xz`, taking only entries modified since the last import and only the releases kept, which are 22.04, 24.04, 26.04 and any the estate runs); CISA's catalogue of known exploited vulnerabilities; EPSS; and end-of-support dates from endoflife.date, with a bundled copy as a fallback. For each CVE it keeps Ubuntu's priority, a CVSS v3 base score computed from the vector, the publication date, and for each release and source package the first free fixed version (ecosystem `Ubuntu:24.04:LTS`) and the first fixed version under subscription (`Ubuntu:Pro:24.04:LTS`); from the security notices, when each fix was published.
+
+A system is matched when its inventory or the data changes. For each source package installed (only the running kernel's, for kernel packages), at the oldest version present, each advisory for the system's release applies if the version is at or after the introduced version and before the fixed one. A flaw is `available` (a free fix exists), `subscription` (only a fix under subscription exists) or `none` (no fix published). It is `exposed` when a package built from the affected source provides a program listening beyond the system itself. A flaw no longer found is kept, resolved, with the time it was resolved; `fix_since` is when the fix was published, or when LinTune first saw it available, so that the time from publication to a running fix can be measured.
 
 The server sends `root_policy` and `ssh_policy` to a system only once someone can still administer it there: an active administrative account in `sysadmin` with a sudo role granted on that system. Until then LinTune manages the system's accounts and leaves root and SSH as it found them, and the console raises an `identity.no_admin` alert for the system.
 
@@ -196,7 +204,11 @@ Inventory facts may include `privileged`: what the agent's privileged half colle
 - the sudo policy's non-comment lines;
 - authorised SSH keys as type, fingerprint and comment;
 - each account's password status (`set`, `empty`, `locked` or `none`);
-- the SSH server's effective settings for a fixed list of options.
+- the SSH server's effective settings for a fixed list of options;
+- members of `sysadmin` and of the groups that amount to root, and last logins;
+- `listening`: each TCP port listening, its scope (`all`, `address` or `local`), and the process, program and package behind it, read from the host's network namespace through process 1, since the applier has a namespace of its own;
+- `software`: what the package database does not record: `pip`, `npm`, `gem` and `composer` packages installed system-wide, `snap`, `flatpak`, `container` images held by Docker or Podman, and `unknown` programs under `/usr/local/bin`, `/usr/local/sbin` and `/opt` that no package owns, at most 2,000 items;
+- `firmware`: whether fwupd answered, and each device with its version and any update on offer.
 
 It never carries a password hash or a key's full text.
 

@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.7.0 as of 12 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.8.0 as of 12 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -98,6 +98,20 @@ Console administrators and portal users may register security keys by WebAuthn a
 
 **The expedited lane.** A fix that cannot wait is named, with its scope (a system, a group or every system) and a reason, approved by a second administrator, and applied at each system's next check-in, outside the rings and the window, from a snapshot taken at approval.
 
+**Firmware.** Under a patching policy that allows it, which new policies do, the agent applies the firmware updates fwupd offers in the same window as the software updates, the Secure Boot revocation list included. Updates that take effect at the next start leave a restart pending, which the restart policy then brings about. Each system's firmware, and any update on offer, appears on its vulnerabilities page.
+
+**Advisory data.** The server keeps its own copy of the advisories it matches against, so that matching reveals nothing about the estate to anyone. It holds Ubuntu's own advisories in OSV form, which Canonical publishes daily: the CVE tracker, with Ubuntu's severity rating, the first fixed version in each release, and whether that fix is free or only under a subscription, and the security notices, which date each fix. It joins CISA's catalogue of vulnerabilities known to be exploited, the EPSS estimate of how likely each is to be exploited, and published end-of-support dates. `lintune-advisories` fetches and imports them four times a day, taking from the Ubuntu archive only what changed since the last import; the first import of the full archive takes a few minutes. An installation without internet access is given the same files by hand.
+
+**Vulnerability management.** Every system's inventory is matched against the advisory data continuously, on the server, a few systems a minute, whenever a system's inventory or the data changes. A flaw is matched against the source package of what is installed and, for the kernel, of what is running, so that a kernel fix counts only once the fixed kernel runs. Each flaw is shown with its severity in the reports' colours, whether it is known to be exploited, its EPSS estimate, whether a fix exists and whether it is free, how long the fix has been outstanding, and whether the affected software is merely installed or is listening on the network. The order of attention follows: known exploitation first, then severe flaws in software that listens, then the rest. Any CVE can be looked up to see at once which systems it affects. A flaw whose fix exists only under a subscription has a status of its own, so that it is neither hidden nor mistaken for one with no fix. Each tenant sets the time allowed to apply a fix for each severity, at most fourteen days for critical and high, which Cyber Essentials requires; a system with fixes outstanding beyond it raises an alert. The time from a fix's publication to the fixed code running is measured for every resolved flaw. A new advisory of high or critical severity, or one newly known to be exploited, is announced with the number of systems it affects.
+
+**Restarts brought forward.** When a restart is pending and the running kernel has a critical flaw, or one known to be exploited, that the installed kernel fixes, the restart is due at once: a server takes it in its next window, a workstation as soon as it can.
+
+**End of support.** LinTune tracks the end of support of each Ubuntu release, and of widely used software from other repositories or installed by hand (Node.js, PHP, Python, PostgreSQL, MySQL, MariaDB and Ruby), and raises an alert ninety days ahead, and again when support has ended. Software from the archive's main and restricted components is supported for the life of its release; packages from universe and multiverse are counted apart, as maintained by the community.
+
+**Software outside the package manager.** The agent finds what the package database does not record: Python, Node.js, Ruby and PHP packages installed system-wide, snaps, Flatpaks, container images held by Docker or Podman, and programs placed by hand under `/opt` and `/usr/local`, which are listed as unidentified. It traces each service listening on the network to the program and package behind it. All of it appears on each system's vulnerabilities page.
+
+**Staged rollout of applications.** A required application may be assigned with a staged rollout. Systems patching under a pilot policy receive it at once; once every pilot system it reaches has it installed, it is released, and the rest install it in their maintenance windows. A pilot that fails to install it halts the rollout and raises an alert; after a day the share of pilots that have it decides. A new version goes through the rollout again. An administrator can release or halt a rollout by hand.
+
 **Approvals for what cannot be undone quietly.** Besides administrative accounts and sudo grants, these now need a second administrator: clearing an administrative account's forgotten password, issuing a new enrolment code to a person who has already enrolled, a sign-in bypass, and a break-glass retrieval. Changing an administrative password in the portal needs the current one.
 
 **The self-service portal.** People enrol with their code: they choose a password that meets the Cyber Essentials rule, set up an authenticator app and keep ten recovery codes. They then sign in with their password and their authenticator or a recovery code, change their password, reset a forgotten one with their second factor, and make new recovery codes. Administrators also set their administrative account's password there, register security keys and collect certificates. Ten failures lock an account for fifteen minutes. People are emailed when their password changes or their sign-in is reset. The portal offers light, dark and VT100 themes.
@@ -127,7 +141,11 @@ Each group's page shows what its members have in common, which package versions 
 - a tenant's signing key certificate approaching expiry, at twenty-one days and critically at seven;
 - an altered audit record;
 - a backup older than thirty-six hours;
-- a failed restore drill, or none in thirty-five days.
+- a failed restore drill, or none in thirty-five days;
+- a snapshot halted by the health gate, a system failing to patch two days running, and an overdue restart;
+- fixes outstanding beyond the time allowed, and a new advisory of high severity or newly known to be exploited;
+- support ending within ninety days, or ended;
+- a staged application rollout halted.
 
 Each condition is one alert while it lasts, counted rather than repeated, and it clears itself when the condition ends. Rules send alerts by email (SMTP, with STARTTLS required beyond the local machine), to a Matrix room, or to a webhook signed with HMAC-SHA256. Each rule chooses the types and least severity it covers, and whether to send at once or hourly. Alerts of one type are merged into one message, and nothing is sent twice. An alert left unacknowledged past a rule's escalation time is sent once more, by the rule it escalates to. The console shows open alerts, with a count in the navigation bar.
 
@@ -158,11 +176,15 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 
 ## What is deliberately limited in this release
 
-**Manifests carry identity and software, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps and the component policy, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. Operating system configuration arrives in phase 4. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
+**Manifests carry identity and software, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps, the component policy and the patch policy, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. Operating system configuration arrives in phase 4. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
 
-**Application changes take effect at the next check-in.** Rings and maintenance windows govern patching. A new required application, or a version change, is still installed at each system's next check-in wherever its assignment reaches, without a staged rollout; new assignments are best made in audit mode first, or to a small group.
+**The rings are two: pilot and broad.** The specification allows a longer series of groups with delays between them. Pilot systems receive a staged application at once rather than in their window. An assignment made without a staged rollout still takes effect at each system's next check-in. A workstation's users are warned of a coming restart by `wall`, which reaches terminals and not the graphical desktop, and cannot yet put a restart off themselves.
 
-**The patching rings are two: pilot and broad.** The specification allows a longer series of groups with delays between them. A kernel fix rated critical or known to be exploited does not yet shorten the restart limit, which needs the advisory data of the third part of phase 3. A workstation's users are warned of a coming restart by `wall`, which reaches terminals and not the graphical desktop, and cannot yet put a restart off themselves.
+**Vulnerabilities are matched for the Ubuntu archive only.** Software outside the package manager is found and listed, but is not yet matched against OSV's data for language ecosystems; that comes with the software bill of materials in phase 6. Programs in other repositories are matched only where Ubuntu's advisories name the same source package. A flaw counts as resolved when the fixed package is installed, or for the kernel when the fixed kernel runs; a service still running a replaced library is shown as restart debt on the patching page, not as an open flaw. The clock for a fix starts at the security notice that published it, or where none is recorded at the moment LinTune first saw the fix. Mitigations attached to a flaw with no fix, and exceptions recording accepted risk, arrive with the exceptions of phase 4.
+
+**Advisory data is trusted through its transport.** Canonical does not sign its OSV archive, CISA its catalogue, or the EPSS publishers their scores, so each is fetched over HTTPS with the certificate checked and nothing more. [threat-model.md](threat-model.md) sets out what a tampered feed could and could not do. The content repository does not yet mirror the feeds or the firmware service.
+
+**An older agent is sent no firmware or urgent restart.** A 0.7 agent would refuse a patch policy carrying them, so the server sends those fields only to agents of 0.8.0 or later. The inventory of source packages, listeners, other software and firmware also needs a 0.8 agent.
 
 **An older agent is sent no software.** An agent before 0.6.0 would refuse a manifest carrying software, its identity resources included, so the server sends software only to agents that report 0.6.0 or later, and each system's applications page says when an agent is too old.
 
@@ -203,12 +225,10 @@ The delivery items of phases 0 and 1 are in place. These pieces are left over:
 
 ## What remains of phase 3
 
-The first two parts of phase 3 are in place: the catalogue, repositories, the assignment model and the component policy, then daily patching from snapshots with its rings, maintenance windows, health gate, expedited lane and restart policy. Still to come:
-- staged rollout of new applications and version changes through rings and windows;
-- firmware updates;
-- advisory data, the vulnerability view and end-of-support detection;
-- software outside the package manager;
-- the content repository's own hosting of internal packages.
+The delivery items of phase 3 are in place. These pieces are left over:
+- the content repository's own hosting of internal packages, and its mirrors of the advisory feeds and of the firmware service;
+- rings longer than pilot and broad, and pilot systems taking staged applications in their window;
+- the desktop notice and deferral of restarts, which arrive with the desktop companion of phase 5.
 
 ## Phases not yet started
 
