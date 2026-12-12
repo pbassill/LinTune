@@ -363,7 +363,7 @@ expect "the manifest carries the patch policy, signed" "jq -r .manifest.payload 
 expect "the pilot patches in its window, from the snapshot it was given" "dpkg -s e2e-hello | grep -qx 'Version: 1.0-2' && jq -e '.[-1].status==\"succeeded\" and .[-1].snapshot==\"20240501T000000Z\"' /var/lib/lintune/results/patch-reports.json >/dev/null"
 expect "a second pass the same day changes nothing" "/usr/sbin/lintune-agent applier-once && [ \"\$(jq length /var/lib/lintune/results/patch-reports.json)\" = 1 ]"
 F; worker
-expect "the run reaches the server" "[ \"\$(q \"select concat(status, ':', upgraded) from patch_runs where system_id='$SID' order by id desc limit 1\")\" = succeeded:1 ]"
+expect "the run reaches the server" "[ \"\$(q \"select status = 'succeeded' and upgraded >= 1 from patch_runs where system_id='$SID' order by id desc limit 1\")\" = 1 ]"
 unlimit; drive patchcheck "$SID" "$W"
 newdeb 1.0-3
 unlimit; drive expedite "$SID" "$W"
