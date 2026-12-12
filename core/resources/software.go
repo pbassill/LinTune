@@ -238,6 +238,8 @@ func validateSoftware(kind, id string, spec []byte) (any, error) {
 			return nil, errors.New("snap: invalid channel")
 		}
 		return s, nil
+	case KindPatchPolicy:
+		return validatePatchPolicy(id, spec)
 	}
 	return nil, fmt.Errorf("unknown resource kind %q", kind)
 }
@@ -329,4 +331,100 @@ func openpgpPacket(d []byte) (tag int, body, rest []byte, err error) {
 		return 0, nil, nil, bad
 	}
 	return tag, d[hdr : hdr+n], d[hdr+n:], nil
+}
+
+// KindPatchPolicy is the standing rule for daily patching: the snapshot of
+// the archive the system installs from, when, and how it restarts. The
+// snapshot is the signed pointer the specification describes: a system
+// installs only from the snapshot its manifest names.
+const KindPatchPolicy = "patch_policy"
+
+func init() { Order[KindPatchPolicy] = 11 }
+
+// PatchWindow is a maintenance window in UTC.
+type PatchWindow struct {
+	Days  []int  `json:"days"`  // 0 Sunday to 6 Saturday
+	Start string `json:"start"` // HH:MM
+	Hours int    `json:"hours"` // 1 to 24
+}
+
+// Expedite names packages to update at once, outside the window and the
+// rings, from the snapshot given.
+type Expedite struct {
+	ID       string   `json:"id"`
+	Packages []string `json:"packages"`
+	Snapshot string   `json:"snapshot"`
+}
+
+// PatchPolicy is how a system takes its updates.
+type PatchPolicy struct {
+	Snapshot string      `json:"snapshot"` // Ubuntu snapshot ID, YYYYMMDDTHHMMSSZ
+	Window   PatchWindow `json:"window"`
+	// OtherUpdates: security updates are taken at every run; other updates
+	// daily, or weekly on OtherWeekday.
+	OtherUpdates    string `json:"other_updates"`
+	OtherWeekday    int    `json:"other_weekday,omitempty"`
+	RestartServices bool   `json:"restart_services"`
+	RebootDays      int    `json:"reboot_days"`
+	// Class decides how restarts and missed windows are handled: a
+	// workstation that missed its window patches shortly after it next
+	// starts, and is restarted with a warning to whoever is signed in; a
+	// server waits for its window.
+	Class    string     `json:"class"`
+	Expedite []Expedite `json:"expedite,omitempty"`
+}
+
+var (
+	snapshotRE = regexp.MustCompile(`^20[0-9]{2}[01][0-9][0-3][0-9]T[0-2][0-9][0-5][0-9][0-5][0-9]Z$`)
+	hhmmRE     = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	uuidRE     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+func validatePatchPolicy(id string, spec []byte) (any, error) {
+	var p PatchPolicy
+	if err := decode(spec, &p); err != nil {
+		return nil, err
+	}
+	if id != "daily" {
+		return nil, errors.New("patch policy: id must be daily")
+	}
+	if !snapshotRE.MatchString(p.Snapshot) {
+		return nil, errors.New("patch policy: the snapshot must be an Ubuntu snapshot ID such as 20261212T000000Z")
+	}
+	if len(p.Window.Days) == 0 || len(p.Window.Days) > 7 || !hhmmRE.MatchString(p.Window.Start) || p.Window.Hours < 1 || p.Window.Hours > 24 {
+		return nil, errors.New("patch policy: a window has 1 to 7 days, a start of HH:MM and 1 to 24 hours")
+	}
+	seen := map[int]bool{}
+	for _, d := range p.Window.Days {
+		if d < 0 || d > 6 || seen[d] {
+			return nil, errors.New("patch policy: window days are 0 (Sunday) to 6, each once")
+		}
+		seen[d] = true
+	}
+	if p.OtherUpdates != "daily" && p.OtherUpdates != "weekly" {
+		return nil, errors.New("patch policy: other updates are daily or weekly")
+	}
+	if p.OtherWeekday < 0 || p.OtherWeekday > 6 {
+		return nil, errors.New("patch policy: the weekday is 0 to 6")
+	}
+	if p.Class != "workstation" && p.Class != "server" {
+		return nil, errors.New("patch policy: class is workstation or server")
+	}
+	if p.RebootDays < 1 || p.RebootDays > 30 {
+		return nil, errors.New("patch policy: a restart is due 1 to 30 days after it is needed")
+	}
+	if len(p.Expedite) > 20 {
+		return nil, errors.New("patch policy: at most 20 expedited updates")
+	}
+	for _, e := range p.Expedite {
+		if !uuidRE.MatchString(e.ID) || !snapshotRE.MatchString(e.Snapshot) || len(e.Packages) == 0 || len(e.Packages) > 50 {
+			return nil, errors.New("patch policy: an expedited update has an ID, a snapshot and 1 to 50 packages")
+		}
+		for _, n := range e.Packages {
+			if !debNameRE.MatchString(n) {
+				return nil, fmt.Errorf("patch policy: %q is not a package name", n)
+			}
+		}
+	}
+	return p, nil
 }
