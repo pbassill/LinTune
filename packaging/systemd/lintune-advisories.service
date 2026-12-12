@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Fetches and imports advisory data for vulnerability management.
+
+[Unit]
+Description=LinTune advisory data import
+Documentation=https://github.com/pbassill/LinTune
+After=mysql.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/lintune/worker.php
+
+[Service]
+Type=oneshot
+User=lintune-worker
+Group=lintune-worker
+Environment=LINTUNE_CONFIG=/etc/lintune/worker.php
+ExecStart=/usr/bin/php /usr/share/lintune/server/bin/lintune-advisories
+StateDirectory=lintune/advisories
+StateDirectoryMode=0750
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h
+MemoryMax=1G
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0027

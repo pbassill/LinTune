@@ -55,6 +55,7 @@ type PatchReport struct {
 	RebootRequired    bool            `json:"reboot_required"`
 	RebootDue         *time.Time      `json:"reboot_due,omitempty"`
 	RebootScheduled   bool            `json:"reboot_scheduled,omitempty"`
+	Firmware          []PackageChange `json:"firmware,omitempty"` // devices updated
 }
 
 type patchPlan struct {
@@ -65,6 +66,7 @@ type patchPlan struct {
 	Other           bool     `json:"other"`
 	RestartServices bool     `json:"restart_services"`
 	Window          string   `json:"window,omitempty"` // snapd refresh.timer
+	Firmware        bool     `json:"firmware,omitempty"`
 }
 
 type patchState struct {
@@ -166,7 +168,7 @@ func (a *Applier) patchTick(list []protocol.Resource) {
 	missed := p.Class == "workstation" && !st.LastRun.IsZero() && now.Sub(st.LastRun) > 26*time.Hour
 	if st.LastDay != today && (open || missed) {
 		other := p.OtherUpdates == "daily" || int(now.UTC().Weekday()) == p.OtherWeekday || now.Sub(st.LastOther) > 8*24*time.Hour
-		rep := a.runPatch(patchPlan{Kind: "daily", Snapshot: p.Snapshot, Other: other, RestartServices: p.RestartServices, Window: snapTimer(p.Window)})
+		rep := a.runPatch(patchPlan{Kind: "daily", Snapshot: p.Snapshot, Other: other, RestartServices: p.RestartServices, Window: snapTimer(p.Window), Firmware: p.Firmware})
 		st.LastDay, st.LastRun = today, now
 		if rep.Status == "succeeded" && other {
 			st.LastOther = now
@@ -192,6 +194,9 @@ func (a *Applier) recordPatch(st *patchState, p *resources.PatchPolicy, rep Patc
 			st.RebootSince = rep.Finished
 		}
 		due := st.RebootSince.Add(time.Duration(p.RebootDays) * 24 * time.Hour)
+		if p.RebootUrgent {
+			due = st.RebootSince
+		}
 		rep.RebootDue = &due
 	} else {
 		st.RebootSince, st.RebootPlan = time.Time{}, time.Time{}
@@ -235,6 +240,9 @@ func (a *Applier) restartIfDue(st *patchState, p *resources.PatchPolicy, open bo
 		return true
 	}
 	due := st.RebootSince.Add(time.Duration(p.RebootDays) * 24 * time.Hour)
+	if p.RebootUrgent {
+		due = st.RebootSince
+	}
 	if !st.RebootPlan.IsZero() && now.Sub(st.RebootPlan) < 2*time.Hour {
 		return false
 	}
@@ -446,6 +454,10 @@ func (pt *patcher) apply(plan patchPlan) PatchReport {
 		}
 	}
 
+	if plan.Firmware {
+		pt.firmware(&rep)
+	}
+
 	// Services still running replaced code.
 	if out, err := pt.run("", "needrestart", "-b", "-r", "l"); err == nil {
 		var svcs []string
@@ -477,4 +489,58 @@ func (pt *patcher) apply(plan patchPlan) PatchReport {
 		rep.Checks = append(rep.Checks, "needrestart is not installed, so services using replaced files were not found")
 	}
 	return finish("succeeded", "")
+}
+
+// firmware applies the firmware updates fwupd offers, from the vendors'
+// shared public service (or the content repository's mirror of it, set in
+// fwupd's own configuration). A firmware failure is reported but does not
+// fail the run: the software updates have already been applied. Updates
+// that take effect at the next start (UEFI capsules, the Secure Boot
+// revocation list) leave a restart pending, which the restart policy pays.
+func (pt *patcher) firmware(rep *PatchReport) {
+	if _, err := os.Stat("/usr/bin/fwupdmgr"); err != nil {
+		rep.Checks = append(rep.Checks, "firmware: fwupd is not installed")
+		return
+	}
+	before := map[string]FirmwareDevice{}
+	if out, err := pt.run("", "fwupdmgr", "get-devices", "--json"); err == nil {
+		for _, d := range parseFirmwareDevices(out) {
+			before[d.ID] = d
+		}
+	}
+	if _, err := pt.run("", "fwupdmgr", "refresh", "--force"); err != nil {
+		rep.Checks = append(rep.Checks, "firmware: the metadata could not be refreshed: "+firstLine(err.Error()))
+		return
+	}
+	// Exit status 2 means there was nothing to do.
+	if _, err := pt.run("", "fwupdmgr", "update", "--assume-yes", "--no-reboot-check"); err != nil && !strings.Contains(err.Error(), "exit status 2") {
+		rep.Checks = append(rep.Checks, "firmware: the update failed: "+firstLine(err.Error()))
+	}
+	out, err := pt.run("", "fwupdmgr", "get-devices", "--json")
+	if err != nil {
+		return
+	}
+	for _, d := range parseFirmwareDevices(out) {
+		if b, ok := before[d.ID]; ok && b.Version != d.Version {
+			rep.Firmware = append(rep.Firmware, PackageChange{Name: d.Name, From: b.Version, To: d.Version, Security: true})
+		}
+		if d.NeedsReboot {
+			rep.RebootRequired = true
+			if f, err := os.OpenFile("/run/reboot-required", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644); err == nil {
+				_, _ = f.WriteString("*** System restart required ***\n")
+				f.Close()
+			}
+		}
+	}
+	if len(rep.Firmware) == 0 {
+		rep.Checks = append(rep.Checks, "firmware: up to date")
+	}
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
 }

@@ -70,6 +70,16 @@ final class Monitor
         $m['drill_at'] = $drill ? Util::fromSql($drill['at'])->getTimestamp() : null;
         $m['drill_ok'] = $drill ? (int) $drill['ok'] === 1 : null;
         $now = time();
+        // Inventory against advisory data: a few systems a minute, those
+        // whose inventory or the data changed.
+        try {
+            $m['vulnerabilities_matched'] = Vulnerabilities::match($this->db);
+        } catch (\Throwable $t) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('lintune vulnerability matching failed: ' . $t->getMessage());
+        }
 
         foreach ($tenants as $tid => $slug) {
             $this->silentSystems($tid);
@@ -96,6 +106,28 @@ final class Monitor
                     $this->db->rollBack();
                 }
                 error_log('lintune patching for ' . $slug . ' failed: ' . $t->getMessage());
+            }
+            try {
+                // Staged rollouts: decide, and recompile the systems whose
+                // window has just opened with something released for them.
+                $due = Applications::rollout($this->db, $tid, Patching::load($this->db, $tid));
+                foreach (array_chunk($due, 500) as $chunk) {
+                    $this->db->prepare('UPDATE systems SET desired_generation = desired_generation + 1 WHERE id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')')
+                        ->execute($chunk);
+                }
+            } catch (\Throwable $t) {
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                error_log('lintune staged rollouts for ' . $slug . ' failed: ' . $t->getMessage());
+            }
+            try {
+                Vulnerabilities::watch($this->db, $tid);
+            } catch (\Throwable $t) {
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                error_log('lintune vulnerability checks for ' . $slug . ' failed: ' . $t->getMessage());
             }
             // Conditions of the installation are reported to every tenant.
             $this->condition($tid, 'audit.chain_broken', $audit === false, 'critical', 'The audit record no longer verifies: an entry has been changed or removed outside LinTune.');

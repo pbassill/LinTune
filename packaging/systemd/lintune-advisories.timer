@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=Import LinTune advisory data four times a day
+
+[Timer]
+OnBootSec=10min
+OnCalendar=*-*-* 00/6:23:00 UTC
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

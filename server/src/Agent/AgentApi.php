@@ -242,7 +242,8 @@ final class AgentApi
             if ($batch === []) {
                 return;
             }
-            $sql = 'INSERT IGNORE INTO system_packages (system_id, name, arch, version, component) VALUES ' . implode(',', array_fill(0, count($batch), '(?,?,?,?,?)'));
+            $sql = 'INSERT IGNORE INTO system_packages (system_id, name, arch, version, component, source, source_version) VALUES '
+                 . implode(',', array_fill(0, count($batch), '(?,?,?,?,?,?,?)'));
             $args = [];
             foreach ($batch as $p) {
                 array_push($args, $s['id'], ...$p);
@@ -256,7 +257,9 @@ final class AgentApi
             }
             $comp = $p['component'] ?? null;
             $batch[] = [mb_substr($p['name'], 0, 255), mb_substr(is_string($p['arch'] ?? null) ? $p['arch'] : '', 0, 32), mb_substr($p['version'], 0, 255),
-                        in_array($comp, ['main', 'restricted', 'universe', 'multiverse', 'third-party', 'local'], true) ? $comp : null];
+                        in_array($comp, ['main', 'restricted', 'universe', 'multiverse', 'third-party', 'local'], true) ? $comp : null,
+                        is_string($p['source'] ?? null) && $p['source'] !== '' ? mb_substr($p['source'], 0, 255) : null,
+                        is_string($p['source_version'] ?? null) && $p['source_version'] !== '' ? mb_substr($p['source_version'], 0, 255) : null];
             if (count($batch) >= 500) {
                 $flush();
             }

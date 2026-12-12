@@ -179,4 +179,23 @@ GRANT SELECT ON lintune.patch_assignments TO 'lintune_worker'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON lintune.patch_snapshots TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.patch_runs TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.expedited_updates TO 'lintune_worker'@'localhost';
+
+-- Added by migration 0008: advisory data, vulnerabilities, end of support and staged rollout.
+-- The worker imports advisory data and keeps each system's vulnerabilities.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.advisories TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.advisory_packages TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.advisory_notices TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.advisory_feeds TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.system_vulnerabilities TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.lifecycle TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.system_packages TO 'lintune_worker'@'localhost';
+GRANT UPDATE (advisories_notified_at) ON lintune.tenants TO 'lintune_worker'@'localhost';
+GRANT UPDATE (rollout_state, rollout_since, rollout_detail) ON lintune.app_assignments TO 'lintune_worker'@'localhost';
+
+GRANT SELECT ON lintune.advisories TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.advisory_packages TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.advisory_notices TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.advisory_feeds TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.system_vulnerabilities TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.lifecycle TO 'lintune_console'@'localhost';
 FLUSH PRIVILEGES;

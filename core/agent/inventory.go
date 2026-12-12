@@ -26,6 +26,10 @@ type Package struct {
 	// multiverse of the Ubuntu archive, third-party for another repository,
 	// or local when no configured repository offers it.
 	Component string `json:"component,omitempty"`
+	// Source is the source package it was built from, and its version,
+	// which is what security advisories name.
+	Source        string `json:"source,omitempty"`
+	SourceVersion string `json:"source_version,omitempty"`
 }
 
 // Account is a local account.
@@ -154,6 +158,12 @@ func dpkgPackages(path string) []Package {
 	installed := false
 	flush := func() {
 		if installed && cur.Name != "" {
+			if cur.Source == "" {
+				cur.Source = cur.Name
+			}
+			if cur.SourceVersion == "" {
+				cur.SourceVersion = cur.Version
+			}
 			out = append(out, cur)
 		}
 		cur, installed = Package{}, false
@@ -171,6 +181,14 @@ func dpkgPackages(path string) []Package {
 			cur.Name = strings.TrimPrefix(line, "Package: ")
 		case strings.HasPrefix(line, "Version: "):
 			cur.Version = strings.TrimPrefix(line, "Version: ")
+		case strings.HasPrefix(line, "Source: "):
+			// "Source: name" or "Source: name (version)" when they differ.
+			src := strings.TrimPrefix(line, "Source: ")
+			if n, v, ok := strings.Cut(src, " ("); ok {
+				cur.Source, cur.SourceVersion = n, strings.TrimSuffix(v, ")")
+			} else {
+				cur.Source = src
+			}
 		case strings.HasPrefix(line, "Architecture: "):
 			cur.Arch = strings.TrimPrefix(line, "Architecture: ")
 		case strings.HasPrefix(line, "Status: "):

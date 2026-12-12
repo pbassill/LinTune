@@ -9,6 +9,14 @@
 .lt-dl dt { font-weight: 500; color: var(--bs-secondary-color); }
 .lt-stat:hover { border-color: var(--bs-primary); }
 .lt-qr { image-rendering: pixelated; border: 1px solid var(--bs-border-color); max-width: 100%; }
+/* Severity, the same in every theme and in reports: critical purple with white
+   text, high red with white, medium orange with black, low yellow with black. */
+.lt-sev { font-weight: 600; }
+.lt-sev-critical { background: #6f2da8; color: #fff; }
+.lt-sev-high { background: #c8102e; color: #fff; }
+.lt-sev-medium { background: #f28c28; color: #000; }
+.lt-sev-low { background: #ffd500; color: #000; }
+.lt-sev-negligible, .lt-sev-unknown { background: var(--bs-secondary-bg); color: var(--bs-body-color); }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -67,6 +75,7 @@
   --bs-btn-hover-color: var(--vt-bg); --bs-btn-hover-bg: var(--vt-fg); --bs-btn-hover-border-color: var(--vt-fg);
   --bs-btn-active-color: var(--vt-bg); --bs-btn-active-bg: var(--vt-fg); text-transform: uppercase; }
 [data-bs-theme="vt100"] .badge { background: transparent !important; color: var(--vt-fg) !important; border: 1px solid var(--vt-fg); }
+[data-bs-theme="vt100"] .badge.lt-sev-critical, [data-bs-theme="vt100"] .badge.lt-sev-high { background: var(--vt-fg) !important; color: var(--vt-bg) !important; }
 [data-bs-theme="vt100"] .alert { background: transparent; color: var(--vt-fg); border: 1px solid var(--vt-fg); }
 [data-bs-theme="vt100"] .alert::before { content: "> "; }
 [data-bs-theme="vt100"] .nav-link.active { text-decoration: underline; text-underline-offset: .3em; }
@@ -89,3 +98,6 @@
 .lt-stages li.lt-todo { color: var(--bs-secondary-color); }
 [data-bs-theme="vt100"] .lt-stages li.lt-done { color: var(--vt-fg); }
 [data-bs-theme="vt100"] .lt-stages li.lt-todo { color: var(--vt-dim); }
+.lt-summary { max-width: 28rem; }
+.lt-summary-narrow { max-width: 18rem; }
+.lt-label-6 { width: 6rem; }

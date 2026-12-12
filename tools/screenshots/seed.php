@@ -332,4 +332,91 @@ $db->prepare("INSERT INTO expedited_updates (id, tenant_id, packages, target_typ
               VALUES (?,?,?, 'tenant', NULL, ?, 'approved', ?, ?, ?, ?, ?)")
     ->execute([Util::uuid(), $tenant, 'openssh-server openssh-client', 'Fix for a remotely exploitable flaw in the SSH server, exploited in the wild',
                LinTune\Domain\Patching::snapshotId($now->modify('-2 days')), $actor['id'], $ago('2 days'), $ago('2 days'), Util::sql($now->modify('+5 days'))]);
+// Vulnerabilities: invented advisories (CVE-2099-…, so that none is mistaken for a real one), matched to the invented estate.
+$db->exec("UPDATE systems SET agent_version = '0.8.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("DELETE v FROM system_vulnerabilities v JOIN systems s ON s.id = v.system_id WHERE s.tenant_id = '$tenant'");
+$db->exec("DELETE FROM advisory_packages WHERE advisory_id LIKE 'CVE-2099-01%'");
+$db->exec("DELETE FROM advisories WHERE id LIKE 'CVE-2099-01%'");
+$db->exec('DELETE FROM lifecycle');
+$lc = json_decode((string) file_get_contents(__DIR__ . '/../../server/data/lifecycle.json'), true);
+$li = $db->prepare('INSERT INTO lifecycle (product, cycle, eol, latest, updated_at) VALUES (?,?,?,?,?)');
+foreach ($lc['products'] as $prod => $cycles) {
+    foreach ($cycles as $c) {
+        $li->execute([$prod, $c['cycle'], $c['eol'], $c['latest'], Util::sql()]);
+    }
+}
+foreach (['osv' => 48424, 'kev' => 1826, 'epss' => 47508, 'lifecycle' => 221] as $feed => $n) {
+    $db->prepare("INSERT INTO advisory_feeds (name, location, fetched_at, imported_at, records, status) VALUES (?,?,?,?,?, 'ok')
+                  ON DUPLICATE KEY UPDATE fetched_at = VALUES(fetched_at), imported_at = VALUES(imported_at), records = VALUES(records), status = 'ok', detail = NULL")
+        ->execute([$feed, LinTune\Domain\Advisories::FEEDS[$feed], $ago('2 hours'), $ago('2 hours'), $n]);
+}
+$advs = [
+    ['CVE-2099-0101', 'critical', 9.8, 1, 0.94310, 'Heap overflow in the TLS record parser allows remote code execution', 'openssl', '3.0.13-0ubuntu3.7', '4 days'],
+    ['CVE-2099-0102', 'high', 8.1, 1, 0.71200, 'Use after free in the HTTP/2 module allows a remote attacker to crash or take over the server', 'apache2', '2.4.58-1ubuntu8.10', '9 days'],
+    ['CVE-2099-0103', 'high', 7.8, 0, 0.00420, 'Race condition in the memory manager allows local privilege escalation', 'linux', '7.0.0-16.16', '6 days'],
+    ['CVE-2099-0104', 'medium', 6.5, 0, 0.00210, 'Crafted ZIP archives can write outside the target directory', 'unzip', null, '30 days'],
+    ['CVE-2099-0105', 'medium', 5.9, 0, 0.00150, 'Timing side channel in certificate verification', 'gnutls28', '3.8.3-1.1ubuntu3.4', '15 days'],
+    ['CVE-2099-0106', 'low', 3.3, 0, 0.00040, 'Denial of service through deeply nested documents', 'libxml2', '2.9.14+dfsg-1.3ubuntu3.3', '20 days'],
+    ['CVE-2099-0107', 'high', 7.5, 0, 0.01800, 'Request smuggling through malformed chunked encoding', 'nodejs', null, '25 days'],
+];
+$ai = $db->prepare('INSERT INTO advisories (id, summary, priority, cvss, published, modified, kev, kev_added, kev_flagged_at, epss, epss_percentile, first_imported_at, imported_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+$pi = $db->prepare('INSERT INTO advisory_packages (release_id, source, advisory_id, introduced, fixed, pro_fixed, fixed_at, notices) VALUES (?,?,?,?,?,?,?,?)');
+foreach ($advs as $i => [$cve, $pri, $cvss, $kev, $epss, $summary, $src, $fixed, $age]) {
+    $ai->execute([$cve, $summary, $pri, $cvss, $ago($age), $ago('1 day'), $kev, $kev ? gmdate('Y-m-d', strtotime('-2 days')) : null, $kev ? $ago('2 days') : null,
+                  $epss, min(0.99999, $epss * 1.05 + 0.3), $ago('40 days'), $ago('2 hours')]);
+    foreach (['24.04', '26.04'] as $rel) {
+        $pi->execute([$rel, $src, $cve, '0', $fixed, $src === 'unzip' ? '6.0-28ubuntu4.1+esm1' : null, $fixed ? $ago($age) : null, $fixed ? 'USN-99' . (10 + $i) . '-1' : null]);
+    }
+}
+$open = [
+    'web-slo-01' => [['CVE-2099-0101', 'openssl', '3.0.13-0ubuntu3.6', 'available', 1, '3 days'], ['CVE-2099-0102', 'apache2', '2.4.58-1ubuntu8.9', 'available', 1, '9 days'],
+                     ['CVE-2099-0104', 'unzip', '6.0-28ubuntu4', 'subscription', 0, null]],
+    'web-slo-02' => [['CVE-2099-0101', 'openssl', '3.0.13-0ubuntu3.6', 'available', 1, '3 days'], ['CVE-2099-0102', 'apache2', '2.4.58-1ubuntu8.9', 'available', 1, '9 days'],
+                     ['CVE-2099-0107', 'nodejs', '18.20.4-1nodesource1', 'none', 1, null], ['CVE-2099-0106', 'libxml2', '2.9.14+dfsg-1.3ubuntu3.2', 'available', 0, '20 days']],
+    'db-slo-01' => [['CVE-2099-0101', 'openssl', '3.0.13-0ubuntu3.6', 'available', 0, '3 days'], ['CVE-2099-0105', 'gnutls28', '3.8.3-1.1ubuntu3.3', 'available', 0, '15 days']],
+    'ws-dux-014' => [['CVE-2099-0103', 'linux', '7.0.0-14.14', 'available', 0, '6 days'], ['CVE-2099-0104', 'unzip', '6.0-28ubuntu4', 'subscription', 0, null],
+                     ['CVE-2099-0105', 'gnutls28', '3.8.3-1.1ubuntu3.3', 'available', 0, '15 days']],
+    'ws-dux-015' => [['CVE-2099-0103', 'linux', '7.0.0-14.14', 'available', 0, '6 days']],
+];
+$vi = $db->prepare('INSERT INTO system_vulnerabilities (system_id, advisory_id, source, installed, fixed, fix, exposed, first_seen, fix_since, last_seen, resolved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+$fixedOf = array_column($advs, 7, 0);
+foreach ($open as $host => $rows) {
+    $sysId = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = '$host'")->fetchColumn();
+    foreach ($rows as [$cve, $src, $inst, $fix, $exposed, $since]) {
+        $vi->execute([$sysId, $cve, $src, $inst, $fix === 'subscription' ? '6.0-28ubuntu4.1+esm1' : $fixedOf[$cve], $fix, $exposed, $ago('20 days'), $since ? $ago($since) : null, $ago('2 hours'), null]);
+    }
+    $db->prepare('UPDATE systems SET vulns_matched_at = ? WHERE id = ?')->execute([$ago('2 hours'), $sysId]);
+}
+// Flaws resolved lately, for the time to a running fix.
+foreach (['ws-soc-003' => [['CVE-2099-0101', '3 days', '2 days'], ['CVE-2099-0105', '15 days', '14 days']], 'ws-soc-004' => [['CVE-2099-0101', '3 days', '2 days']],
+          'web-slo-03' => [['CVE-2099-0102', '9 days', '8 days']], 'siem-slo-01' => [['CVE-2099-0106', '20 days', '19 days']]] as $host => $rows) {
+    $sysId = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = '$host'")->fetchColumn();
+    foreach ($rows as [$cve, $since, $resolved]) {
+        $src = array_column($advs, 6, 0)[$cve];
+        $vi->execute([$sysId, $cve, $src, 'old', $fixedOf[$cve], 'available', 0, $ago($since), $ago($since), $ago($resolved), $ago($resolved)]);
+    }
+    $db->prepare('UPDATE systems SET vulns_matched_at = ? WHERE id = ?')->execute([$ago('2 hours'), $sysId]);
+}
+$db->prepare('UPDATE tenants SET vuln_days_critical = 3, vuln_days_high = 7, vuln_days_medium = 30, vuln_days_low = 90 WHERE id = ?')->execute([$tenant]);
+// Software from outside the archive past its support, and one workstation's fuller report.
+foreach ([['web-slo-02', 'nodejs', '18.20.4-1nodesource1'], ['web-slo-03', 'php8.1-cli', '8.1.31-1+ubuntu26.04.1+deb.sury.org+1']] as [$host, $pkg, $ver]) {
+    $sysId = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = '$host'")->fetchColumn();
+    $db->prepare("INSERT INTO system_packages (system_id, name, arch, version, component, source, source_version) VALUES (?,?, 'amd64', ?, 'third-party', ?, ?)
+                  ON DUPLICATE KEY UPDATE version = VALUES(version), component = 'third-party'")->execute([$sysId, $pkg, $ver, $pkg, $ver]);
+}
+$wsId = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = 'ws-dux-014'")->fetchColumn();
+$f = json_decode((string) $db->query("SELECT facts FROM system_facts WHERE system_id = '$wsId'")->fetchColumn(), true) ?: [];
+$f['privileged']['listening'] = [['port' => 22, 'scope' => 'all', 'process' => 'sshd', 'exe' => '/usr/sbin/sshd', 'package' => 'openssh-server'],
+                                 ['port' => 631, 'scope' => 'local', 'process' => 'cupsd', 'exe' => '/usr/sbin/cupsd', 'package' => 'cups-daemon']];
+$f['privileged']['software'] = [['type' => 'snap', 'name' => 'firefox', 'version' => '146.0.1-1', 'path' => '/snap/firefox'],
+                                ['type' => 'snap', 'name' => 'thunderbird', 'version' => '140.6.0esr-1', 'path' => '/snap/thunderbird'],
+                                ['type' => 'pip', 'name' => 'requests', 'version' => '2.32.3', 'path' => '/usr/local/lib/python3.14/dist-packages/requests-2.32.3.dist-info'],
+                                ['type' => 'flatpak', 'name' => 'org.libreoffice.LibreOffice', 'version' => 'stable', 'path' => '/var/lib/flatpak/app/org.libreoffice.LibreOffice'],
+                                ['type' => 'unknown', 'name' => 'vpn-helper', 'path' => '/usr/local/bin/vpn-helper']];
+$f['privileged']['firmware'] = ['available' => true, 'devices' => [
+    ['id' => 'a1', 'name' => 'System Firmware', 'vendor' => 'Dell Inc.', 'version' => '1.24.0', 'updatable' => true, 'update' => '1.25.1'],
+    ['id' => 'a2', 'name' => 'UEFI dbx', 'vendor' => 'Linux Foundation', 'version' => '371', 'updatable' => true, 'update' => ''],
+    ['id' => 'a3', 'name' => 'Samsung SSD 990 PRO', 'vendor' => 'Samsung', 'version' => '4B2QJXD7', 'updatable' => true, 'update' => '']]];
+$db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 echo "seeded\n";

@@ -244,7 +244,8 @@ else:
                      '/users', '/users?filter=admins', '/users/' + st['alice_id'], '/users/' + st['bob_id'], '/user-groups', '/user-groups/' + st['ug'],
                      '/user-groups/' + st['sysadmin'], '/sudo-roles', '/approvals', '/alerts', '/health', '/security-keys', '/security-keys?status=lost',
                      '/breakglass/' + st['bg_id'], '/groups/' + st['all_systems'], '/applications', '/repositories', '/applications/' + st['apps']['e2e-hello'],
-                     '/systems/' + sid + '/applications', '/patching', '/patching/policies/' + st['patch_policies'][0], '/systems/' + sid + '/patching']:
+                     '/systems/' + sid + '/applications', '/patching', '/patching/policies/' + st['patch_policies'][0], '/systems/' + sid + '/patching',
+                     '/vulnerabilities', '/vulnerabilities?priority=high&kev=1', '/vulnerabilities/CVE-2099-0001', '/systems/' + sid + '/vulnerabilities']:
             s, h, _ = call(path); check('page ' + path, s == 200 and '<b>Warning</b>' not in h and '<b>Deprecated</b>' not in h, s)
         s, h, _ = call('/audit?verify=1'); check('audit chain verifies in the console', 'chain is intact' in h)
         s, h, _ = call('/systems/' + sid); check('inventory shown', 'Installed packages' in h and 'Ubuntu' in h)
@@ -604,6 +605,36 @@ else:
         s, h, hd = call('/patching/expedite', {'_csrf': csrf, 'packages': 'e2e-hello', 'target_type': 'system', 'system_id': sid, 'reason': 'Fixes a flaw found in testing'})
         check('an expedited update is asked for', s == 303)
         s, h, _ = call('/approvals'); check('and waits for a second administrator', 'Expedite e2e-hello' in h)
+    elif cmd == 'vulncheck':
+        s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
+        check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h
+              and h.index('CVE-2099-0001') < h.index('CVE-2099-0002') and 'exploited</span>' in h, s)
+        s, h, hd = call('/vulnerabilities?q=cve-2099-0001')
+        check('looking up a CVE goes straight to it', s == 303 and hd.get('Location') == '/vulnerabilities/CVE-2099-0001')
+        s, h, _ = call('/vulnerabilities/CVE-2099-0001')
+        check('an advisory lists the systems it affects, the fix and the notice that published it',
+              s == 200 and '/systems/' + sid + '/vulnerabilities' in h and '1.0-4' in h and 'USN-9990-1' in h and 'Yes, in CISA' in h)
+        s, h, _ = call('/vulnerabilities/CVE-1999-0001'); check('an advisory Ubuntu does not list here says so', s == 200 and 'do not mention' in h)
+        s, h, _ = call('/vulnerabilities/not-a-cve'); check('anything else is not found', s == 404)
+        s, h, _ = call('/systems/' + sid + '/vulnerabilities')
+        check('the system page shows its flaws, support, listeners and software outside the package database',
+              s == 200 and 'CVE-2099-0001' in h and 'e2e-unpackaged' in h and 'Listening on the network' in h and 'ends ' in h, s)
+        base = {'_csrf': csrf, 'critical': '20', 'high': '14', 'medium': '30', 'low': '90'}
+        s, h, _ = call('/vulnerabilities/policy', base); check('more than 14 days for a critical fix is refused', s == 400)
+        s, h, _ = call('/vulnerabilities/policy', {**base, 'critical': '7', 'high': '3'}); check('a severe flaw cannot be allowed longer than a lesser one', s == 400)
+        s, h, _ = call('/vulnerabilities/policy', {**base, 'critical': '3', 'high': '7'}); check('the time allowed is saved', s == 303)
+        s, h, _ = call('/alerts')
+        check('a new critical advisory is announced with the number of systems it affects', 'CVE-2099-0002 (critical) affects 1 system' in h)
+        check('the release reaching the end of its support is raised', 'whose support ends within 90 days' in h)
+    elif cmd == 'staged':
+        aid = st['apps']['e2e-extra']
+        s, h, _ = call('/applications/' + aid); csrf = field(h, '_csrf')
+        s, h, _ = call('/applications/' + aid + '/assignments', {'_csrf': csrf, 'target_type': 'tenant', 'intent': 'required', 'rollout': 'staged'})
+        check('a required application is assigned with a staged rollout', s == 303)
+        s, h, _ = call('/applications/' + aid); check('the assignment shows it is in the pilot ring', 'pilot ring</span>' in h)
+    elif cmd == 'stagedcheck':
+        s, h, _ = call('/applications/' + st['apps']['e2e-extra'])
+        check('the rollout is shown as released, with why', 'released</span>' in h and 'installed on all 1 pilot systems' in h)
     elif cmd == 'acknowledge':
         s, h, _ = call('/alerts'); csrf = field(h, '_csrf')
         ids = re.findall(r'action="/alerts/(\d+)/acknowledge"', h)

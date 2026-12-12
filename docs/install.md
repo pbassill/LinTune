@@ -308,7 +308,22 @@ Systems patch only under a patching policy. Under **Applications, Patching**, cr
 
 The first snapshot is taken as soon as a policy exists, and one each day after. Pilot systems install it in their window; once they have reported, the health gate promotes it, and the rest install it in theirs. If the gate halts a snapshot you are told; look at the pilot systems' patching pages, then promote it or leave it halted. The threshold of pilot failures the gate tolerates, 10 per cent, is a column of the tenant (`gate_failure_percent`).
 
-Systems need outbound HTTPS to `snapshot.ubuntu.com` as well as to the archive. Install `needrestart`, from Ubuntu's main component, on every system, so that services still running replaced code are found and restarted. Agents must be 0.7.0 or later to patch.
+Systems need outbound HTTPS to `snapshot.ubuntu.com` as well as to the archive. Install `needrestart`, from Ubuntu's main component, on every system, so that services still running replaced code are found and restarted, and `fwupd`, also in main, so that firmware is inventoried and updated in the window. Agents must be 0.7.0 or later to patch.
 
 For a fix that cannot wait, use **Expedite an update** on the patching page; a second administrator approves it under **Approvals**, and it is applied at each system's next check-in.
+
+## 14. Vulnerability management
+
+The advisory data is imported by `lintune-advisories.timer`, which the server package enables, four times a day. The first import reads the whole of Ubuntu's OSV archive, about 70 MB compressed, and takes a few minutes; later imports take only what changed. To run it at once:
+
+```
+sudo systemctl start lintune-advisories.service
+journalctl -u lintune-advisories.service
+```
+
+The server needs outbound HTTPS to `security-metadata.canonical.com`, `www.cisa.gov`, `epss.empiricalsecurity.com` and `endoflife.date`. For an installation without internet access, place the four files on the server by another route, keep them up to date, and name them in `/etc/lintune/worker.php` under `advisories` (`osv`, `kev`, `epss`, `lifecycle`); a feed given as a local path is imported whenever the file changes. The lifecycle file for an offline installation takes the form of `/usr/share/lintune/server/data/lifecycle.json`.
+
+The import keeps the releases 22.04, 24.04 and 26.04, and any other release the estate runs. Under **Applications, Vulnerabilities**, set the time allowed to apply a fix for each severity; Cyber Essentials allows at most 14 days for critical and high. Agents must be 0.8.0 or later to report source packages, listening services, software outside the package manager and firmware; systems with older agents are matched less precisely, by binary package names.
+
+To roll a required application out in stages, choose **Staged** when assigning it. Systems patching under a pilot policy receive it first; the rest install it in their windows once the pilots have it.
 

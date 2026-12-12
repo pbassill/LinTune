@@ -37,6 +37,11 @@ final class Events
         'patching.halted' => 'A snapshot did not pass the health gate',
         'patching.failing' => 'A system has failed to patch on consecutive days',
         'patching.restart_overdue' => 'A system is overdue a restart for its updates',
+        'application.rollout_halted' => 'A staged application rollout was halted',
+        'vulnerability.overdue' => 'A system has fixes outstanding beyond the time allowed',
+        'vulnerability.advisory' => 'A new advisory of high severity, or newly known to be exploited, affects systems',
+        'support.ending' => 'A system runs software whose support ends within 90 days',
+        'support.ended' => 'A system runs software that is no longer supported',
         'test' => 'Test notification',
     ];
     public const SEVERITIES = ['info' => 0, 'warning' => 1, 'critical' => 2];

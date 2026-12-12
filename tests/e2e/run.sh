@@ -378,6 +378,51 @@ worker; worker; F; /usr/sbin/lintune-agent applier-once
 expect "after the retention period a deleted person's account is removed from the system" "! getent passwd alice >/dev/null && [ \"\$(q \"select status from users where username='alice'\")\" = removed ]"
 expect "their home directory is kept, owned by root" "[ \"\$(stat -c '%U %a' /home/alice)\" = 'root 700' ]"
 
+echo "== vulnerabilities, end of support and staged rollout"
+# Advisory data from local files, as for an installation without internet access.
+FEEDS=/var/lib/lintune/feeds-e2e; . /etc/os-release; REL=$VERSION_ID
+python3 -I "$REPO/tests/e2e/feeds.py" $FEEDS $REL one
+sed -i "s#'dir' => '/var/lib/lintune/advisories',#'dir' => '/var/lib/lintune/advisories', 'osv' => '$FEEDS/osv.tar.xz', 'kev' => '$FEEDS/kev.json', 'epss' => '$FEEDS/epss.csv.gz', 'lifecycle' => '$FEEDS/lifecycle.json',#" /etc/lintune/worker.php
+adv() { runuser -u lintune-worker -- env LINTUNE_CONFIG=/etc/lintune/worker.php php $SRV/bin/lintune-advisories >/dev/null; }
+expect "advisory data is imported from local files" "adv && [ \"\$(q \"select concat(count(*), ':', sum(kev), ':', count(epss)) from advisories\")\" = 1:1:1 ]"
+expect "the fix is dated by the notice that published it" "[ \"\$(q \"select notices from advisory_packages where advisory_id='CVE-2099-0001' and release_id='$REL'\")\" = USN-9990-1 ]"
+# Fresh privileged facts and inventory from the 0.8 agent: source packages, listeners, software outside the package database.
+install -m 0755 /dev/null /usr/local/bin/e2e-unpackaged
+rm -f /var/lib/lintune/results/privileged-facts.json; /usr/sbin/lintune-agent applier-once
+q "UPDATE systems SET inventory_requested = 1 WHERE id = '$SID'"; F; worker
+# Raw output: the client otherwise escapes the JSON.
+FACTS="mysql -uroot -N -r lintune -e \"select facts from system_facts where system_id='$SID'\""
+expect "the inventory names source packages" "[ \"\$(q \"select source from system_packages where system_id='$SID' and name='libc6'\")\" = glibc ]"
+expect "the system is matched: e2e-hello has a flaw known to be exploited, fixed in a later version" \
+    "[ \"\$(q \"select concat(fix, ':', fixed) from system_vulnerabilities where system_id='$SID' and advisory_id='CVE-2099-0001' and resolved_at is null\")\" = available:1.0-4 ]"
+expect "listening services are traced to their packages" "$FACTS | jq -e '.privileged.listening[] | select(.package==\"apache2-bin\")' >/dev/null"
+expect "software outside the package database is found" "$FACTS | jq -e '.privileged.software[] | select(.type==\"unknown\" and .name==\"e2e-unpackaged\")' >/dev/null"
+expect "firmware is inventoried, or reported as not known" "$FACTS | jq -e '.privileged.firmware | has(\"available\")' >/dev/null"
+# The first import only marks where announcements start; an advisory arriving afterwards is announced.
+python3 -I "$REPO/tests/e2e/feeds.py" $FEEDS $REL two; touch -d '+1 minute' $FEEDS/osv.tar.xz
+expect "a later archive is imported for what changed in it" "adv && [ \"\$(q \"select count(*) from advisories\")\" = 2 ]"
+worker
+expect "the advisory present at the first import is not announced" "[ \"\$(q \"select count(*) from events where type='vulnerability.advisory' and subject_id='CVE-2099-0001'\")\" = 0 ]"
+unlimit; drive vulncheck "$SID" "$W"
+# The fix, by the expedited lane: once the fixed version runs, the flaw is resolved.
+newdeb 1.0-4
+unlimit; drive expedite "$SID" "$W"
+drive keyapprove "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once
+q "UPDATE systems SET inventory_requested = 1 WHERE id = '$SID'"; F; worker
+expect "once the fixed version is installed the flaw is resolved, and the time to fix measured" \
+    "[ \"\$(q \"select resolved_at is not null and fix_since is not null from system_vulnerabilities where system_id='$SID' and advisory_id='CVE-2099-0001'\")\" = 1 ]"
+expect "the flaw with no fix stays open" "[ \"\$(q \"select fix from system_vulnerabilities where system_id='$SID' and advisory_id='CVE-2099-0002' and resolved_at is null\")\" = none ]"
+# A staged rollout: the system patches under the pilot policy, so it receives the application first.
+unlimit; drive staged "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once
+expect "a staged rollout reaches the pilot ring first" "dpkg -s e2e-extra 2>/dev/null | grep -q 'Status: install ok installed'"
+q "UPDATE systems SET inventory_requested = 1 WHERE id = '$SID'"; F; worker
+expect "once every pilot system has it, the rollout is released" "[ \"\$(q \"select rollout_state from app_assignments where rollout='staged'\")\" = released ]"
+unlimit; drive stagedcheck "$SID" "$W"
+unlimit; drive appwithdraw "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+
 echo "== adopting an existing system in observe mode"
 drive observe "$SID" "$W"
 OT=$(jq -r .observe_token state.json)

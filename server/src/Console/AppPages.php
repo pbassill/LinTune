@@ -20,6 +20,8 @@ trait AppPages
         'app_created' => 'The application is in the catalogue. Assign it to systems to deploy it.',
         'app_saved' => 'The application has been saved. Systems it reaches receive the change at their next check-in.',
         'app_deleted' => 'The application has been removed from the catalogue.',
+        'rollout_released' => 'The rollout has been released. Systems beyond the pilot ring install it in their next maintenance window.',
+        'rollout_halted' => 'The rollout has been halted. Only pilot systems keep it.',
         'assigned' => 'The assignment has been made. Systems it reaches receive it at their next check-in.',
         'unassigned' => 'The assignment has been removed.',
         'repo_created' => 'The repository has been added. Systems are given it when an application they receive comes from it.',
@@ -38,6 +40,8 @@ trait AppPages
         $r->add('POST', '/applications/{id}/delete', fn($q, $p) => $this->appDelete($p['id']));
         $r->add('POST', '/applications/{id}/assignments', fn($q, $p) => $this->appAssign($p['id']));
         $r->add('POST', '/assignments/{id}/delete', fn($q, $p) => $this->appUnassign($p['id']));
+        $r->add('POST', '/assignments/{id}/release', fn($q, $p) => $this->appRollout($p['id'], true));
+        $r->add('POST', '/assignments/{id}/halt', fn($q, $p) => $this->appRollout($p['id'], false));
         $r->add('GET', '/repositories', fn() => $this->repoList());
         $r->add('POST', '/repositories', fn() => $this->repoCreate());
         $r->add('POST', '/repositories/{id}/delete', fn($q, $p) => $this->repoDelete($p['id']));
@@ -143,6 +147,16 @@ trait AppPages
         $this->gate('apps.manage', true);
         $app = $this->apps()->unassign($this->auth->admin, $id, $this->ip());
         return Response::redirect('/applications/' . $app . '?m=unassigned#assignments');
+    }
+
+    private function appRollout(string $id, bool $release): Response
+    {
+        $this->gate('apps.manage', true);
+        $st = $this->db->prepare('SELECT application_id FROM app_assignments WHERE id = ? AND tenant_id = ?');
+        $st->execute([$id, $this->auth->admin['tenant_id']]);
+        $app = $st->fetchColumn();
+        $this->apps()->decideRollout($this->auth->admin, $id, $release, $this->ip());
+        return Response::redirect('/applications/' . $app . '?m=' . ($release ? 'rollout_released' : 'rollout_halted') . '#assignments');
     }
 
     private function repoList(?string $error = null, int $status = 200): Response

@@ -178,6 +178,14 @@ func TestRestartWhenDue(t *testing.T) {
 	if !strings.HasPrefix(calls[len(calls)-1], "shutdown -r +15") {
 		t.Fatalf("a workstation with someone signed in is given a quarter of an hour: %v", calls)
 	}
+	// An urgent restart (a critical kernel flaw fixed by an installed
+	// kernel) is due at once, and a server takes it in its next window.
+	calls = nil
+	urgent := &resources.PatchPolicy{RebootDays: 7, Class: "server", RebootUrgent: true}
+	st = patchState{RebootSince: now.Add(-time.Hour)}
+	if !a.restartIfDue(&st, urgent, true) || len(calls) == 0 || !strings.HasPrefix(calls[0], "shutdown -r") {
+		t.Fatalf("an urgent restart waited for its seven days: %v", calls)
+	}
 	a.rebootCheck = func() bool { return false }
 	if !a.restartIfDue(&st, ws, false) || !st.RebootSince.IsZero() {
 		t.Fatal("restart debt not cleared once the restart happened")

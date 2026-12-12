@@ -13,9 +13,14 @@
       <tbody>
       <?php foreach ($assignments as $x): ?>
         <tr><td><?= e($x['target_type'] === 'tenant' ? 'Every system' : ($x['target_type'] === 'group' ? 'Group ' : 'System ') . $x['target_name']) ?><?= $x['target_type'] === 'group' ? ' <span class="small text-body-secondary">(priority ' . e($x['group_priority']) . ')</span>' : '' ?></td>
-        <td><?= Ui::intent($x['intent'], $x['mode']) ?></td>
+        <td><?= Ui::intent($x['intent'], $x['mode']) ?><?php if ($x['rollout'] === 'staged'): ?>
+          <div class="small mt-1"><span class="badge <?= match ($x['rollout_state']) { 'released' => 'text-bg-success', 'halted' => 'text-bg-danger', default => 'text-bg-info' } ?>"><?= e(match ($x['rollout_state']) { 'released' => 'released', 'halted' => 'halted', default => 'pilot ring' }) ?></span>
+          <span class="text-body-secondary"><?= e($x['rollout_detail'] ?? 'staged: pilot systems first, then the rest in their windows') ?></span></div><?php endif; ?></td>
         <td class="small"><?= e(implode(', ', $x['exclusion_names'])) ?: '—' ?></td>
-        <td class="text-end"><?php if ($auth->can('apps.manage')): ?><form method="post" action="/assignments/<?= e($x['id']) ?>/delete"><?= Ui::csrf($csrf) ?><button class="btn btn-sm btn-outline-danger" type="submit" data-confirm="Remove this assignment?">Remove</button></form><?php endif; ?></td></tr>
+        <td class="text-end"><?php if ($auth->can('apps.manage')): ?><div class="d-flex gap-1 justify-content-end">
+          <?php if ($x['rollout'] === 'staged' && $x['rollout_state'] !== 'released'): ?><form method="post" action="/assignments/<?= e($x['id']) ?>/release"><?= Ui::csrf($csrf) ?><button class="btn btn-sm btn-outline-success" type="submit">Release</button></form><?php endif; ?>
+          <?php if ($x['rollout'] === 'staged' && $x['rollout_state'] !== 'halted'): ?><form method="post" action="/assignments/<?= e($x['id']) ?>/halt"><?= Ui::csrf($csrf) ?><button class="btn btn-sm btn-outline-warning" type="submit">Halt</button></form><?php endif; ?>
+          <form method="post" action="/assignments/<?= e($x['id']) ?>/delete"><?= Ui::csrf($csrf) ?><button class="btn btn-sm btn-outline-danger" type="submit" data-confirm="Remove this assignment?">Remove</button></form></div><?php endif; ?></td></tr>
       <?php endforeach; ?>
       <?php if ($assignments === []): ?><tr><td colspan="4" class="text-body-secondary">Not assigned anywhere yet.</td></tr><?php endif; ?>
       </tbody>
@@ -31,9 +36,12 @@
         <div class="row g-2 mb-2">
           <div class="col-md-4"><label class="form-label" for="intent">Intent</label><select class="form-select" id="intent" name="intent"><?php foreach (Applications::INTENTS as $k => $v): ?><option value="<?= e($k) ?>"><?= e($v) ?></option><?php endforeach; ?></select></div>
           <div class="col-md-4"><label class="form-label" for="mode">Mode</label><select class="form-select" id="mode" name="mode"><option value="enforce">Enforce</option><option value="audit">Audit first</option></select></div>
+          <div class="col-md-4"><label class="form-label" for="rollout">Rollout</label><select class="form-select" id="rollout" name="rollout"><option value="immediate">At each system's next check-in</option><option value="staged">Staged: pilot ring first, then the rest in their windows</option></select></div>
+        </div>
+        <div class="row g-2 mb-2">
           <div class="col-md-4"><label class="form-label" for="exclusions">Except systems in</label><select class="form-select" id="exclusions" name="exclusions[]" multiple size="3"><?php foreach ($groups as $g): ?><option value="<?= e($g['id']) ?>"><?= e($g['name']) ?></option><?php endforeach; ?></select></div>
         </div>
-        <p class="form-text">Available applications appear in the self-service portal for people with an account on a workstation the assignment reaches.</p>
+        <p class="form-text">Available applications appear in the self-service portal for people with an account on a workstation the assignment reaches. A staged rollout applies to required applications: systems patching under a pilot policy install it first, and the rest follow in their maintenance windows once the pilots have it.</p>
         <button class="btn btn-primary" type="submit">Assign</button>
       </form>
     </div></div>
