@@ -347,6 +347,31 @@ expect "withdrawing the assignments withdraws the repository and LinTune's hold,
     "[ ! -e /etc/apt/sources.list.d/lintune-e2e.sources ] && ! apt-mark showhold | grep -x e2e-hello >/dev/null && dpkg -s e2e-hello 2>/dev/null | grep -q 'Status: install ok installed'"
 F
 
+echo "== daily patching"
+# A newer e2e-hello in the LinTune repository, which daily runs take alongside security updates.
+newdeb() { d=$W/debroot/e2e-hello; sed -i "s/^Version: .*/Version: $1/" $d/DEBIAN/control; mkdir -p $W/debs-$1; dpkg-deb --root-owner-group --build $d $W/debs-$1/ >/dev/null
+           "$REPO/packaging/deb/publish-repo.sh" "$W/debs-$1" /var/lib/lintune/repo "$KEYID" >/dev/null; }
+newdeb 1.0-2
+unlimit; drive patching "$SID" "$W"
+worker
+expect "the day's snapshot is taken" "[ \"\$(q \"select count(*) from patch_snapshots where state='pilot'\")\" = 1 ]"
+# An early snapshot of the archive, older than everything installed here, so that the run takes no updates from Ubuntu
+# and does not disturb this machine; the LinTune repository has no snapshots and is read as it is.
+q "UPDATE patch_snapshots SET snapshot = '20240501T000000Z'"; q "UPDATE systems SET desired_generation = desired_generation + 1 WHERE id = '$SID'"
+worker; F; /usr/sbin/lintune-agent applier-once
+expect "the manifest carries the patch policy, signed" "jq -r .manifest.payload /var/lib/lintune/spool/manifest.json | base64 -d | jq -e '.resources[] | select(.kind==\"patch_policy\") | .spec.snapshot==\"20240501T000000Z\"' >/dev/null"
+expect "the pilot patches in its window, from the snapshot it was given" "dpkg -s e2e-hello | grep -qx 'Version: 1.0-2' && jq -e '.[-1].status==\"succeeded\" and .[-1].snapshot==\"20240501T000000Z\"' /var/lib/lintune/results/patch-reports.json >/dev/null"
+expect "a second pass the same day changes nothing" "/usr/sbin/lintune-agent applier-once && [ \"\$(jq length /var/lib/lintune/results/patch-reports.json)\" = 1 ]"
+F; worker
+expect "the run reaches the server" "[ \"\$(q \"select concat(status, ':', upgraded) from patch_runs where system_id='$SID' order by id desc limit 1\")\" = succeeded:1 ]"
+unlimit; drive patchcheck "$SID" "$W"
+newdeb 1.0-3
+unlimit; drive expedite "$SID" "$W"
+drive keyapprove "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once
+expect "an approved expedited update is applied at once, outside the daily run" "dpkg -s e2e-hello | grep -qx 'Version: 1.0-3' && jq -e '.[-1].kind==\"expedite\"' /var/lib/lintune/results/patch-reports.json >/dev/null"
+F
+
 q "UPDATE users SET status='deleted', deleted_at = UTC_TIMESTAMP() - INTERVAL 40 DAY WHERE username='alice'"
 # The first run removes her from the directory, the second signs the manifest that says so.
 worker; worker; F; /usr/sbin/lintune-agent applier-once
