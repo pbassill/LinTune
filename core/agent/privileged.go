@@ -37,6 +37,11 @@ type PrivilegedFacts struct {
 	// The last login of each account in LinTune's ranges, in UTC, so that
 	// the server can find accounts nobody uses.
 	LastLogins map[string]time.Time `json:"last_logins"`
+	// The services listening on the network and their packages, software
+	// installed outside the package database, and firmware.
+	Listening []Listener      `json:"listening"`
+	Software  []OtherSoftware `json:"software"`
+	Firmware  *FirmwareFacts  `json:"firmware,omitempty"`
 }
 
 // sudoRules returns the non-comment lines of the sudoers policy, by file.
@@ -206,6 +211,19 @@ func CollectPrivilegedFacts(root string, now time.Time) PrivilegedFacts {
 	}
 }
 
+// collectBeyondPackages adds what the package database does not show.
+func collectBeyondPackages(pf *PrivilegedFacts, root string, run Runner) {
+	owners := dpkgOwners(root)
+	pf.Listening = listeners("/", owners)
+	pf.Software = otherSoftware(root, owners)
+	if run != nil {
+		pf.Firmware = firmwareFacts(run)
+	}
+	if pf.Listening == nil {
+		pf.Listening = []Listener{}
+	}
+}
+
 // refreshPrivilegedFacts rewrites the privileged facts file when it is
 // missing or older than the interval.
 func (a *Applier) refreshPrivilegedFacts() {
@@ -213,7 +231,13 @@ func (a *Applier) refreshPrivilegedFacts() {
 	if fi, err := os.Stat(path); err == nil && a.now().Sub(fi.ModTime()) < privilegedFactsInterval {
 		return
 	}
-	_ = a.writeShared(path, CollectPrivilegedFacts(a.p.Root, a.now()))
+	pf := CollectPrivilegedFacts(a.p.Root, a.now())
+	root := a.p.Root
+	if root == "" {
+		root = "/"
+	}
+	collectBeyondPackages(&pf, root, a.runner)
+	_ = a.writeShared(path, pf)
 }
 
 // privilegedGroups lists the members of sysadmin and the root-equivalent

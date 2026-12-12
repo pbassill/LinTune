@@ -372,6 +372,13 @@ type PatchPolicy struct {
 	// server waits for its window.
 	Class    string     `json:"class"`
 	Expedite []Expedite `json:"expedite,omitempty"`
+	// Firmware updates, through fwupd, are applied in the same window.
+	Firmware bool `json:"firmware,omitempty"`
+	// RebootUrgent brings a pending restart forward to the next window (a
+	// server) or the next opportunity (a workstation): the server sets it
+	// when the running kernel has a critical flaw, or one known to be
+	// exploited, that an installed kernel fixes.
+	RebootUrgent bool `json:"reboot_urgent,omitempty"`
 }
 
 var (
