@@ -49,6 +49,7 @@ lintune-rootkey endorse -roots ceremony/roots.json -root active -tenant acme -da
     -online-pub '<public key>' -share … -share … -share … -out keycert-acme.json
 lintune-rootkey ca-init -out ca
 lintune-rootkey ssh-ca-init -out ssh-user-ca-acme.key  # the tenant's SSH user authority
+lintune-rootkey escrow-init -out escrow-acme.key       # the tenant's break-glass escrow key
 lintune-rootkey server-cert -ca-cert ca/ca.pem -ca-key ca/ca.key -name agent.lintune.example.org -out tls
 lintune-rootkey trust-statement -roots ceremony/roots.json -ca-cert ca/ca.pem \
     -name agent.lintune.example.org -share … -share … -share … -out trust.json
@@ -61,6 +62,7 @@ After the ceremony:
 - Destroy the `shares` directory.
 - Note the active root's fingerprint from `roots.json`. It goes in the server's configuration and in every enrolment token.
 - Repeat the endorsement before its ninety days run out, because key certificates expire.
+- Keep `escrow-acme.key` for the signing service, which alone holds it, and put a copy under the same split custody as the root shares. Every system's break-glass password is sealed to it, so losing it loses them all; they would then have to be rotated, which happens at each system's next manifest once a new key is in place.
 - Keep `ssh-user-ca-acme.key` for the signing service, which alone holds it. Systems trust the public half, which the signing service publishes and LinTune delivers to them in their manifests.
 
 ## 3. Install the server
@@ -80,7 +82,8 @@ Place these files in `/etc/lintune/signer`, owned by `lintune-signer` with mode 
 - `ca.pem` and `ca.key`;
 - the online key;
 - the key certificate;
-- the SSH user authority's key, if the tenant is to have SSH certificates.
+- the SSH user authority's key, if the tenant is to have SSH certificates;
+- the escrow key, if the tenant is to have break-glass accounts.
 
 Then write `/etc/lintune/signer/signer.json`:
 
@@ -91,7 +94,8 @@ Then write `/etc/lintune/signer/signer.json`:
   "log": "/var/lib/lintune-signer/signing.log", "client_cert_days": 30,
   "tenants": { "acme": { "online_key": "/etc/lintune/signer/online-acme.key",
                          "keycert": "/etc/lintune/signer/keycert-acme.json",
-                         "ssh_user_ca": "/etc/lintune/signer/ssh-user-ca-acme.key" } } }
+                         "ssh_user_ca": "/etc/lintune/signer/ssh-user-ca-acme.key",
+                         "escrow_key": "/etc/lintune/signer/escrow-acme.key" } } }
 ```
 
 Start it with `sudo systemctl start lintune-signer`.
@@ -105,10 +109,10 @@ Copy `/usr/share/lintune/config/*.php` to `/etc/lintune/` and fill them in. `com
 | File | Owner | Mode | Holds |
 |:-----|:------|:-----|:------|
 | `common.php` | `root:root` | 0644 | Addresses, root fingerprint, sockets |
-| `console.php` | `root:lintune-console` | 0640 | Console database account, `secret_box_key` |
+| `console.php` | `root:lintune-console` | 0640 | Console database account, `secret_box_key`, WebAuthn addresses, attestation roots, the portal's one-time password public key |
 | `agent.php` | `root:lintune-agentapi` | 0640 | Agent API database account |
 | `worker.php` | `root:lintune-worker` | 0640 | Worker database account |
-| `portal.php` | `root:lintune-portal` | 0640 | Portal database account and its own `secret_box_key`, different from the console's |
+| `portal.php` | `root:lintune-portal` | 0640 | Portal database account, its own `secret_box_key` (different from the console's), WebAuthn addresses and `otp_secret_key` |
 | `admin.php` | `root:root` | 0600 | Schema and shell administration account |
 
 Then create the schema and grant each account its tables:
@@ -244,3 +248,37 @@ ssh-keygen -t ed25519-sk -O verify-required -O resident -C "alice-adm"
 They register the public half in the portal, and each working day collect a certificate there, valid for sixteen hours, and save it beside the key as `id_ed25519_sk-cert.pub`. `ssh alice-adm@server` then asks for the security key's PIN and a touch.
 
 The roles of console administrators now include **People administrator**, who manages people and user groups but cannot grant access to systems, create sudo roles or approve. Global administrators can do all of these.
+
+## 11. Security keys, workstation sign-in and the break-glass account
+
+**Configuration.** Security keys sign in by WebAuthn, which binds each registration to a host name. Set `webauthn` in `console.php` and `portal.php` to each one's host name (`rp_id`) and the full addresses it is reached at (`origins`), and do not change them afterwards: keys registered for one name do not work at another.
+
+Issuing needs an attestation root. Download Yubico's FIDO attestation root from Yubico's PKI page, check its fingerprint against the one Yubico publishes, and save it as `/etc/lintune/attestation-roots.pem` (mode 0644), or wherever `attestation_roots` in `console.php` points. LinTune ships none, and issues no key until one is pinned.
+
+For YubiKey one-time passwords at the portal, make a key pair and put each half where it belongs:
+
+```sh
+sudo php /usr/share/lintune/server/bin/lintune-admin otp-keypair
+```
+
+The public half goes in `console.php` as `portal_otp_public_key` and the secret half in `portal.php` as `otp_secret_key`. The console seals each key's one-time password secret to the portal at issue and keeps nothing it can read.
+
+**Issuing keys.** Under **Security keys**, set the lowest firmware you accept (5.7.0 unless you choose otherwise; YubiKeys older than that are affected by EUCLEAK). At the issuing station, plug in the key, read its serial number, model and firmware with `ykman info`, enter them, choose its holder, and press the button. The key proves it is genuine and is recorded. If you chose to programme its one-time password slot, run the command shown, once, with the key still plugged in. Issue two keys to each person where you can, one carried and one kept safe.
+
+**Workstation sign-in.** Workstations need `libpam-u2f`, which the specification approves by name from Ubuntu's universe component for every role, and `pamu2fcfg` to enrol keys; put both in the build. Mark each workstation's class on its page. People enrol their key in the portal: with the key plugged in to a LinTune workstation, they run
+
+```sh
+pamu2fcfg -o pam://lintune -i pam://lintune
+```
+
+and paste the line it prints. From the next check-in, every sign-in asks for a touch after the password. Once everyone has a key enrolled, turn on **Require a security key at every workstation sign-in**; until then, those without one sign in with their password alone. Someone who has left their key at home can be given up to a day without it on one workstation, from their page, with a second global administrator's approval.
+
+**Console and portal sign-in.** Each administrator registers a key on their profile, confirming with a code from their authenticator app; from then on the app is refused and the key is their second factor. People register their keys for the portal on their own page there. If an administrator loses every key, another global administrator can reset their second factor, or the shell can:
+
+```sh
+sudo php /usr/share/lintune/server/bin/lintune-admin reset-mfa acme alice
+```
+
+**The break-glass account.** Once the escrow key is in place, every system makes its break-glass account at its next check-in and deposits the sealed password. To retrieve one, open the system's page, give a reason and ask; a second global administrator approves under **Approvals**; the password is then shown once to the administrator who asked, who logs in as `breakglass` at the machine. It is changed four hours later, unless the tenant has chosen otherwise, or as soon as the account is used. Every retrieval raises a critical alert.
+
+**Leases and end dates.** Give a contractor an end date on their page. For laptops, set a lease on their system group: their accounts then stop working that many days after the laptop last reached LinTune, and start again when it checks in.

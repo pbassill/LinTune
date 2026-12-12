@@ -8,7 +8,7 @@ The design is set out in full in the [LinTune Design Specification, version 0.9]
 
 ## What it does today
 
-Version 0.4.0 covers the specification's foundations, the adoption and operation of an estate, and the first part of its identity phase. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
+Version 0.5.0 covers the specification's foundations, the adoption and operation of an estate, and its identity phase, with security keys throughout. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
 
 **Building and enrolling systems.** A zero-touch build turns a bare machine into an enrolled one with an Ubuntu autoinstall file; `lintune-bootstrap` enrols an installed one with a single command, after checking the server against the root key named in its token. Systems carry an inventory, labels, an asset record and group memberships, and existing systems can be adopted in observe mode, with a discovery report of what would change.
 
@@ -16,9 +16,17 @@ Version 0.4.0 covers the specification's foundations, the adoption and operation
 
 **Root for the sysadmin group alone.** Only administrative accounts (`alice-adm`, separate from `alice`) can join `sysadmin`, and only `sysadmin` can use sudo, through sudo roles that always ask for a password. Once a system has someone who can administer it, LinTune locks root, limits `su` to `sysadmin` and empties the groups that amount to root. Giving someone root needs a second administrator's approval.
 
-**SSH by security key.** Servers accept only short-lived certificates for keys held on a security key such as a YubiKey, for `sysadmin`, with the key's PIN and a touch at every login. Administrators collect a certificate each working day from the self-service portal.
+**SSH by security key.** Servers accept only short-lived certificates for keys held on a security key such as a YubiKey, for `sysadmin`, with the key's PIN and a touch at every login. Administrators collect a certificate each working day from the self-service portal, and servers refuse by name any key that has been withdrawn.
 
-**The self-service portal.** People set up their sign-in with a one-time enrolment code, then change or reset their own password with their authenticator or a recovery code. Administrators keep their keys and certificates there.
+**YubiKeys, issued and tracked.** Keys are issued at an issuing station in the console once they prove, by their attestation, that Yubico made them. LinTune records each key's serial number, model, firmware and holder, refuses firmware too old to trust, and names the keys affected by Yubico's advisories. A lost key is reported in the portal, and everything it held is withdrawn from every system at once.
+
+**A security key at every sign-in.** Workstations ask for a touch of the person's key after their password at the login screen, the screen lock, `su`, sudo and polkit, through `pam_u2f`. Console administrators and portal users sign in with their keys by WebAuthn; for an administrator the key replaces the authenticator app entirely. A YubiKey's one-time password also works in the portal. Someone who has left their key at home can be given a day without it on one workstation, with a second administrator's approval.
+
+**A break-glass account on every system.** Its password is made on the system and sealed to an escrow key that only the signing service holds. An administrator can see it once, with a reason and a second administrator's approval; every retrieval is a critical alert, and the password is changed soon afterwards.
+
+**Fixed terms and leases.** Contractors' accounts stop on their end date, and a lease makes accounts on a laptop stop working once it has been out of contact too long.
+
+**The self-service portal.** People set up their sign-in with a one-time enrolment code, then change or reset their own password with their authenticator or a recovery code. They enrol their YubiKeys for sign-in, and report one lost, there too. Administrators keep their SSH keys and certificates there.
 
 **Operating LinTune.** Alerts by email, Matrix or signed webhook; Prometheus metrics and a Nagios check; encrypted daily backups and a monthly restore drill that proves they can be used; an audit record whose hash chain anyone can verify.
 
@@ -38,6 +46,10 @@ The screenshots show invented demonstration data.
 | `sysadmin`, the only group that may become root | Sudo roles, always with a password |
 | ![Approvals](docs/images/console-approvals.png) | ![Alerts](docs/images/console-alerts.png) |
 | Approvals: root needs two administrators | Alerts, including privilege LinTune did not grant |
+| ![The security key register](docs/images/console-security-keys.png) | ![A person's keys and sign-in bypass](docs/images/console-person-keys.png) |
+| Security keys: issuing station, register and advisories | A person's keys, sign-in credentials and a bypass |
+| ![A system's break-glass account](docs/images/console-breakglass.png) | ![Security keys in the portal](docs/images/portal-security-keys.png) |
+| A system's sealed break-glass account and its retrievals | Keys in the portal: sign-in, computer sign-in, report lost |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |
 | The self-service portal for an administrator | Portal sign-in |
 | ![Dark theme](docs/images/console-people-dark.png) | ![VT100 theme](docs/images/console-overview-vt100.png) |
@@ -51,7 +63,7 @@ Manifests are signed by a separate signing service, not by the web application. 
 
 The server is PHP on Apache with MySQL, and Valkey (the open-source continuation of Redis, packaged in Ubuntu's main component) for short-lived state. It runs as three Apache instances under separate accounts: the agent API, the console, and the self-service portal, which may face the internet and holds the least. The agent, the signing service and the key tools are Go, depending only on the standard library and the Go project's own `golang.org/x/crypto` for SSH.
 
-Identity reaches systems as signed resources of five kinds (groups, accounts, sudo roles, the root policy and the SSH policy) whose rules are written once, in `core/resources`, and enforced both by the signing service before it signs and by the agent before it applies.
+Identity reaches systems as signed resources of seven kinds (groups, accounts, sudo roles, the root policy, the SSH policy, the sign-in policy and the break-glass account) whose rules are written once, in `core/resources`, and enforced both by the signing service before it signs and by the agent before it applies.
 
 ## Layout
 

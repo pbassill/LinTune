@@ -79,25 +79,39 @@ An agent that does not support a resource kind applies nothing from that manifes
 
 ### Identity resources
 
-This release defines five resource kinds, all concerned with who may log in and who may become root. Their rules are written once, in `core/resources`, and enforced twice: by the signing service, which refuses to sign a manifest carrying a resource that breaks them, and by the agent, which refuses to apply one. An agent applies them in the order below, so that every group exists before an account names it.
+This release defines seven resource kinds, all concerned with who may log in and who may become root. Their rules are written once, in `core/resources`, and enforced twice: by the signing service, which refuses to sign a manifest carrying a resource that breaks them, and by the agent, which refuses to apply one. An agent applies them in the order below, so that every group exists before an account names it.
 
 | Kind | Identifier | Specification |
 |:-----|:-----------|:--------------|
 | `group` | the group's name | `{"gid": 20010}`: an ID from 20000 to 64998, or 64999 for `sysadmin` and only for it |
-| `account` | the account's name | `{"uid", "full_name", "shell", "home", "state", "password_hash", "groups", "expires", "home_policy"}` |
+| `account` | the account's name | `{"uid", "full_name", "shell", "home", "state", "password_hash", "groups", "expires", "lease_days", "home_policy"}` |
 | `sudo_role` | the role's name | `{"group": "sysadmin", "commands": ["ALL" or absolute paths]}` |
 | `root_policy` | `root` | `{"allowed": {"<root-equivalent group>": ["<name>-adm", …]}}` |
-| `ssh_policy` | `sshd` | `{"trusted_user_ca_keys": ["ssh-ed25519 …"]}`, one to four authorities |
+| `ssh_policy` | `sshd` | `{"trusted_user_ca_keys": ["ssh-ed25519 …"], "revoked_keys": ["sk-ssh-ed25519@openssh.com …"]}`, one to four authorities and at most 5000 revoked keys |
+| `login_policy` | `pam` | `{"credentials": {"<account>": ["<pam_u2f credential>", …]}, "bypass": ["<account>", …], "require": false}` |
+| `breakglass` | `breakglass` | `{"escrow_key": "<X25519 public key, base64>", "rotation": 1}` |
 
 An account's `uid` lies from 20000 to 59999 for a person and from 60000 to 64998 for an administrative account, whose name ends in `-adm`. Its home is `/home/<name>`; its shell is one of the usual login shells; its `state` is `active`, `disabled` or `absent`. A disabled account is locked and expired, its processes ended and its scheduled jobs set aside, and enabling it restores them. An absent account is removed, and its home kept, owned by root with mode 0700, or deleted, as `home_policy` says. `password_hash` is a SHA-512, yescrypt, gost-yescrypt or scrypt crypt hash; without it the account has no password. Only an administrative account may be in `sysadmin`, and no account may be in a root-equivalent group (`sudo`, `admin`, `wheel`, `lxd`, `docker`, `libvirt`, `disk`, `kvm`). The agent never touches an account outside LinTune's ranges, and refuses to take over an existing account whose ID differs. It disables any account in LinTune's ranges that the manifest no longer lists.
 
 A sudo role becomes `/etc/sudoers.d/lintune-<role>`, checked with `visudo` before it is installed, granting the commands to `%sysadmin` with a password always asked for, a five-minute timestamp and session logging. LinTune's sudoers files for roles no longer listed are removed. The root policy locks root's password, lets only `sysadmin` use `su` (by `pam_wheel`), gives `sysadmin` the administrator's role in polkit, and removes from the root-equivalent groups everyone not named in `allowed`. The SSH policy writes the authorities and each active administrative account's principal, and an `sshd` drop-in that accepts only certificates for security-key types (`sk-ssh-ed25519` and `sk-ecdsa-sha2-nistp256`), only for `sysadmin`, with no password, keyboard-interactive or root login and no forwarding. `sshd -t` checks it before it takes effect, and it is withdrawn if the check fails.
+
+An account's `expires` is a date after which it stops working, for a person with a fixed term. Its `lease_days`, from 1 to 365, makes it stop working that many days after the system last checked in; the applier sets the account's expiry to the earlier of the two, and renews the lease each time the fetcher reports a successful check-in, at most once a minute. A system out of contact for longer than the lease refuses managed logins until it checks in again.
+
+The SSH policy's `revoked_keys` are written to `/etc/ssh/lintune_revoked_keys`, which the drop-in names in `RevokedKeys`, so that a key withdrawn centrally (its security key lost, or its owner gone) is refused even with a certificate that has not yet expired. The file is written, empty if need be, whenever the policy is applied.
+
+The login policy is sent only to workstations. The agent applies it only where `pam_u2f` is installed, and otherwise refuses it and reports why, so that nobody is locked out. It writes `credentials` to `/etc/lintune/u2f_keys`, one line per account in `pam_u2f`'s format (key handle, public key, algorithm, flags), with origin and application `pam://lintune` on every system so that one enrolment works at every desk. It keeps the group `lintune-u2f-bypass` to exactly the accounts in `bypass`. It writes a shared stack, `/etc/pam.d/lintune-u2f`, that skips accounts outside LinTune's ranges and those in the bypass group and otherwise requires `pam_u2f`, with `nouserok` unless `require` is true. It includes that stack after `common-auth` in `gdm-password`, `login`, `su`, `sudo` and `polkit-1`, refuses `sysadmin` at `gdm-password`, and makes `passwd` refuse managed accounts with a pointer to the portal. Every line it adds is marked `# LinTune`, and all are taken out again when a manifest no longer carries the policy.
+
+The break-glass resource makes the group and the account `breakglass`, ID 19999 for both, with a sudoers file of its own (`/etc/sudoers.d/lintune-breakglass`) granting it `ALL` with a password. When the account is first made, and whenever `rotation` rises, the applier makes a password of twenty-four random characters, sets it, and seals it to `escrow_key` as a libsodium sealed box (X25519, XSalsa20-Poly1305). It leaves the sealed password, the rotation and the time for the fetcher, which deposits it with `POST /agent/v1/escrow`. The password itself is never written down. The name `breakglass` is reserved: no account, group or sudo role may take it.
 
 The server sends `root_policy` and `ssh_policy` to a system only once someone can still administer it there: an active administrative account in `sysadmin` with a sudo role granted on that system. Until then LinTune manages the system's accounts and leaves root and SSH as it found them, and the console raises an `identity.no_admin` alert for the system.
 
 ### SSH user certificates
 
 The signing service holds an Ed25519 SSH certificate authority for each tenant that has one, made with `lintune-rootkey ssh-ca-init`, and publishes its public key in the trust response as `ssh_user_cas`. On `POST /v1/ssh-certificate` it issues a user certificate for a security-key public key only, naming one principal that must end in `-adm`, valid from five minutes ago for between one minute and one day, with the critical option `verify-required` and the extension `permit-pty` alone. Each certificate is written to the signing log. The LinTune server asks for sixteen hours, on behalf of an administrator who has signed in to the self-service portal with two factors; only the worker can reach the signing service.
+
+### Escrow
+
+A tenant may have an escrow key, an X25519 key pair made with `lintune-rootkey escrow-init` and held by the signing service, which publishes the public half in the trust response as `escrow_keys`. On `POST /v1/escrow/open`, with `{tenant, sealed, recipient, reference}`, the signing service opens a deposit sealed to that key and seals its contents again to `recipient`, a public key made for the one retrieval. It never returns the contents in the clear, and it writes each opening to the signing log as `escrow-open`. Only the worker asks, and only for a retrieval that a second global administrator has approved. The console keeps the recipient's secret half, encrypted, until the administrator who asked collects the password; then it is wiped.
 
 The protocol's acceptance and rejection rules are pinned by the conformance vectors described in [conformance.md](conformance.md).
 
@@ -142,6 +156,7 @@ All other calls present the agent's client certificate. The server accepts it on
 | `POST /agent/v1/inventory` | `{facts, packages: [{name, version, arch}]}` | `{ok}` |
 | `POST /agent/v1/report` | `{generation, status, detail, at, resources: [{kind, id, outcome, detail}]}` | `{ok}` |
 | `POST /agent/v1/certificate/renew` | `{csr_pem}` | `{certificate_pem}` |
+| `POST /agent/v1/escrow` | `{kind: "breakglass", rotation, sealed, created_at}` | `{ok}` |
 
 A report's `status` is `applied`, `observed`, `failed` or `refused`.
 
