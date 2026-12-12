@@ -34,6 +34,9 @@ final class Events
         'login_bypass.granted' => 'Someone may sign in without their security key',
         'security_key.vulnerable' => 'Issued security keys have firmware with a published flaw',
         'security_key.unattested' => 'Issued security keys have not proved they are genuine',
+        'patching.halted' => 'A snapshot did not pass the health gate',
+        'patching.failing' => 'A system has failed to patch on consecutive days',
+        'patching.restart_overdue' => 'A system is overdue a restart for its updates',
         'test' => 'Test notification',
     ];
     public const SEVERITIES = ['info' => 0, 'warning' => 1, 'critical' => 2];

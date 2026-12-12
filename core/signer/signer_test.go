@@ -288,21 +288,26 @@ func TestSoftwareAllowLists(t *testing.T) {
 	}
 	if rec := sign(repo(1), r("package", "hello", `{"state":"present"}`), r("package", "telnet", `{"state":"absent"}`),
 		r("snap", "code", `{"state":"present","channel":"latest/stable","classic":true}`), r("snap", "vlc", `{"state":"present"}`),
-		r("component_policy", "apt", `{"mode":"strict","allowed":["libpam-u2f"]}`)); rec.Code != 200 {
+		r("component_policy", "apt", `{"mode":"strict","allowed":["libpam-u2f"]}`),
+		r("patch_policy", "daily", `{"snapshot":"20261212T000000Z","window":{"days":[1,2,3,4,5],"start":"22:00","hours":4},"other_updates":"weekly","other_weekday":6,"restart_services":true,"reboot_days":7,"class":"server","expedite":[{"id":"0190f1a2-3b4c-7d5e-8f60-718293a4b5c6","packages":["openssl"],"snapshot":"20261212T093000Z"}]}`)); rec.Code != 200 {
 		t.Fatalf("allowed software refused: %d %s", rec.Code, rec.Body)
 	}
 	bad := map[string]protocol.Resource{
 		"a repository whose key the operator has not named": repo(2),
 		"a classic snap the operator has not named":         r("snap", "evil", `{"state":"present","classic":true}`),
-		"removing sudo":                  r("package", "sudo", `{"state":"absent"}`),
-		"removing the agent":             r("package", "lintune-agent", `{"state":"absent"}`),
-		"removing a kernel":              r("package", "linux-image-6.8.0-88-generic", `{"state":"absent"}`),
-		"a plain http repository":        r("apt_repository", "x", `{"uri":"http://repo.example.org","suites":["stable"],"components":["main"],"key":"`+base64.StdEncoding.EncodeToString(testKeyring(1))+`","priority":500}`),
-		"a repository outranking Ubuntu": r("apt_repository", "x", `{"uri":"https://repo.example.org","suites":["stable"],"components":["main"],"key":"`+base64.StdEncoding.EncodeToString(testKeyring(1))+`","priority":1001}`),
-		"repinning the Ubuntu archive":   r("apt_repository", "x", `{"uri":"https://gb.archive.ubuntu.com/ubuntu","suites":["noble"],"components":["main"],"key":"`+base64.StdEncoding.EncodeToString(testKeyring(1))+`","priority":500}`),
-		"a version with shell in it":     r("package", "hello", `{"state":"present","version":"1.0; rm -rf /"}`),
-		"an option as a package name":    r("package", "-o", `{"state":"present"}`),
-		"removing snapd":                 r("snap", "snapd", `{"state":"absent"}`),
+		"removing sudo":                    r("package", "sudo", `{"state":"absent"}`),
+		"removing the agent":               r("package", "lintune-agent", `{"state":"absent"}`),
+		"removing a kernel":                r("package", "linux-image-6.8.0-88-generic", `{"state":"absent"}`),
+		"a plain http repository":          r("apt_repository", "x", `{"uri":"http://repo.example.org","suites":["stable"],"components":["main"],"key":"`+base64.StdEncoding.EncodeToString(testKeyring(1))+`","priority":500}`),
+		"a repository outranking Ubuntu":   r("apt_repository", "x", `{"uri":"https://repo.example.org","suites":["stable"],"components":["main"],"key":"`+base64.StdEncoding.EncodeToString(testKeyring(1))+`","priority":1001}`),
+		"repinning the Ubuntu archive":     r("apt_repository", "x", `{"uri":"https://gb.archive.ubuntu.com/ubuntu","suites":["noble"],"components":["main"],"key":"`+base64.StdEncoding.EncodeToString(testKeyring(1))+`","priority":500}`),
+		"a version with shell in it":       r("package", "hello", `{"state":"present","version":"1.0; rm -rf /"}`),
+		"an option as a package name":      r("package", "-o", `{"state":"present"}`),
+		"removing snapd":                   r("snap", "snapd", `{"state":"absent"}`),
+		"a snapshot that is not an ID":     r("patch_policy", "daily", `{"snapshot":"latest","window":{"days":[1],"start":"22:00","hours":4},"other_updates":"weekly","reboot_days":7,"class":"server"}`),
+		"a restart put off for a year":     r("patch_policy", "daily", `{"snapshot":"20261212T000000Z","window":{"days":[1],"start":"22:00","hours":4},"other_updates":"weekly","reboot_days":365,"class":"server"}`),
+		"an option expedited as a package": r("patch_policy", "daily", `{"snapshot":"20261212T000000Z","window":{"days":[1],"start":"22:00","hours":4},"other_updates":"weekly","reboot_days":7,"class":"server","expedite":[{"id":"0190f1a2-3b4c-7d5e-8f60-718293a4b5c6","packages":["--force"],"snapshot":"20261212T000000Z"}]}`),
+		"a window of a week":               r("patch_policy", "daily", `{"snapshot":"20261212T000000Z","window":{"days":[1],"start":"22:00","hours":168},"other_updates":"weekly","reboot_days":7,"class":"server"}`),
 	}
 	for name, res := range bad {
 		if rec := sign(res); rec.Code == 200 {

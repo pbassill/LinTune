@@ -22,7 +22,7 @@ import (
 var SupportedKinds = map[string]bool{
 	resources.KindGroup: true, resources.KindAccount: true, resources.KindSudoRole: true,
 	resources.KindRootPolicy: true, resources.KindSSHPolicy: true,
-	resources.KindLoginPolicy: true, resources.KindBreakglass: true,
+	resources.KindLoginPolicy: true, resources.KindBreakglass: true, resources.KindPatchPolicy: true,
 }
 
 type applierState struct {
@@ -52,6 +52,8 @@ type Applier struct {
 	runner   Runner
 	// softwareRun runs package managers, which take longer than other tools.
 	softwareRun Runner
+	// rebootCheck replaces the check for a pending restart, in tests.
+	rebootCheck func() bool
 }
 
 // NewApplier loads the root-owned configuration and trust store.
@@ -113,8 +115,9 @@ func (a *Applier) Step() (*Result, error) {
 			_ = a.writeShared(a.p.ApplierStatus(), applierStatus{applierState: a.state, LastRejection: integrity.Error(), LastRejectionAt: a.now()})
 		} else if current.Generation == a.state.AppliedGeneration && !current.Observing() {
 			// The manifest in force: keep its account leases moving on as
-			// the system keeps checking in.
+			// the system keeps checking in, and patch when patching is due.
 			a.renewLeases(current.Resources)
+			a.patchTick(current.Resources)
 		}
 		return nil, nil
 	}
@@ -167,6 +170,9 @@ func (a *Applier) Step() (*Result, error) {
 		return nil, err
 	}
 	_ = a.writeShared(a.p.ApplierStatus(), applierStatus{applierState: a.state})
+	if res.Status != "refused" && !m.Observing() {
+		a.patchTick(m.Resources)
+	}
 	return res, nil
 }
 
@@ -290,6 +296,8 @@ func (a *Applier) apply(gen uint64, list []protocol.Resource) []ResourceResult {
 			login = true
 			changed, detail, err := id.applyLoginPolicy(v)
 			report(r, changed, detail, err)
+		case resources.PatchPolicy:
+			report(r, false, fmt.Sprintf("snapshot %s, window %s for %d hours", v.Snapshot, v.Window.Start, v.Window.Hours), nil)
 		case resources.Breakglass:
 			changed, detail, deposit, err := id.applyBreakglass(v, a.p.BreakglassState())
 			if err == nil && deposit != nil {

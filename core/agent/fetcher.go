@@ -38,6 +38,8 @@ type fetcherState struct {
 	ReportedResult uint64    `json:"reported_result"`
 	// Deposited is the creation time of the last escrow deposit made.
 	Deposited time.Time `json:"deposited"`
+	// PatchReported is the finish time of the last patching report sent.
+	PatchReported time.Time `json:"patch_reported"`
 }
 
 // FetcherStatus is published for the lintune command.
@@ -135,6 +137,9 @@ func (f *Fetcher) Cycle() error {
 	}
 	if err := f.depositEscrow(); err != nil {
 		return fmt.Errorf("escrow: %w", err)
+	}
+	if err := f.sendPatchReports(); err != nil {
+		return fmt.Errorf("patching report: %w", err)
 	}
 	if err := f.renewIfDue(); err != nil {
 		return fmt.Errorf("certificate renewal: %w", err)
@@ -319,4 +324,22 @@ func (f *Fetcher) Run(ctx context.Context) {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// sendPatchReports hands the server the patching runs it has not yet seen.
+func (f *Fetcher) sendPatchReports() error {
+	var reps []PatchReport
+	if err := readJSON(f.p.PatchReports(), &reps); err != nil {
+		return nil
+	}
+	for _, r := range reps {
+		if !r.Finished.After(f.state.PatchReported) {
+			continue
+		}
+		if err := f.c.do("POST", "/agent/v1/patching", r, nil); err != nil {
+			return err
+		}
+		f.state.PatchReported = r.Finished
+	}
+	return nil
 }

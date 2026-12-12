@@ -58,7 +58,7 @@ foreach ($systems as [$host, $class, $os, $ver, $seen, $g]) {
     $id = Util::uuid();
     $db->prepare("INSERT INTO systems (id, tenant_id, hostname, machine_id, status, class, os_pretty, os_version, kernel, agent_version, enrolled_at, approved_at,
                                        last_seen_at, last_inventory_at, inventory_requested, desired_generation, reported_generation)
-                  VALUES (?,?,?,?, 'active', ?,?,?,?, '0.6.0', ?,?,?,?, 0, 14, 14)")
+                  VALUES (?,?,?,?, 'active', ?,?,?,?, '0.7.0', ?,?,?,?, 0, 14, 14)")
         ->execute([$id, $tenant, $host, bin2hex(random_bytes(16)), $class, $os, $ver, $ver === '26.04' ? '7.0.0-14-generic' : '6.8.0-88-generic',
                    $ago('40 days'), $ago('40 days'), $ago($seen), $ago('2 hours')]);
     if ($g) {
@@ -273,4 +273,63 @@ if ((int) $db->query("SELECT COUNT(*) FROM applications WHERE tenant_id = '$tena
         }
     }
 }
+// Patching: policies, a week of snapshots, the runs of the last two, and an expedited update.
+$db->exec("DELETE FROM patch_assignments WHERE tenant_id = '$tenant'");
+$db->exec("DELETE FROM patch_policies WHERE tenant_id = '$tenant'");
+$db->exec("DELETE FROM patch_snapshots WHERE tenant_id = '$tenant'");
+$db->exec("DELETE FROM expedited_updates WHERE tenant_id = '$tenant'");
+$pol = function (string $name, string $stage, string $days, string $start, int $hours, string $desc) use ($db, $tenant, $actor, $ago): string {
+    $id = Util::uuid();
+    $db->prepare("INSERT INTO patch_policies (id, tenant_id, name, description, stage, window_days, window_start, window_hours, other_updates, other_weekday, restart_services,
+                  reboot_days_workstation, reboot_days_server, created_by, created_at) VALUES (?,?,?,?,?,?,?,?, 'weekly', 6, 1, 3, 7, ?, ?)")
+        ->execute([$id, $tenant, $name, $desc, $stage, $days, $start, $hours, $actor['id'], $ago('30 days')]);
+    return $id;
+};
+$pPilot = $pol('Pilot', 'pilot', '0,1,2,3,4,5,6', '12:00', 6, 'SOC workstations test each snapshot first');
+$pWs = $pol('Workstations', 'broad', '0,1,2,3,4,5,6', '12:00', 8, 'Every workstation, through the working day');
+$pSrv = $pol('Servers, nightly', 'broad', '1,2,3,4,5', '02:00', 3, 'Web and database servers, weeknights');
+$pa = $db->prepare('INSERT INTO patch_assignments (id, tenant_id, policy_id, target_type, target_id, exclusions, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)');
+$pa->execute([Util::uuid(), $tenant, $pPilot, 'group', $soc, '[]', $actor['id'], $ago('30 days')]);
+$pa->execute([Util::uuid(), $tenant, $pWs, 'group', $wsAll ?? (string) $db->query("SELECT id FROM system_groups WHERE tenant_id = '$tenant' AND kind = 'builtin_workstations'")->fetchColumn(), '[]', $actor['id'], $ago('30 days')]);
+$pa->execute([Util::uuid(), $tenant, $pSrv, 'tenant', null, '[]', $actor['id'], $ago('30 days')]);
+$db->prepare("UPDATE system_groups SET priority = 10 WHERE id = ?")->execute([$soc]);
+for ($d = 6; $d >= 0; $d--) {
+    $day = $now->modify("-$d days")->setTime(0, 0);
+    $sid = LinTune\Domain\Patching::snapshotId($day);
+    $state = $d === 0 ? 'pilot' : ($d === 3 ? 'halted' : 'promoted');
+    $detail = match (true) { $d === 0 => '', $d === 3 => '1 of 2 pilot systems healthy (ws-soc-004 has failed services)', default => '2 of 2 pilot systems healthy' };
+    $db->prepare('INSERT INTO patch_snapshots (tenant_id, snapshot, state, created_at, decided_at, gate_detail) VALUES (?,?,?,?,?,?)')
+        ->execute([$tenant, $sid, $state, Util::sql($day), $d === 0 ? null : Util::sql($day->modify('+18 hours')), $detail]);
+}
+$today = LinTune\Domain\Patching::snapshotId($now->setTime(0, 0));
+$yesterday = LinTune\Domain\Patching::snapshotId($now->modify('-1 day')->setTime(0, 0));
+$runs = [
+    'ws-soc-003' => [$today, 'succeeded', [['openssl', '3.0.13-0ubuntu3.6', '3.0.13-0ubuntu3.7', true], ['libssl3t64', '3.0.13-0ubuntu3.6', '3.0.13-0ubuntu3.7', true]], 3, ['ssh.service'], false],
+    'ws-soc-004' => [$today, 'succeeded', [['openssl', '3.0.13-0ubuntu3.6', '3.0.13-0ubuntu3.7', true], ['libssl3t64', '3.0.13-0ubuntu3.6', '3.0.13-0ubuntu3.7', true]], 3, [], false],
+    'ws-dux-014' => [$yesterday, 'succeeded', [['linux-image-generic', '6.8.0-88.89', '6.8.0-90.91', true], ['firefox', '146.0+build2', '146.0.1+build1', false]], 0, ['cups.service'], true],
+    'ws-dux-015' => [$yesterday, 'succeeded', [['linux-image-generic', '6.8.0-88.89', '6.8.0-90.91', true]], 1, [], true],
+    'web-slo-01' => [$yesterday, 'succeeded', [['apache2', '2.4.58-1ubuntu8.8', '2.4.58-1ubuntu8.9', true], ['libapache2-mod-php8.3', '8.3.6-0ubuntu0.24.04.5', '8.3.6-0ubuntu0.24.04.6', true]], 2, ['apache2.service'], false],
+    'web-slo-02' => [$yesterday, 'failed', [], 0, [], false],
+    'db-slo-01' => [$yesterday, 'succeeded', [['mysql-server-8.0', '8.0.44-0ubuntu0.24.04.1', '8.0.45-0ubuntu0.24.04.1', true]], 0, ['mysql.service'], false],
+];
+foreach ($runs as $host => [$snap, $status, $ups, $pending, $restarted, $reboot]) {
+    $sysId = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = '$host'")->fetchColumn();
+    if ($sysId === '') {
+        continue;
+    }
+    $fin = $now->modify('-' . ($snap === $today ? 2 : 20) . ' hours');
+    $rep = ['kind' => 'daily', 'snapshot' => $snap, 'status' => $status, 'started' => $fin->modify('-6 minutes')->format('c'), 'finished' => $fin->format('c'),
+            'upgraded' => array_map(fn($u) => ['name' => $u[0], 'from' => $u[1], 'to' => $u[2], 'security' => $u[3]], $ups), 'pending' => $pending,
+            'services_restarted' => $restarted, 'reboot_required' => $reboot, 'checks' => ['snaps refresh in the same window'],
+            'detail' => $status === 'failed' ? 'the upgrade failed: dpkg: error processing package docker-ce (--configure)' : ''];
+    $db->prepare("INSERT INTO patch_runs (system_id, kind, snapshot, started_at, finished_at, status, detail, upgraded, security, pending, failed_units, report, received_at)
+                  VALUES (?, 'daily', ?,?,?,?,?,?,?,?, 0, ?, ?)")
+        ->execute([$sysId, $snap, Util::sql($fin->modify('-6 minutes')), Util::sql($fin), $status, $rep['detail'], count($ups), count(array_filter($ups, fn($u) => $u[3])), $pending, json_encode($rep), Util::sql($fin)]);
+    $db->prepare('UPDATE systems SET last_patch_at = ?, patch_failures = ?, reboot_required = ?, reboot_due = ? WHERE id = ?')
+        ->execute([Util::sql($fin), $status === 'failed' ? 2 : 0, $reboot ? 1 : 0, $reboot ? Util::sql($fin->modify('+3 days')) : null, $sysId]);
+}
+$db->prepare("INSERT INTO expedited_updates (id, tenant_id, packages, target_type, target_id, reason, state, snapshot, requested_by, requested_at, approved_at, expires_at)
+              VALUES (?,?,?, 'tenant', NULL, ?, 'approved', ?, ?, ?, ?, ?)")
+    ->execute([Util::uuid(), $tenant, 'openssh-server openssh-client', 'Fix for a remotely exploitable flaw in the SSH server, exploited in the wild',
+               LinTune\Domain\Patching::snapshotId($now->modify('-2 days')), $actor['id'], $ago('2 days'), $ago('2 days'), Util::sql($now->modify('+5 days'))]);
 echo "seeded\n";

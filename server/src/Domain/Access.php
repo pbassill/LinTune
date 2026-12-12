@@ -27,6 +27,7 @@ final class Access
         'admin_account' => 'Give a person an administrative account in sysadmin',
         'sudo_grant' => 'Let sysadmin use a sudo role on a system group',
         'login_bypass' => 'Let a person sign in without their security key on one system, for a day at most',
+        'expedite' => 'Install named updates at once, outside the rings and the window',
         'breakglass_retrieval' => 'Release a system’s break-glass password',
         'enrolment_reset' => 'Give an enrolled person a new enrolment code, ending their sign-in',
         'admin_password_reset' => 'Clear an administrative account’s forgotten password',
@@ -272,9 +273,12 @@ final class Access
                     'enrolment_reset' => $result = ['code' => $dir->newEnrolmentCode($actor, (string) $payload['user_id'], $ip),
                                                     'user_id' => (string) $payload['user_id']],
                     'admin_password_reset' => $dir->clearAdminPassword($actor, (string) $payload['person_id'], $ip),
+                    'expedite' => (new Patching($this->db, $this->tenantId))->approveExpedite((string) $payload['expedite_id']),
                 };
             } elseif ($p['kind'] === 'breakglass_retrieval') {
                 (new Breakglass($this->db, $this->tenantId))->reject((string) $payload['retrieval_id']);
+            } elseif ($p['kind'] === 'expedite') {
+                (new Patching($this->db, $this->tenantId))->rejectExpedite((string) $payload['expedite_id']);
             }
             $this->db->prepare('UPDATE approvals SET state = ?, decided_by = ?, decided_at = ? WHERE id = ?')
                 ->execute([$approve ? 'approved' : 'rejected', $actor['id'], Util::sql(), $id]);

@@ -99,6 +99,14 @@ func main() {
 		if err := agent.SoftwareApply(p, os.Args[2], os.Args[3]); err != nil {
 			log.Fatal(err)
 		}
+	case "patch-apply":
+		// Started by the applier as a short-lived systemd unit; see agent/patching.go.
+		if len(os.Args) != 4 || os.Geteuid() != 0 {
+			log.Fatal("patch-apply is run by the applier, as root, with a plan and a result path")
+		}
+		if err := agent.PatchApply(p, os.Args[2], os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
 	case "version":
 		fmt.Println(agent.Version)
 	default:

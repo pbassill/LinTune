@@ -301,3 +301,14 @@ The repositories page shows, for each key, whether the signing service names it.
 **The component policy.** Under **Applications**, choose strict to install packages from main and restricted only, and list by name the universe packages you approve, such as `libpam-u2f` and the Nextcloud desktop client.
 
 Agents must be 0.6.0 or later to receive software; update them from the LinTune repository first.
+
+## 13. Patching
+
+Systems patch only under a patching policy. Under **Applications, Patching**, create at least two: a pilot policy for a handful of representative systems, and a broad policy for the rest, each with its maintenance window in UTC, the day for updates other than security updates, and the restart limits, three days for workstations and seven for servers unless you choose otherwise. Assign the broad policy to every system and the pilot policy to a pilot group; a system patches under the policy assigned most specifically to it.
+
+The first snapshot is taken as soon as a policy exists, and one each day after. Pilot systems install it in their window; once they have reported, the health gate promotes it, and the rest install it in theirs. If the gate halts a snapshot you are told; look at the pilot systems' patching pages, then promote it or leave it halted. The threshold of pilot failures the gate tolerates, 10 per cent, is a column of the tenant (`gate_failure_percent`).
+
+Systems need outbound HTTPS to `snapshot.ubuntu.com` as well as to the archive. Install `needrestart`, from Ubuntu's main component, on every system, so that services still running replaced code are found and restarted. Agents must be 0.7.0 or later to patch.
+
+For a fix that cannot wait, use **Expedite an update** on the patching page; a second administrator approves it under **Approvals**, and it is applied at each system's next check-in.
+

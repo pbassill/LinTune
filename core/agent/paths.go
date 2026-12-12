@@ -44,6 +44,12 @@ func (p Paths) CertFile() string      { return filepath.Join(p.FetcherDir(), "ce
 func (p Paths) FetcherState() string  { return filepath.Join(p.FetcherDir(), "state.json") }
 func (p Paths) SpoolManifest() string { return filepath.Join(p.SpoolDir(), "manifest.json") }
 
+// PatchState is the applier's record of patching.
+func (p Paths) PatchState() string { return filepath.Join(p.ApplierDir(), "patch.json") }
+
+// PatchReports holds the latest patching runs, for the fetcher to send.
+func (p Paths) PatchReports() string { return filepath.Join(p.ResultsDir(), "patch-reports.json") }
+
 // SoftwareHolds lists the packages LinTune itself has held.
 func (p Paths) SoftwareHolds() string { return filepath.Join(p.ApplierDir(), "holds.json") }
 func (p Paths) ApplierState() string  { return filepath.Join(p.ApplierDir(), "state.json") }

@@ -18,6 +18,9 @@
 #   drive.py appcheck <sid>        the effective policy and what the agent reported
 #   drive.py selfservice <sid>     a person installs, and later removes, an available application in the portal
 #   drive.py appwithdraw <sid>     every assignment is withdrawn
+#   drive.py patching <sid>        patching policies, a pilot and a broad ring
+#   drive.py patchcheck <sid>      the run reported and the health gate's decision
+#   drive.py expedite <sid>        an update that cannot wait is asked for
 import base64, hashlib, hmac, http.cookiejar, json, re, ssl, struct, sys, time, urllib.error, urllib.parse, urllib.request
 
 WORK = sys.argv[2] if sys.argv[1] == 'setup' else sys.argv[3]
@@ -34,7 +37,7 @@ failures = []
 
 def call(path, data=None):
     try:
-        r = op.open(BASE + path, urllib.parse.urlencode(data).encode() if data is not None else None)
+        r = op.open(BASE + path, urllib.parse.urlencode(data, doseq=True).encode() if data is not None else None)
         return r.status, r.read().decode(), r.headers
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode(), e.headers
@@ -241,7 +244,7 @@ else:
                      '/users', '/users?filter=admins', '/users/' + st['alice_id'], '/users/' + st['bob_id'], '/user-groups', '/user-groups/' + st['ug'],
                      '/user-groups/' + st['sysadmin'], '/sudo-roles', '/approvals', '/alerts', '/health', '/security-keys', '/security-keys?status=lost',
                      '/breakglass/' + st['bg_id'], '/groups/' + st['all_systems'], '/applications', '/repositories', '/applications/' + st['apps']['e2e-hello'],
-                     '/systems/' + sid + '/applications']:
+                     '/systems/' + sid + '/applications', '/patching', '/patching/policies/' + st['patch_policies'][0], '/systems/' + sid + '/patching']:
             s, h, _ = call(path); check('page ' + path, s == 200 and '<b>Warning</b>' not in h and '<b>Deprecated</b>' not in h, s)
         s, h, _ = call('/audit?verify=1'); check('audit chain verifies in the console', 'chain is intact' in h)
         s, h, _ = call('/systems/' + sid); check('inventory shown', 'Installed packages' in h and 'Ubuntu' in h)
@@ -577,6 +580,30 @@ else:
         s, h, _ = call('/applications'); csrf = field(h, '_csrf')
         call('/applications/policy', {'_csrf': csrf, 'mode': 'open', 'exceptions': ''})
         s, h, _ = call('/repositories'); check('a repository in use cannot be removed', 'disabled title="Applications come from it"' in h)
+    elif cmd == 'patching':
+        s, h, _ = call('/patching'); csrf = field(h, '_csrf'); check('the patching page renders', s == 200 and 'Snapshots and the health gate' in h)
+        base = {'_csrf': csrf, 'window_start': '00:00', 'window_hours': '24', 'other_updates': 'weekly', 'other_weekday': '6', 'reboot_days_workstation': '3', 'reboot_days_server': '7'}
+        s, h, _ = call('/patching/policies', {**base, 'name': 'No days', 'stage': 'broad'}); check('a window needs a day', s == 400)
+        s, h, _ = call('/patching/policies', {**base, 'name': 'Long', 'stage': 'broad', 'days[]': ['1'], 'reboot_days_server': '90'}); check('a restart cannot be put off for months', s == 400)
+        s, h, hd = call('/patching/policies', {**base, 'name': 'Pilot', 'stage': 'pilot', 'days[]': [str(d) for d in range(7)], 'description': 'Tests each snapshot first'})
+        pilot = hd.get('Location', '').split('/')[3].split('?')[0]; check('a pilot policy is created', s == 303 and len(pilot) == 36)
+        s, h, hd = call('/patching/policies', {**base, 'name': 'Everyone else', 'stage': 'broad', 'days[]': ['1', '2', '3', '4', '5'], 'window_start': '02:00', 'window_hours': '4', 'restart_services': '1'})
+        broad = hd.get('Location', '').split('/')[3].split('?')[0]; check('a broad policy is created', s == 303)
+        check('the pilot policy is assigned to the system', call('/patching/policies/' + pilot + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid})[0] == 303)
+        check('the broad policy to every system', call('/patching/policies/' + broad + '/assignments', {'_csrf': csrf, 'target_type': 'tenant'})[0] == 303)
+        check('a target has one policy', call('/patching/policies/' + broad + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid})[0] == 409)
+        st['patch_policies'] = [pilot, broad]
+    elif cmd == 'patchcheck':
+        s, h, _ = call('/patching')
+        check('the snapshot passed the health gate and was promoted', 'Promoted</span>' in h and '1 of 1 pilot system healthy' in h, re.findall(r'<td class="small">[^<]*</td>', h)[:3])
+        s, h, _ = call('/systems/' + sid + '/patching')
+        check('the run is reported, with the update from the LinTune repository', 'Daily run' in h and 'e2e-hello 1.0-1 → 1.0-2' in h)
+    elif cmd == 'expedite':
+        s, h, _ = call('/patching'); csrf = field(h, '_csrf')
+        s, h, _ = call('/patching/expedite', {'_csrf': csrf, 'packages': '--force-yes', 'target_type': 'tenant', 'reason': 'test'}); check('an option is not a package', s == 400)
+        s, h, hd = call('/patching/expedite', {'_csrf': csrf, 'packages': 'e2e-hello', 'target_type': 'system', 'system_id': sid, 'reason': 'Fixes a flaw found in testing'})
+        check('an expedited update is asked for', s == 303)
+        s, h, _ = call('/approvals'); check('and waits for a second administrator', 'Expedite e2e-hello' in h)
     elif cmd == 'acknowledge':
         s, h, _ = call('/alerts'); csrf = field(h, '_csrf')
         ids = re.findall(r'action="/alerts/(\d+)/acknowledge"', h)
