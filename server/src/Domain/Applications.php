@@ -347,6 +347,11 @@ final class Applications
         $f = $this->appFields($in, $a);
         $this->db->prepare('UPDATE applications SET name = ?, publisher = ?, description = ?, repository_id = ?, version = ?, hold = ?, channel = ?, classic = ? WHERE id = ?')
             ->execute([$f['name'], $f['publisher'], $f['description'], $f['repository_id'], $f['version'], $f['hold'], $f['channel'], $f['classic'], $id]);
+        if ((string) $f['version'] !== (string) $a['version'] || (string) $f['channel'] !== (string) $a['channel']) {
+            // A new version goes through its staged rollout again, pilots first.
+            $this->db->prepare("UPDATE app_assignments SET rollout_state = 'pilot', rollout_since = ?, rollout_detail = NULL WHERE application_id = ? AND rollout = 'staged'")
+                ->execute([Util::sql(), $id]);
+        }
         $this->audit($actor, 'application.changed', 'application', $id, array_diff_assoc(array_map('strval', $f), array_map('strval', array_intersect_key($a, $f))), $ip);
         Identity::touch($this->db, $this->tenantId);
     }
@@ -431,12 +436,14 @@ final class Applications
         if ((int) $dup->fetchColumn() > 0) {
             throw new HttpError(409, 'This application is already assigned to that target. Remove that assignment to change it.');
         }
+        $staged = ($in['rollout'] ?? 'immediate') === 'staged' && $intent === 'required';
         $id = Util::uuid();
-        $this->db->prepare('INSERT INTO app_assignments (id, tenant_id, application_id, target_type, target_id, intent, mode, exclusions, created_by, created_at)
-                            VALUES (?,?,?,?,?,?,?,?,?,?)')
-            ->execute([$id, $this->tenantId, $appId, $type, $target, $intent, $mode, json_encode($excl), $actor['id'], Util::sql()]);
+        $this->db->prepare('INSERT INTO app_assignments (id, tenant_id, application_id, target_type, target_id, intent, mode, exclusions, created_by, created_at,
+                            rollout, rollout_state, rollout_since) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$id, $this->tenantId, $appId, $type, $target, $intent, $mode, json_encode($excl), $actor['id'], Util::sql(),
+                       $staged ? 'staged' : 'immediate', $staged ? 'pilot' : null, $staged ? Util::sql() : null]);
         $this->audit($actor, 'application.assigned', 'application', $appId,
-            ['target' => $type . ($target ? ':' . $target : ''), 'intent' => $intent, 'mode' => $mode, 'exclusions' => $excl], $ip);
+            ['target' => $type . ($target ? ':' . $target : ''), 'intent' => $intent, 'mode' => $mode, 'exclusions' => $excl, 'rollout' => $staged ? 'staged' : 'immediate'], $ip);
         Identity::touch($this->db, $this->tenantId);
         return $id;
     }
@@ -587,14 +594,14 @@ final class Applications
     }
 
     /** The software resources for one system's manifest. */
-    public static function build(array $t, string $systemId, array $groupIds): array
+    public static function build(array $t, string $systemId, array $groupIds, ?array $ctx = null): array
     {
         $res = [];
         $repos = [];
         foreach (self::resolve($t, $systemId, $groupIds) as $appId => $r) {
             $a = $t['apps'][$appId] ?? null;
             $state = $a ? self::wanted($t, $systemId, $appId, $r['winner']['intent']) : null;
-            if ($state === null) {
+            if ($state === null || ($a !== null && $ctx !== null && !self::rolledOut($r['winner'], $a, $state, $ctx))) {
                 continue;
             }
             $audit = $r['winner']['mode'] === 'audit';
@@ -655,6 +662,203 @@ final class Applications
             $out[] = ['kind' => 'apt_repository', 'id' => $name, 'spec' => $spec];
         }
         return array_merge($out, array_values($res));
+    }
+
+    /**
+     * Whether a staged assignment has reached this system yet. Pilot systems
+     * (those patching under a pilot policy) receive it at once; the rest once
+     * it is released, and then in their maintenance window. Where it is
+     * already installed at the version asked for, it is always kept, so that
+     * leaving the window changes nothing.
+     *
+     * @param array{pilot: bool, open: ?bool, installed: array<string, string>, snaps: array<string, bool>} $ctx
+     */
+    public static function rolledOut(array $x, array $a, string $state, array $ctx): bool
+    {
+        if (($x['rollout'] ?? 'immediate') !== 'staged' || $state !== 'present') {
+            return true;
+        }
+        $have = $a['kind'] === 'deb'
+            ? isset($ctx['installed'][$a['package']]) && ($a['version'] === '' || $ctx['installed'][$a['package']] === $a['version'])
+            : isset($ctx['snaps'][$a['package']]);
+        if ($have || $ctx['pilot']) {
+            return true;
+        }
+        return $x['rollout_state'] === 'released' && $ctx['open'] !== false;
+    }
+
+    /**
+     * Moves staged rollouts on: released once every pilot system it reaches
+     * has it installed, halted when one reports failing to install it, and
+     * decided after a day by the share of pilots that have not. With no pilot
+     * systems it is released after a day. Returns the systems whose window
+     * has just opened with something released waiting for them.
+     */
+    public static function rollout(PDO $db, string $tenantId, array $patchT): array
+    {
+        $st = $db->prepare("SELECT x.*, a.kind, a.package, a.version, a.name FROM app_assignments x JOIN applications a ON a.id = x.application_id
+                             WHERE x.tenant_id = ? AND x.rollout = 'staged'");
+        $st->execute([$tenantId]);
+        $staged = $st->fetchAll();
+        if ($staged === []) {
+            return [];
+        }
+        $t = self::load($db, $tenantId);
+        $sys = $db->prepare("SELECT id, class FROM systems WHERE tenant_id = ? AND status = 'active'");
+        $sys->execute([$tenantId]);
+        $systems = $sys->fetchAll();
+        $threshold = (int) ($db->query('SELECT gate_failure_percent FROM tenants WHERE id = ' . $db->quote($tenantId))->fetchColumn() ?: 10);
+        $now = time();
+        $events = new Events($db);
+        $halted = array_column(array_filter($staged, fn($x) => $x['rollout_state'] === 'halted'), 'application_id');
+        $reach = [];   // assignment id => [system id => pilot?]
+        $opened = [];
+        foreach ($systems as $s) {
+            $groups = Identity::systemGroupsOf($db, $tenantId, $s['id'], $s['class']);
+            $pol = Patching::resolve($patchT, $s['id'], $groups);
+            $pilot = $pol !== null && $pol['policy']['stage'] === 'pilot';
+            foreach (self::resolve($t, $s['id'], $groups) as $r) {
+                if (($r['winner']['rollout'] ?? '') === 'staged') {
+                    $reach[$r['winner']['id']][$s['id']] = $pilot;
+                    if (!$pilot && $r['winner']['rollout_state'] === 'released' && $pol !== null
+                        && Patching::windowOpen($pol['policy'], $now) && !Patching::windowOpen($pol['policy'], $now - 90)) {
+                        $opened[$s['id']] = true;
+                    }
+                }
+            }
+        }
+        foreach ($staged as $x) {
+            if ($x['rollout_state'] !== 'pilot') {
+                continue;
+            }
+            $pilots = array_keys(array_filter($reach[$x['id']] ?? [], fn($p) => $p));
+            $age = $now - strtotime((string) $x['rollout_since'] . ' UTC');
+            $have = 0;
+            $failed = [];
+            foreach ($pilots as $sid) {
+                if (self::installedOn($db, $sid, $x)) {
+                    $have++;
+                } elseif (self::failedOn($db, $sid, $x)) {
+                    $failed[] = $sid;
+                }
+            }
+            $decision = null;
+            if ($failed !== []) {
+                $decision = ['halted', count($failed) . ' of ' . count($pilots) . ' pilot systems failed to install it'];
+            } elseif ($pilots !== [] && $have === count($pilots)) {
+                $decision = ['released', 'installed on all ' . count($pilots) . ' pilot systems'];
+            } elseif ($age >= 86400) {
+                $missing = count($pilots) - $have;
+                $decision = $pilots === [] ? ['released', 'no pilot system: released after a day']
+                    : ($missing * 100 > $threshold * count($pilots) ? ['halted', "{$missing} of " . count($pilots) . ' pilot systems had not installed it after a day']
+                                                                     : ['released', "installed on {$have} of " . count($pilots) . ' pilot systems after a day']);
+            }
+            if ($decision === null) {
+                continue;
+            }
+            $db->prepare('UPDATE app_assignments SET rollout_state = ?, rollout_detail = ? WHERE id = ?')->execute([$decision[0], $decision[1], $x['id']]);
+            if ($decision[0] === 'halted') {
+                $halted[] = $x['application_id'];
+                $events->raise($tenantId, 'application.rollout_halted', 'warning', 'application', $x['application_id'],
+                    "The rollout of {$x['name']} has been halted: {$decision[1]}.");
+            }
+            // Released: systems whose window is open receive it at once.
+            foreach (array_keys($reach[$x['id']] ?? []) as $sid) {
+                $opened[$sid] = true;
+            }
+        }
+        $events->clearExcept($tenantId, 'application.rollout_halted', array_values(array_unique($halted)));
+        return array_keys($opened);
+    }
+
+    /** Whether a tenant has any staged assignment, so that the compiler need only then work out each system's context. */
+    public static function hasStaged(array $t): bool
+    {
+        foreach ($t['assignments'] as $list) {
+            foreach ($list as $x) {
+                if (($x['rollout'] ?? 'immediate') === 'staged') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** What rolledOut() needs to know of one system. */
+    public static function stagedContext(PDO $db, array $t, array $patchT, string $systemId, array $groupIds): array
+    {
+        $pol = Patching::resolve($patchT, $systemId, $groupIds);
+        $names = [];
+        foreach ($t['assignments'] as $appId => $list) {
+            foreach ($list as $x) {
+                if (($x['rollout'] ?? '') === 'staged' && isset($t['apps'][$appId]) && $t['apps'][$appId]['kind'] === 'deb') {
+                    $names[] = $t['apps'][$appId]['package'];
+                }
+            }
+        }
+        $installed = [];
+        if ($names !== []) {
+            $st = $db->prepare('SELECT name, version FROM system_packages WHERE system_id = ? AND name IN (' . implode(',', array_fill(0, count($names), '?')) . ')');
+            $st->execute([$systemId, ...$names]);
+            $installed = array_column($st->fetchAll(), 'version', 'name');
+        }
+        return ['pilot' => $pol !== null && $pol['policy']['stage'] === 'pilot', 'open' => $pol === null ? null : Patching::windowOpen($pol['policy'], time()),
+                'installed' => $installed, 'snaps' => self::snapsOn($db, $systemId)];
+    }
+
+    private static function installedOn(PDO $db, string $systemId, array $x): bool
+    {
+        if ($x['kind'] === 'deb') {
+            $st = $db->prepare('SELECT version FROM system_packages WHERE system_id = ? AND name = ? LIMIT 1');
+            $st->execute([$systemId, $x['package']]);
+            $v = $st->fetchColumn();
+            return $v !== false && ($x['version'] === '' || $v === $x['version']);
+        }
+        return isset(self::snapsOn($db, $systemId)[$x['package']]);
+    }
+
+    /** Snaps installed, from what the applier reported of software outside the package database. */
+    public static function snapsOn(PDO $db, string $systemId): array
+    {
+        $st = $db->prepare('SELECT facts FROM system_facts WHERE system_id = ?');
+        $st->execute([$systemId]);
+        $f = json_decode((string) ($st->fetchColumn() ?: '{}'), true) ?: [];
+        $out = [];
+        foreach ((array) ($f['privileged']['software'] ?? []) as $o) {
+            if (is_array($o) && ($o['type'] ?? '') === 'snap') {
+                $out[(string) $o['name']] = true;
+            }
+        }
+        return $out;
+    }
+
+    private static function failedOn(PDO $db, string $systemId, array $x): bool
+    {
+        $st = $db->prepare('SELECT result FROM reports WHERE system_id = ? ORDER BY id DESC LIMIT 1');
+        $st->execute([$systemId]);
+        $last = json_decode((string) $st->fetchColumn(), true);
+        $kind = $x['kind'] === 'deb' ? 'package' : 'snap';
+        foreach ((array) ($last['resources'] ?? []) as $r) {
+            if (($r['kind'] ?? '') === $kind && ($r['id'] ?? '') === $x['package'] && in_array($r['status'] ?? '', ['failed', 'refused'], true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Releases or halts a staged rollout by hand. */
+    public function decideRollout(array $actor, string $assignmentId, bool $release, string $ip): void
+    {
+        $st = $this->db->prepare("SELECT * FROM app_assignments WHERE id = ? AND tenant_id = ? AND rollout = 'staged'");
+        $st->execute([$assignmentId, $this->tenantId]);
+        $x = $st->fetch();
+        if (!$x) {
+            throw new HttpError(404, 'No such staged assignment.');
+        }
+        $this->db->prepare('UPDATE app_assignments SET rollout_state = ?, rollout_detail = ? WHERE id = ?')
+            ->execute([$release ? 'released' : 'halted', ($release ? 'released' : 'halted') . ' by ' . $actor['username'], $assignmentId]);
+        $this->audit($actor, $release ? 'application.rollout_released' : 'application.rollout_halted', 'application', $x['application_id'], ['assignment' => $assignmentId], $ip);
+        Identity::touch($this->db, $this->tenantId);
     }
 
     /** Whether an agent version understands software resources. */

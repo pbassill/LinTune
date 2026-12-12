@@ -15,11 +15,12 @@ if [ "$1" = configure ]; then
     adduser --quiet lintune-agentapi lintune-signclients >/dev/null
     adduser --quiet lintune-worker lintune-signclients >/dev/null
     install -d -m 0755 /etc/lintune /var/lib/lintune /var/lib/lintune/repo
-    for u in lintune-worker.service lintune-backup.timer; do
+    for u in lintune-worker.service lintune-backup.timer lintune-advisories.timer; do
         deb-systemd-helper unmask "$u" >/dev/null || true
         deb-systemd-helper enable "$u" >/dev/null || true
     done
     install -d -m 0700 /var/backups/lintune
+    install -d -m 0750 -o lintune-worker -g lintune-worker /var/lib/lintune/advisories
     if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
     if [ ! -f /etc/lintune/common.php ]; then
         echo "LinTune server installed. Follow /usr/share/doc/lintune-server or docs/install.md to configure it:"

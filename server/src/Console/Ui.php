@@ -135,6 +135,24 @@ final class Ui
         return '<span class="badge ' . $cls . '">' . e($label) . '</span>';
     }
 
+    /** A severity, coloured as in reports. */
+    public static function severity(string $p): string
+    {
+        $p = in_array($p, ['critical', 'high', 'medium', 'low', 'negligible'], true) ? $p : 'unknown';
+        return '<span class="badge lt-sev lt-sev-' . $p . '">' . e(ucfirst($p)) . '</span>';
+    }
+
+    /** Whether a fix is available, as a small badge. */
+    public static function fix(string $f): string
+    {
+        [$cls, $label] = match ($f) {
+            'available' => ['text-bg-success', 'fix available'],
+            'subscription' => ['text-bg-warning', 'fix only under subscription'],
+            default => ['text-bg-secondary', 'no fix published'],
+        };
+        return '<span class="badge ' . $cls . '">' . e($label) . '</span>';
+    }
+
     /** An application's intent, as a small badge. */
     public static function intent(string $i, string $mode = 'enforce'): string
     {

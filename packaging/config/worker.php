@@ -17,4 +17,14 @@ return array_replace_recursive(require __DIR__ . '/common.php', [
     ],
     // The same notification key as in console.php.
     'notify_key' => '',
+    // Advisory data. Each feed is an https:// address or, for an installation
+    // without internet access, a local file kept up to date by hand. Leave a
+    // feed out to use its default (Advisories::FEEDS).
+    'advisories' => [
+        'dir' => '/var/lib/lintune/advisories',
+        // 'osv' => 'https://security-metadata.canonical.com/osv/osv-all.tar.xz',
+        // 'kev' => 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json',
+        // 'epss' => 'https://epss.empiricalsecurity.com/epss_scores-current.csv.gz',
+        // 'lifecycle' => 'https://endoflife.date/api/',
+    ],
 ]);

@@ -95,7 +95,7 @@ finish lintune-keytools
 stage lintune-server all "LinTune server: console, agent API and worker
  The LinTune control plane, written in PHP for Apache with MySQL and
  Valkey. Each part runs under its own account with its own database
- credentials." "adduser, apache2, libapache2-mod-php, php-cli, php-mysql, php-curl, php-mbstring"
+ credentials." "adduser, apache2, libapache2-mod-php, php-cli, php-mysql, php-curl, php-mbstring, xz-utils"
 echo "Recommends: mysql-server, valkey-server, lintune-signer, gnupg, mysql-client" >> "$WORK/lintune-server/DEBIAN/control"
 R=$WORK/lintune-server
 mkdir -p "$R/usr/share/lintune"
@@ -108,7 +108,7 @@ for f in lintune-common.conf lintune-agent.conf lintune-console.conf lintune-por
 chmod 0755 "$R/usr/share/lintune/apache/setup-instances.sh"
 for f in grants.sql.in grants-app.sql; do install -D -m 0644 "$REPO/packaging/mysql/$f" "$R/usr/share/lintune/mysql/$f"; done
 for f in "$REPO"/packaging/config/*.php; do install -D -m 0644 "$f" "$R/usr/share/lintune/config/$(basename "$f")"; done
-for u in lintune-worker.service lintune-backup.service lintune-backup.timer lintune-restore-drill.service lintune-restore-drill.timer; do
+for u in lintune-worker.service lintune-backup.service lintune-backup.timer lintune-restore-drill.service lintune-restore-drill.timer lintune-advisories.service lintune-advisories.timer; do
     install -D -m 0644 "$REPO/packaging/systemd/$u" "$R/usr/lib/systemd/system/$u"
 done
 install -D -m 0755 "$REPO/packaging/nagios/check_lintune" "$R/usr/lib/nagios/plugins/check_lintune"

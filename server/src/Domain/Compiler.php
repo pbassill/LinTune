@@ -30,7 +30,7 @@ final class Compiler
     public function run(int $limit = 500): int
     {
         $now = Util::now();
-        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, s.breakglass_rotation, s.agent_version, t.slug AS tenant_slug,
+        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, s.breakglass_rotation, s.agent_version, s.restart_urgent, t.slug AS tenant_slug,
                                          (SELECT MAX(m.generation) FROM manifests m WHERE m.system_id = s.id) AS latest,
                                          (SELECT m.not_after FROM manifests m WHERE m.system_id = s.id ORDER BY m.generation DESC LIMIT 1) AS latest_not_after
                                   FROM systems s JOIN tenants t ON t.id = s.tenant_id
@@ -70,7 +70,12 @@ final class Compiler
                 // would refuse the whole manifest, identity included.
                 if (Applications::agentSupports($s['agent_version'])) {
                     $apps[$s['tenant_id']] ??= Applications::load($this->db, $s['tenant_id']);
-                    array_push($resources, ...Applications::build($apps[$s['tenant_id']], $s['id'], $groups));
+                    $ctx = null;
+                    if (Applications::hasStaged($apps[$s['tenant_id']])) {
+                        $patch[$s['tenant_id']] ??= Patching::load($this->db, $s['tenant_id']);
+                        $ctx = Applications::stagedContext($this->db, $apps[$s['tenant_id']], $patch[$s['tenant_id']], $s['id'], $groups);
+                    }
+                    array_push($resources, ...Applications::build($apps[$s['tenant_id']], $s['id'], $groups, $ctx));
                 }
                 if (Patching::agentSupports($s['agent_version'])) {
                     $patch[$s['tenant_id']] ??= Patching::load($this->db, $s['tenant_id']);

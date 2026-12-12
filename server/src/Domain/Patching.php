@@ -32,6 +32,8 @@ final class Patching
     private const RANK = ['system' => 3, 'group' => 2, 'tenant' => 1];
     /** The first agent release that patches. */
     public const AGENT_MIN = '0.7.0';
+    /** Firmware updates and urgent restarts. */
+    public const FIRMWARE_MIN = '0.8.0';
 
     public function __construct(private PDO $db, private string $tenantId)
     {
@@ -102,7 +104,8 @@ final class Patching
         return ['name' => $name, 'description' => mb_substr(trim((string) ($in['description'] ?? '')), 0, 300),
                 'stage' => ($in['stage'] ?? 'broad') === 'pilot' ? 'pilot' : 'broad', 'window_days' => implode(',', $days),
                 'window_start' => $start, 'window_hours' => $hours, 'other_updates' => $other, 'other_weekday' => $weekday,
-                'restart_services' => !empty($in['restart_services']) ? 1 : 0, 'reboot_days_workstation' => $ws, 'reboot_days_server' => $sv];
+                'restart_services' => !empty($in['restart_services']) ? 1 : 0, 'reboot_days_workstation' => $ws, 'reboot_days_server' => $sv,
+                'firmware' => !empty($in['firmware']) ? 1 : 0];
     }
 
     public function addPolicy(array $actor, array $in, string $ip): string
@@ -111,7 +114,7 @@ final class Patching
         $id = Util::uuid();
         try {
             $this->db->prepare('INSERT INTO patch_policies (id, tenant_id, name, description, stage, window_days, window_start, window_hours, other_updates, other_weekday,
-                                restart_services, reboot_days_workstation, reboot_days_server, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                                restart_services, reboot_days_workstation, reboot_days_server, firmware, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
                 ->execute([$id, $this->tenantId, ...array_values($f), $actor['id'], Util::sql()]);
         } catch (\PDOException) {
             throw new HttpError(409, 'There is already a policy with that name.');
@@ -241,6 +244,21 @@ final class Patching
     }
 
     /** The policy assignment that governs a system, with those it outranked. */
+    /** Whether a policy's window (UTC, possibly past midnight) is open at a moment. */
+    public static function windowOpen(array $policy, int $at): bool
+    {
+        [$h, $m] = array_map('intval', explode(':', (string) $policy['window_start']));
+        $days = array_map('intval', explode(',', (string) $policy['window_days']));
+        foreach ([0, 1] as $back) {
+            $day = $at - $back * 86400;
+            $start = gmmktime($h, $m, 0, (int) gmdate('n', $day), (int) gmdate('j', $day), (int) gmdate('Y', $day));
+            if (in_array((int) gmdate('w', $start), $days, true) && $at >= $start && $at < $start + (int) $policy['window_hours'] * 3600) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function resolve(array $t, string $systemId, array $groupIds): ?array
     {
         $in = array_flip($groupIds);
@@ -291,6 +309,16 @@ final class Patching
                   'reboot_days' => (int) ($class === 'workstation' ? $p['reboot_days_workstation'] : $p['reboot_days_server']), 'class' => $class];
         if ($expedite !== []) {
             $spec['expedite'] = array_slice($expedite, -20);
+        }
+        // Agents decode strictly: a 0.7 agent would refuse these fields, and
+        // with them the whole manifest.
+        if (version_compare((string) ($system['agent_version'] ?? ''), self::FIRMWARE_MIN, '>=')) {
+            if ((int) ($p['firmware'] ?? 1) === 1) {
+                $spec['firmware'] = true;
+            }
+            if ((int) ($system['restart_urgent'] ?? 0) === 1) {
+                $spec['reboot_urgent'] = true;
+            }
         }
         return [['kind' => 'patch_policy', 'id' => 'daily', 'spec' => $spec]];
     }
@@ -555,16 +583,21 @@ final class Patching
         $reboot = !empty($in['reboot_required']);
         $due = $reboot ? $ts($in['reboot_due'] ?? null) : null;
         $db->beginTransaction();
-        $db->prepare('INSERT INTO patch_runs (system_id, kind, expedite_id, snapshot, started_at, finished_at, status, detail, upgraded, security, pending, failed_units, report, received_at)
-                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        $firmware = is_array($in['firmware'] ?? null) ? min(1000, count($in['firmware'])) : 0;
+        $db->prepare('INSERT INTO patch_runs (system_id, kind, expedite_id, snapshot, started_at, finished_at, status, detail, upgraded, security, pending, failed_units, firmware, report, received_at)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
             ->execute([$system['id'], $kind, $expedite, $snapshot, Util::sql($started), Util::sql($finished), $status, mb_substr((string) ($in['detail'] ?? ''), 0, 600),
-                       count($in['upgraded']), $security, max(0, (int) ($in['pending'] ?? 0)), $failedUnits, Util::json($in), Util::sql()]);
+                       count($in['upgraded']), $security, max(0, (int) ($in['pending'] ?? 0)), $failedUnits, $firmware, Util::json($in), Util::sql()]);
         if ($kind === 'daily') {
             $db->prepare('UPDATE systems SET patch_failures = IF(? = \'succeeded\', 0, patch_failures + 1), last_patch_at = ?, reboot_required = ?, reboot_due = ? WHERE id = ?')
                 ->execute([$status, Util::sql($finished), $reboot ? 1 : 0, $due ? Util::sql($due) : null, $system['id']]);
         } else {
             $db->prepare('UPDATE systems SET reboot_required = ?, reboot_due = COALESCE(?, reboot_due) WHERE id = ?')
                 ->execute([$reboot ? 1 : 0, $due ? Util::sql($due) : null, $system['id']]);
+        }
+        if (count($in['upgraded']) > 0 || $firmware > 0) {
+            // Something changed: a fresh inventory lets the flaws it fixed be resolved now, not in four hours.
+            $db->prepare('UPDATE systems SET inventory_requested = 1 WHERE id = ?')->execute([$system['id']]);
         }
         $db->commit();
     }

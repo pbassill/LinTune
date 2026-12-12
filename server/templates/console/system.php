@@ -131,7 +131,8 @@ $canGroups = $auth->can('groups.manage');
     <div class="card mb-4"><div class="card-body d-flex justify-content-between align-items-center gap-2">
       <span><i class="fa-solid fa-cubes me-2" aria-hidden="true"></i>Applications, repositories and what each assignment asks of this system</span>
       <span class="d-flex gap-2"><a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/applications">Effective applications</a>
-      <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/patching">Patching</a></span>
+      <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/patching">Patching</a>
+      <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/vulnerabilities">Vulnerabilities</a></span>
     </div></div>
 
     <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-hammer me-2" aria-hidden="true"></i>Break-glass account</div><div class="card-body">

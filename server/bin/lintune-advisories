@@ -1,0 +1,35 @@
+#!/usr/bin/env php
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Fetches and imports advisory data: Ubuntu's advisories in OSV form, CISA's
+// catalogue of known exploited vulnerabilities, EPSS, and published
+// end-of-support dates. Run by lintune-advisories.timer several times a day.
+// Usage: lintune-advisories [--force]
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+require __DIR__ . '/../bootstrap.php';
+
+use LinTune\Core\Db;
+use LinTune\Domain\Advisories;
+
+$force = in_array('--force', $argv, true);
+$dir = Advisories::dir();
+if (!is_dir($dir)) {
+    @mkdir($dir, 0o750, true);
+}
+$lock = @fopen($dir . '/.lock', 'c');
+if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+    fwrite(STDERR, "another import is running\n");
+    exit(0);
+}
+$failed = false;
+foreach ((new Advisories(Db::connect('worker')))->run($force) as $line) {
+    fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . ' ' . $line . "\n");
+    $failed = $failed || str_contains($line, ': failed: ');
+}
+exit($failed ? 1 : 0);

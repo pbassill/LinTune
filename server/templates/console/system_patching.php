@@ -10,6 +10,7 @@
     <?php if ($r['detail'] !== ''): ?><p class="text-danger"><?= e($r['detail']) ?></p><?php endif; ?>
     <p class="mb-1"><?= e($r['upgraded']) ?> package<?= (int) $r['upgraded'] === 1 ? '' : 's' ?> updated, <?= e($r['security']) ?> for security<?= (int) $r['pending'] ? '; ' . e($r['pending']) . ' other update' . ((int) $r['pending'] === 1 ? '' : 's') . ' left for their day' : '' ?>.</p>
     <?php if (!empty($rep['upgraded'])): ?><details><summary>Packages</summary><ul class="font-monospace mb-0"><?php foreach ($rep['upgraded'] as $c): ?><li><?= e($c['name'] . ' ' . $c['from'] . ' → ' . $c['to']) ?><?= !empty($c['security']) ? ' <span class="badge text-bg-warning">security</span>' : '' ?></li><?php endforeach; ?></ul></details><?php endif; ?>
+    <?php if (!empty($rep['firmware'])): ?><p class="mb-1">Firmware updated: <?= e(implode(', ', array_map(fn($c) => $c['name'] . ' ' . $c['from'] . ' → ' . $c['to'], $rep['firmware']))) ?>.</p><?php endif; ?>
     <?php if (!empty($rep['services_restarted'])): ?><p class="mb-1">Restarted: <?= e(implode(', ', $rep['services_restarted'])) ?>.</p><?php endif; ?>
     <?php if (!empty($rep['services_pending'])): ?><p class="mb-1">Still running replaced code: <?= e(implode(', ', $rep['services_pending'])) ?>.</p><?php endif; ?>
     <?php if (!empty($rep['failed_units'])): ?><p class="mb-1 text-danger">Failed services: <?= e(implode(', ', $rep['failed_units'])) ?>.</p><?php endif; ?>

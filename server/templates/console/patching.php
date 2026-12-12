@@ -2,7 +2,7 @@
 $stateBadge = fn(string $s) => '<span class="badge ' . match ($s) { 'promoted' => 'text-bg-success', 'halted' => 'text-bg-danger', default => 'text-bg-info' } . '">' . e(ucfirst($s)) . '</span>';
 $runBadge = fn(?string $s) => $s === null ? '' : '<span class="badge ' . ($s === 'succeeded' ? 'text-bg-success' : 'text-bg-danger') . '">' . e($s) . '</span>';
 $newPolicy = ['name' => '', 'description' => '', 'stage' => 'broad', 'window_days' => '1,2,3,4,5', 'window_start' => '02:00', 'window_hours' => 4, 'other_updates' => 'weekly',
-              'other_weekday' => 6, 'restart_services' => 1, 'reboot_days_workstation' => 3, 'reboot_days_server' => 7]; ?>
+              'other_weekday' => 6, 'restart_services' => 1, 'reboot_days_workstation' => 3, 'reboot_days_server' => 7, 'firmware' => 1]; ?>
 <h1 class="h3 mb-1">Patching</h1>
 <p class="lt-lede">Every day LinTune takes a snapshot of the Ubuntu archive. Pilot systems install it in their window; when they come through healthy, the health gate promotes it and every other system installs it in its own window. Security updates go in at every run, and a fix that cannot wait goes by the expedited lane.</p>
 <?php if ($error): ?><div class="alert alert-danger" role="alert"><?= e($error) ?></div><?php endif; ?>
