@@ -10,6 +10,10 @@
 #   drive.py portal <system-id>    enrolment, sign-in, recovery and password reset in the portal
 #   drive.py approvals <system-id> a second administrator approves the changes that give root
 #   drive.py sshcert <system-id>   an administrator registers a security key and collects a certificate
+#   drive.py keys <system-id>      WebAuthn sign-in, issuing YubiKeys, one-time passwords, sign-in credentials, bypasses, leases
+#   drive.py keyapprove <sid>      dana approves what waits, confirming each with her security key
+#   drive.py breakglass <sid>      a break-glass password is asked for, and collected once approved
+#   drive.py lost <system-id>      a person reports their security key lost
 import base64, hashlib, hmac, http.cookiejar, json, re, ssl, struct, sys, time, urllib.error, urllib.parse, urllib.request
 
 WORK = sys.argv[2] if sys.argv[1] == 'setup' else sys.argv[3]
@@ -99,16 +103,91 @@ def options(html, name):
 
 ALICE_PW, BOB_PW, BOB_ADM_PW = 'Lantern-Harbour-Quill-27', 'Meadow-Signal-Ember-58', 'Cobalt-Rafter-Juniper-63'
 
+# --- a software security key, for WebAuthn ---
+import html as htmlmod, os
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+def b64u(b): return base64.urlsafe_b64encode(b).rstrip(b'=').decode()
+
+def cbor(v):
+    def head(major, n):
+        if n < 24: return bytes([major << 5 | n])
+        if n < 256: return bytes([major << 5 | 24, n])
+        if n < 65536: return bytes([major << 5 | 25]) + struct.pack('>H', n)
+        return bytes([major << 5 | 26]) + struct.pack('>I', n)
+    if isinstance(v, int): return head(0, v) if v >= 0 else head(1, -1 - v)
+    if isinstance(v, bytes): return head(2, len(v)) + v
+    if isinstance(v, str): return head(3, len(v.encode())) + v.encode()
+    if isinstance(v, list): return head(4, len(v)) + b''.join(cbor(x) for x in v)
+    return head(5, len(v)) + b''.join(cbor(k) + cbor(x) for k, x in v.items())
+
+class SoftKey:
+    """A P-256 credential with a signature counter, kept in the state file between runs."""
+    def __init__(self, d=None):
+        if d:
+            self.priv = serialization.load_pem_private_key(d['pem'].encode(), None); self.id = base64.b64decode(d['id']); self.count = d['count']
+        else:
+            self.priv = ec.generate_private_key(ec.SECP256R1()); self.id = os.urandom(32); self.count = 0
+    def dump(self):
+        return {'pem': self.priv.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(),
+                'id': base64.b64encode(self.id).decode(), 'count': self.count}
+    def create(self, o, origin, attest=True):
+        client = json.dumps({'type': 'webauthn.create', 'challenge': o['challenge'], 'origin': origin, 'crossOrigin': False}).encode()
+        n = self.priv.public_key().public_numbers()
+        cose = cbor({1: 2, 3: -7, -1: 1, -2: n.x.to_bytes(32, 'big'), -3: n.y.to_bytes(32, 'big')})
+        self.count += 1
+        ad = hashlib.sha256(o['rp']['id'].encode()).digest() + b'\x41' + struct.pack('>I', self.count) + b'\x11' * 16 + struct.pack('>H', len(self.id)) + self.id + cose
+        if attest:
+            leaf = x509.load_pem_x509_certificate(open(WORK + '/att-leaf.pem', 'rb').read())
+            lkey = serialization.load_pem_private_key(open(WORK + '/att-leaf.key', 'rb').read(), None)
+            stmt = {'alg': -7, 'sig': lkey.sign(ad + hashlib.sha256(client).digest(), ec.ECDSA(hashes.SHA256())), 'x5c': [leaf.public_bytes(serialization.Encoding.DER)]}
+            fmt = 'packed'
+        else:
+            stmt, fmt = {}, 'none'
+        return {'webauthn_client': b64u(client), 'webauthn_data': b64u(cbor({'fmt': fmt, 'attStmt': stmt, 'authData': ad})), 'webauthn_id': b64u(self.id), 'webauthn_sig': ''}
+    def get(self, o, origin):
+        client = json.dumps({'type': 'webauthn.get', 'challenge': o['challenge'], 'origin': origin}).encode()
+        self.count += 1
+        ad = hashlib.sha256(o['rpId'].encode()).digest() + b'\x01' + struct.pack('>I', self.count)
+        sig = self.priv.sign(ad + hashlib.sha256(client).digest(), ec.ECDSA(hashes.SHA256()))
+        return {'webauthn_client': b64u(client), 'webauthn_data': b64u(ad), 'webauthn_sig': b64u(sig), 'webauthn_id': b64u(self.id)}
+
+def webauthn_options(html, kind='create'):
+    m = re.search(r'data-webauthn="%s" data-options="([^"]*)"' % kind, html)
+    return json.loads(htmlmod.unescape(m.group(1))) if m else None
+
+def stepup_options(html):
+    return [json.loads(htmlmod.unescape(x)) for x in re.findall(r'data-stepup-options="([^"]*)"', html)]
+
+# --- YubiKey one-time passwords, as the key types them ---
+MODHEX = 'cbdefghijklnrtuv'
+def yubico_otp(public_id, private_id, aes, use, session):
+    t = private_id + struct.pack('<H', use) + os.urandom(3) + bytes([session]) + os.urandom(2)
+    crc = 0xffff
+    for b in t:
+        crc ^= b
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0x8408 if crc & 1 else crc >> 1
+    t += struct.pack('<H', ~crc & 0xffff)
+    e = Cipher(algorithms.AES(aes), modes.ECB()).encryptor()
+    return public_id + ''.join(MODHEX[c >> 4] + MODHEX[c & 15] for c in e.update(t) + e.finalize())
+
 def check(label, ok, detail=''):
     print(('PASS ' if ok else 'FAIL ') + label + (' — ' + str(detail) if detail and not ok else ''))
     if not ok: failures.append(label)
 
-def signin(password, secret, user='peter'):
+def signin(password, secret, user='peter', key=None):
     s, h, _ = call('/login')
     s, h, hd = call('/login', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': user, 'password': password})
     if s != 303: return False
     s, h, _ = call('/mfa')
-    s, h, hd = call('/mfa', {'_csrf': field(h, '_csrf'), 'code': fresh(secret)})
+    if key is not None:
+        s, h, hd = call('/mfa', {'_csrf': field(h, '_csrf'), **key.get(webauthn_options(h, 'get'), BASE)})
+    else:
+        s, h, hd = call('/mfa', {'_csrf': field(h, '_csrf'), 'code': fresh(secret)})
     return s == 303
 
 cmd = sys.argv[1]
@@ -156,7 +235,8 @@ else:
     elif cmd == 'pages':
         for path in ['/', '/systems', '/systems?filter=server', '/systems/' + sid, '/groups', '/groups/' + st['gid'], '/tokens', '/audit', '/admins', '/profile', '/asset-register', '/builds',
                      '/users', '/users?filter=admins', '/users/' + st['alice_id'], '/users/' + st['bob_id'], '/user-groups', '/user-groups/' + st['ug'],
-                     '/user-groups/' + st['sysadmin'], '/sudo-roles', '/approvals', '/alerts', '/health']:
+                     '/user-groups/' + st['sysadmin'], '/sudo-roles', '/approvals', '/alerts', '/health', '/security-keys', '/security-keys?status=lost',
+                     '/breakglass/' + st['bg_id'], '/groups/' + st['all_systems']]:
             s, h, _ = call(path); check('page ' + path, s == 200 and '<b>Warning</b>' not in h and '<b>Deprecated</b>' not in h, s)
         s, h, _ = call('/audit?verify=1'); check('audit chain verifies in the console', 'chain is intact' in h)
         s, h, _ = call('/systems/' + sid); check('inventory shown', 'Installed packages' in h and 'Ubuntu' in h)
@@ -343,6 +423,96 @@ else:
         s, h, hd = pcall('/certificates/' + m.group(1)) if m else (0, '', {})
         check('and downloaded', s == 200 and h.startswith('sk-ssh-ed25519-cert-v01@openssh.com '))
         open(WORK + '/bob-adm-cert.pub', 'w').write(h)
+    elif cmd == 'keys':
+        # Dana registers a security key; from then on it is her second factor and the app is refused.
+        jar.clear(); check('dana signs in with her authenticator', signin(NEW_PW, st['dana_secret'], 'dana'))
+        dk = SoftKey()
+        s, h, _ = call('/profile'); o = webauthn_options(h)
+        s, h, _ = call('/profile/keys', {'_csrf': field(h, '_csrf'), 'label': 'Dana YubiKey', 'code': '000000', **dk.create(o, BASE)})
+        check('registering a key needs the current second factor', s == 400)
+        s, h, _ = call('/profile'); o = webauthn_options(h)
+        s, h, hd = call('/profile/keys', {'_csrf': field(h, '_csrf'), 'label': 'Dana YubiKey', 'code': fresh(st['dana_secret']), **dk.create(o, BASE)})
+        check('dana registers a security key', s == 303 and 'key_registered' in hd.get('Location', ''))
+        jar.clear(); check('her authenticator app is no longer accepted', not signin(NEW_PW, st['dana_secret'], 'dana'))
+        jar.clear(); check('she signs in with the key', signin(NEW_PW, None, 'dana', dk))
+        s, h, _ = call('/profile'); check('a key answers for sensitive actions in place of a code', 'data-stepup-options' in h and 'id="code"' not in h)
+        st['dana_key'] = dk.dump()
+        # Peter, at the issuing station, issues YubiKeys that prove they are genuine.
+        jar.clear(); signin(NEW_PW, st['secret'])
+        s, h, _ = call('/security-keys'); check('the key register renders', s == 200 and 'Issuing station' in h)
+        issue = lambda serial, fw, uid, otp, attest=True: (lambda h: call('/security-keys', {'_csrf': field(h, '_csrf'), 'serial': serial, 'model': 'YubiKey 5C NFC', 'firmware': fw,
+                     'user_id': uid, **({'program_otp': '1'} if otp else {}), **SoftKey().create(webauthn_options(h), BASE, attest)}))(call('/security-keys')[1])
+        s, h, _ = issue('23456789', '5.4.3', st['alice_id'], True); check('a key with vulnerable firmware is refused', s == 409 and 'firmware' in h)
+        s, h, _ = issue('23456789', '5.7.1', st['alice_id'], True, False); check('a key that cannot prove it is genuine is refused', s == 409 and 'trusted manufacturer' in h)
+        s, h, _ = issue('23456789', '5.7.1', st['alice_id'], True)
+        m = re.search(r'--public-id ([cbdefghijklnrtuv]{12}) --private-id ([0-9a-f]{12}) --key ([0-9a-f]{32}) 1', h)
+        check('a genuine key is issued with its one-time password slot', s == 200 and m is not None and 'LinTune Test Key EE' in h)
+        s, h, _ = issue('23456789', '5.7.1', st['bob_id'], False); check('a key cannot be issued twice', s == 409)
+        s, h, _ = issue('34567890', '5.7.1', st['bob_id'], False); check('bob is issued a key', s == 200)
+        s, h, _ = call('/users/' + st['alice_id']); check('her page shows the key she holds', '23456789' in h)
+        # Alice signs in to the portal with a touch of her YubiKey.
+        otp = lambda n: yubico_otp(m.group(1), bytes.fromhex(m.group(2)), bytes.fromhex(m.group(3)), n, 0)
+        first = otp(1)
+        check('a YubiKey one-time password is a second factor in the portal', psignin('alice', st['alice_pw'], first))
+        check('the same one-time password works once', not psignin('alice', st['alice_pw'], first))
+        check('a later one works', psignin('alice', st['alice_pw'], otp(2)))
+        s, h, _ = pcall('/'); csrf = field(h, '_csrf'); kid = options(h, 'key_id')
+        check('the portal shows the key she holds', len(kid) == 1 and 'Your security keys' in h)
+        ak = SoftKey()
+        s, h, hd = pcall('/security/webauthn', {'_csrf': csrf, 'key_id': list(kid.values())[0], **ak.create(webauthn_options(h), PORTAL)})
+        check('she registers it for portal sign-in', s == 303 and 'm=webauthn' in hd.get('Location', ''))
+        pjar.clear(); s, h, _ = pcall('/login'); s, h, _ = pcall('/login', {'_pre': field(h, '_pre'), 'tenant': 'acme', 'username': 'alice', 'password': st['alice_pw']})
+        s, h, _ = pcall('/mfa'); o = webauthn_options(h, 'get')
+        s, h, hd = pcall('/mfa', {'_csrf': field(h, '_csrf'), **ak.get(o, PORTAL)}); check('she signs in to the portal with the key', s == 303 and hd.get('Location') == '/')
+        u2f = lambda who: who + ':' + base64.b64encode(os.urandom(64)).decode() + ',' + base64.b64encode(b'\x04' + os.urandom(64)).decode() + ',es256,+presence'
+        s, h, _ = pcall('/'); csrf = field(h, '_csrf')
+        s, h, _ = pcall('/security/u2f', {'_csrf': csrf, 'key_id': list(kid.values())[0], 'credential': u2f('alice') + '\nrm -rf /'}); check('a credential line with anything else is refused', s == 400)
+        s, h, hd = pcall('/security/u2f', {'_csrf': csrf, 'key_id': list(kid.values())[0], 'credential': u2f('alice')}); check('she enrols her key for computer sign-in', s == 303)
+        # Bob: a computer sign-in credential and an SSH key, both tied to his YubiKey.
+        check('bob signs in to the portal', psignin('bob', BOB_PW, fresh(st['bob_secret'])))
+        s, h, _ = pcall('/'); csrf = field(h, '_csrf'); bkid = list(options(h, 'key_id').values())[0]
+        s, h, _ = pcall('/keys', {'_csrf': csrf, 'key': sk_key('bob@yubikey'), 'label': 'Issued key'}); check('an SSH key must say which YubiKey holds it', s == 400)
+        st['bob_linked_ssh'] = sk_key('bob@yubikey')
+        s, h, hd = pcall('/keys', {'_csrf': csrf, 'key_id': bkid, 'key': st['bob_linked_ssh'], 'label': 'Issued key'}); check('bob registers the SSH key his YubiKey holds', s == 303)
+        s, h, hd = pcall('/security/u2f', {'_csrf': csrf, 'key_id': bkid, 'credential': u2f('bob')}); check('bob enrols his key for computer sign-in', s == 303)
+        st['bob_yubikey'] = bkid
+        # In the console: the machine becomes a workstation, a lease is set, and bob may sign in without his key for a while.
+        s, h, _ = call('/systems/' + sid); csrf = field(h, '_csrf')
+        s, h, hd = call('/systems/' + sid + '/class', {'_csrf': csrf, 'class': 'workstation'}); check('the system is made a workstation', s == 303)
+        s, h, _ = call('/systems/' + sid); check('the system page offers its break-glass account', 'Break-glass account' in h)
+        allg = re.search(r'href="/groups/([0-9a-f-]{36})">All systems<', call('/groups')[1]).group(1)
+        s, h, hd = call('/groups/' + allg + '/lease', {'_csrf': csrf, 'lease_days': '30'}); check('a thirty-day lease is set', s == 303)
+        s, h, _ = call('/users/' + st['bob_id'] + '/bypass', {'_csrf': csrf, 'system_id': sid, 'hours': '30', 'reason': 'Key left at home'}); check('a bypass is a day at most', s == 400)
+        s, h, hd = call('/users/' + st['bob_id'] + '/bypass', {'_csrf': csrf, 'system_id': sid, 'hours': '8', 'reason': 'Key left at home'})
+        check('a bypass waits for a second administrator', s == 303)
+        st['all_systems'] = allg
+    elif cmd == 'keyapprove':
+        jar.clear(); dk = SoftKey(st['dana_key']); signin(NEW_PW, None, 'dana', dk)
+        s, h, _ = call('/approvals'); csrf = field(h, '_csrf'); ids = re.findall(r'action="/approvals/([0-9a-f-]{36})/approve"', h)
+        s, h, _ = call('/approvals/' + ids[0] + '/approve', {'_csrf': csrf, 'code': fresh(st['dana_secret'])}); check('a code is not accepted from an administrator with a key', s == 400)
+        # One challenge serves a page, so each approval is made from a fresh page, as a browser would.
+        ok = all(call('/approvals/' + i + '/approve', {'_csrf': csrf, **dk.get(stepup_options(call('/approvals')[1])[0], BASE)})[0] == 303 for i in ids)
+        check('dana approves with her security key', ok and len(ids) >= 1)
+        st['dana_key'] = dk.dump()
+    elif cmd == 'breakglass':
+        s, h, _ = call('/systems/' + sid); csrf = field(h, '_csrf'); check('the deposit is shown', 'Deposited' in h)
+        s, h, hd = call('/systems/' + sid + '/breakglass', {'_csrf': csrf, 'reason': 'Agent stopped; repairing at the console'})
+        check('the break-glass password is asked for', s == 303)
+        st['bg_id'] = hd.get('Location', '').split('/')[2].split('?')[0]
+        s, h, _ = call('/breakglass/' + st['bg_id']); check('it waits for approval', 'second global administrator' in h)
+    elif cmd == 'bgcollect':
+        s, h, _ = call('/breakglass/' + st['bg_id']); check('it is released to the one who asked', 'Show the password once' in h)
+        csrf = field(h, '_csrf')
+        s, h, hd = call('/breakglass/' + st['bg_id'] + '/collect', {'_csrf': csrf, 'code': fresh(st['secret'])})
+        m = re.search(r'id="breakglass-password">([^<]+)<', h)
+        check('the password is shown once, and kept out of caches', s == 200 and m is not None and 'no-store' in hd.get('Cache-Control', ''))
+        open(WORK + '/bg.pw', 'w').write(htmlmod.unescape(m.group(1)) if m else '')
+        s, h, _ = call('/breakglass/' + st['bg_id'] + '/collect', {'_csrf': csrf, 'code': fresh(st['secret'])}); check('and never again', s == 409)
+    elif cmd == 'lost':
+        psignin('bob', BOB_PW, fresh(st['bob_secret']))
+        s, h, _ = pcall('/'); csrf = field(h, '_csrf')
+        s, h, hd = pcall('/security/keys/' + st['bob_yubikey'] + '/lost', {'_csrf': csrf}); check('bob reports his key lost', s == 303 and 'key_lost' in hd.get('Location', ''))
+        s, h, _ = pcall('/'); check('it no longer appears among his keys', st['bob_yubikey'] not in h)
     elif cmd == 'acknowledge':
         s, h, _ = call('/alerts'); csrf = field(h, '_csrf')
         ids = re.findall(r'action="/alerts/(\d+)/acknowledge"', h)
