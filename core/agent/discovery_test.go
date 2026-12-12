@@ -54,3 +54,24 @@ func TestManagementTools(t *testing.T) {
 		t.Fatal("a tool is reported once")
 	}
 }
+
+func TestClassifyComponents(t *testing.T) {
+	dir := t.TempDir()
+	lists := map[string]string{
+		"archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages":                 "Package: bash\nVersion: 5\n\nPackage: htop\n",
+		"archive.ubuntu.com_ubuntu_dists_noble_universe_binary-amd64_Packages.lz4":         "Package: htop\n\nPackage: cowsay\n",
+		"security.ubuntu.com_ubuntu_dists_noble-security_multiverse_binary-amd64_Packages": "Package: unrar\n",
+		"packages.wazuh.com_4.x_apt_dists_stable_main_binary-amd64_Packages":               "Package: wazuh-agent\n",
+	}
+	for n, c := range lists {
+		_ = os.WriteFile(filepath.Join(dir, n), []byte(c), 0o644)
+	}
+	pkgs := []Package{{Name: "bash"}, {Name: "htop"}, {Name: "cowsay"}, {Name: "unrar"}, {Name: "wazuh-agent"}, {Name: "mytool"}}
+	classifyComponents(pkgs, dir, os.ReadFile)
+	want := []string{"main", "main", "universe", "multiverse", "third-party", "local"}
+	for i, p := range pkgs {
+		if p.Component != want[i] {
+			t.Errorf("%s: %q, want %q", p.Name, p.Component, want[i])
+		}
+	}
+}

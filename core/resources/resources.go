@@ -347,7 +347,7 @@ func Validate(kind, id string, spec json.RawMessage) (any, error) {
 		}
 		return b, nil
 	}
-	return nil, fmt.Errorf("unknown resource kind %q", kind)
+	return validateSoftware(kind, id, spec)
 }
 
 // Order is the order in which kinds are applied: groups before the accounts

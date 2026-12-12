@@ -50,11 +50,13 @@ type Applier struct {
 	leasesAt time.Time
 	now      func() time.Time
 	runner   Runner
+	// softwareRun runs package managers, which take longer than other tools.
+	softwareRun Runner
 }
 
 // NewApplier loads the root-owned configuration and trust store.
 func NewApplier(p Paths) (*Applier, error) {
-	a := &Applier{p: p, now: func() time.Time { return time.Now().UTC() }, runner: execRunner}
+	a := &Applier{p: p, now: func() time.Time { return time.Now().UTC() }, runner: execRunner, softwareRun: softwareRunner}
 	if err := readJSON(p.AgentConfig(), &a.cfg); err != nil {
 		return nil, fmt.Errorf("agent is not enrolled: %w", err)
 	}
@@ -144,7 +146,7 @@ func (a *Applier) Step() (*Result, error) {
 			res.Status = "refused"
 			res.Detail = "the manifest contains resources this agent does not support or will not accept; nothing was applied"
 		} else {
-			res.Resources = a.apply(m.Resources)
+			res.Resources = a.apply(m.Generation, m.Resources)
 			res.Status = "applied"
 			for _, rr := range res.Resources {
 				if rr.Outcome == "failed" {
@@ -240,7 +242,7 @@ func (a *Applier) writeShared(path string, v any) error {
 // apply reconciles the system to the manifest's resources in dependency
 // order and reports each one. Accounts that LinTune manages but the manifest
 // no longer lists are disabled.
-func (a *Applier) apply(list []protocol.Resource) []ResourceResult {
+func (a *Applier) apply(gen uint64, list []protocol.Resource) []ResourceResult {
 	id := &identity{root: a.p.Root, runner: a.runner, now: a.now, anchor: a.lastCheckin()}
 	login := false
 	sorted := append([]protocol.Resource(nil), list...)
@@ -258,7 +260,12 @@ func (a *Applier) apply(list []protocol.Resource) []ResourceResult {
 		}
 		out = append(out, rr)
 	}
+	var softwareList []protocol.Resource
 	for _, r := range sorted {
+		if SoftwareKinds[r.Kind] {
+			softwareList = append(softwareList, r)
+			continue
+		}
 		spec, _ := resources.Validate(r.Kind, r.ID, r.Spec)
 		switch v := spec.(type) {
 		case resources.Group:
@@ -308,5 +315,6 @@ func (a *Applier) apply(list []protocol.Resource) []ResourceResult {
 		out = append(out, ResourceResult{Kind: resources.KindAccount, ID: "(no longer granted)", Outcome: "changed",
 			Detail: "disabled: " + strings.Join(disabled, ", ")})
 	}
-	return out
+	// Software last, once the accounts and privilege are in place.
+	return append(out, a.applySoftware(gen, softwareList)...)
 }

@@ -30,7 +30,7 @@ func TestLoginPolicy(t *testing.T) {
 	policy := res("login_policy", "pam", `{"credentials":{"alice":["`+cred+`"]},"bypass":["bob"],"require":true}`)
 
 	// Without pam_u2f installed nothing is touched.
-	out := outcomes(a.apply([]protocol.Resource{policy}))
+	out := outcomes(a.apply(1, []protocol.Resource{policy}))
 	if !strings.HasPrefix(out["login_policy/pam"], "failed") {
 		t.Fatalf("applied without pam_u2f: %v", out)
 	}
@@ -40,7 +40,7 @@ func TestLoginPolicy(t *testing.T) {
 
 	_ = os.MkdirAll(filepath.Join(root, "usr/lib/x86_64-linux-gnu/security"), 0o755)
 	_ = os.WriteFile(filepath.Join(root, "usr/lib/x86_64-linux-gnu/security/pam_u2f.so"), nil, 0o644)
-	out = outcomes(a.apply([]protocol.Resource{
+	out = outcomes(a.apply(1, []protocol.Resource{
 		res("account", "bob", `{"uid":20002,"full_name":"Bob","shell":"/bin/bash","home":"/home/bob","state":"active","groups":[]}`), policy}))
 	if !strings.HasPrefix(out["login_policy/pam"], "changed") {
 		t.Fatalf("login policy: %v", out)
@@ -70,11 +70,11 @@ func TestLoginPolicy(t *testing.T) {
 		t.Errorf("passwd:\n%s", pw)
 	}
 	// Applying it again changes nothing.
-	if out := outcomes(a.apply([]protocol.Resource{policy})); !strings.HasPrefix(out["login_policy/pam"], "unchanged") {
+	if out := outcomes(a.apply(1, []protocol.Resource{policy})); !strings.HasPrefix(out["login_policy/pam"], "unchanged") {
 		t.Errorf("second run: %v", out)
 	}
 	// Withdrawn, it leaves the PAM files as they were.
-	a.apply(nil)
+	a.apply(1, nil)
 	for _, svc := range []string{"gdm-password", "login", "sudo", "polkit-1"} {
 		if b, _ := os.ReadFile(filepath.Join(root, "etc/pam.d", svc)); string(b) != commonAuthService {
 			t.Errorf("%s not restored:\n%s", svc, b)
@@ -105,7 +105,7 @@ func TestBreakglass(t *testing.T) {
 		}
 		return string(plain)
 	}
-	if out := outcomes(a.apply([]protocol.Resource{bg("1")})); !strings.HasPrefix(out["breakglass/breakglass"], "changed") {
+	if out := outcomes(a.apply(1, []protocol.Resource{bg("1")})); !strings.HasPrefix(out["breakglass/breakglass"], "changed") {
 		t.Fatalf("break-glass: %v", out)
 	}
 	id := &identity{root: root, runner: execRunner}
@@ -125,16 +125,16 @@ func TestBreakglass(t *testing.T) {
 	}
 	// The same rotation: nothing new. A higher one: a new password.
 	before, _ := os.ReadFile(a.p.EscrowDeposit())
-	a.apply([]protocol.Resource{bg("1")})
+	a.apply(1, []protocol.Resource{bg("1")})
 	if after, _ := os.ReadFile(a.p.EscrowDeposit()); string(after) != string(before) {
 		t.Error("a password was remade without a new rotation")
 	}
-	a.apply([]protocol.Resource{bg("2")})
+	a.apply(1, []protocol.Resource{bg("2")})
 	if second := open(); second == first {
 		t.Error("rotation did not make a new password")
 	}
 	// Sudo roles do not remove the break-glass rule.
-	a.apply([]protocol.Resource{bg("2"), res("sudo_role", "full", `{"group":"sysadmin","commands":["ALL"]}`)})
+	a.apply(1, []protocol.Resource{bg("2"), res("sudo_role", "full", `{"group":"sysadmin","commands":["ALL"]}`)})
 	if _, err := os.Stat(filepath.Join(root, "etc/sudoers.d/lintune-breakglass")); err != nil {
 		t.Error("the break-glass rule was removed with the sudo roles")
 	}
@@ -148,7 +148,7 @@ func TestLeases(t *testing.T) {
 	clock := checkin.Add(time.Hour)
 	a := &Applier{p: Paths{Root: root}, now: func() time.Time { return clock }, runner: execRunner}
 	acct := res("account", "carol", `{"uid":20003,"full_name":"Carol","shell":"/bin/bash","home":"/home/carol","state":"active","groups":[],"lease_days":14}`)
-	a.apply([]protocol.Resource{acct})
+	a.apply(1, []protocol.Resource{acct})
 	id := &identity{root: root, runner: execRunner}
 	if got := id.shadowExpiry("carol"); got != daysSinceEpoch("2026-12-15") {
 		t.Fatalf("lease: expiry %s", got)
@@ -162,7 +162,7 @@ func TestLeases(t *testing.T) {
 	}
 	// An end date sooner than the lease wins.
 	ended := res("account", "carol", `{"uid":20003,"full_name":"Carol","shell":"/bin/bash","home":"/home/carol","state":"active","groups":[],"lease_days":14,"expires":"2026-12-10"}`)
-	a.apply([]protocol.Resource{ended})
+	a.apply(1, []protocol.Resource{ended})
 	if got := id.shadowExpiry("carol"); got != daysSinceEpoch("2026-12-10") {
 		t.Fatalf("end date: expiry %s", got)
 	}
