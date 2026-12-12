@@ -8,7 +8,7 @@ The design is set out in full in the [LinTune Design Specification, version 0.9]
 
 ## What it does today
 
-Version 0.5.0 covers the specification's foundations, the adoption and operation of an estate, and its identity phase, with security keys throughout. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
+Version 0.6.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, and the first part of applications and patching. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
 
 **Building and enrolling systems.** A zero-touch build turns a bare machine into an enrolled one with an Ubuntu autoinstall file; `lintune-bootstrap` enrols an installed one with a single command, after checking the server against the root key named in its token. Systems carry an inventory, labels, an asset record and group memberships, and existing systems can be adopted in observe mode, with a discovery report of what would change.
 
@@ -25,6 +25,8 @@ Version 0.5.0 covers the specification's foundations, the adoption and operation
 **A break-glass account on every system.** Its password is made on the system and sealed to an escrow key that only the signing service holds. An administrator can see it once, with a reason and a second administrator's approval; every retrieval is a critical alert, and the password is changed soon afterwards.
 
 **Fixed terms and leases.** Contractors' accounts stop on their end date, and a lease makes accounts on a laptop stop working once it has been out of contact too long.
+
+**Applications.** A catalogue of Debian packages and snaps, assigned to one system, a group or every system as required, available or prohibited, with exclusions, group priorities and an audit mode, and an effective view for each system that shows which assignment won and why. Software comes only from the Ubuntu archive, the Snap Store and repositories LinTune configures, each with its own key, and a strict component policy keeps the estate to Ubuntu's main component. People install available applications themselves from the portal.
 
 **The self-service portal.** People set up their sign-in with a one-time enrolment code, then change or reset their own password with their authenticator or a recovery code. They enrol their YubiKeys for sign-in, and report one lost, there too. Administrators keep their SSH keys and certificates there.
 
@@ -50,6 +52,10 @@ The screenshots show invented demonstration data.
 | Security keys: issuing station, register and advisories | A person's keys, sign-in credentials and a bypass |
 | ![A system's break-glass account](docs/images/console-breakglass.png) | ![Security keys in the portal](docs/images/portal-security-keys.png) |
 | A system's sealed break-glass account and its retrievals | Keys in the portal: sign-in, computer sign-in, report lost |
+| ![The application catalogue](docs/images/console-applications.png) | ![A system's effective applications](docs/images/console-system-applications.png) |
+| The catalogue, with its sources and the component policy | A system's applications: which assignment won, what it overrode, what the agent reported |
+| ![Applications in the portal](docs/images/portal-applications.png) | |
+| Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |
 | The self-service portal for an administrator | Portal sign-in |
 | ![Dark theme](docs/images/console-people-dark.png) | ![VT100 theme](docs/images/console-overview-vt100.png) |
@@ -63,7 +69,7 @@ Manifests are signed by a separate signing service, not by the web application. 
 
 The server is PHP on Apache with MySQL, and Valkey (the open-source continuation of Redis, packaged in Ubuntu's main component) for short-lived state. It runs as three Apache instances under separate accounts: the agent API, the console, and the self-service portal, which may face the internet and holds the least. The agent, the signing service and the key tools are Go, depending only on the standard library and the Go project's own `golang.org/x/crypto` for SSH.
 
-Identity reaches systems as signed resources of seven kinds (groups, accounts, sudo roles, the root policy, the SSH policy, the sign-in policy and the break-glass account) whose rules are written once, in `core/resources`, and enforced both by the signing service before it signs and by the agent before it applies.
+Identity and software reach systems as signed resources of eleven kinds (groups, accounts, sudo roles, the root policy, the SSH policy, the sign-in policy, the break-glass account, the component policy, repositories, packages and snaps) whose rules are written once, in `core/resources`, and enforced both by the signing service before it signs and by the agent before it applies.
 
 ## Layout
 

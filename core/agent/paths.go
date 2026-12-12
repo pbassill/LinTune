@@ -43,6 +43,9 @@ func (p Paths) KeyFile() string       { return filepath.Join(p.FetcherDir(), "ke
 func (p Paths) CertFile() string      { return filepath.Join(p.FetcherDir(), "cert.pem") }
 func (p Paths) FetcherState() string  { return filepath.Join(p.FetcherDir(), "state.json") }
 func (p Paths) SpoolManifest() string { return filepath.Join(p.SpoolDir(), "manifest.json") }
+
+// SoftwareHolds lists the packages LinTune itself has held.
+func (p Paths) SoftwareHolds() string { return filepath.Join(p.ApplierDir(), "holds.json") }
 func (p Paths) ApplierState() string  { return filepath.Join(p.ApplierDir(), "state.json") }
 
 // BreakglassState records the rotation of the break-glass password last made.

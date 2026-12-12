@@ -119,4 +119,31 @@ final class Ui
             . '<i class="fa-solid fa-key me-2" aria-hidden="true"></i>' . e($label) . '</button>'
             . '<div class="small mt-2" role="status" data-webauthn-status></div>';
     }
+
+    /** Where a package came from, as a small badge. */
+    public static function component(?string $c): string
+    {
+        [$cls, $label] = match ($c) {
+            'main' => ['text-bg-success', 'main'],
+            'restricted' => ['text-bg-success', 'restricted'],
+            'universe' => ['text-bg-warning', 'universe'],
+            'multiverse' => ['text-bg-warning', 'multiverse'],
+            'third-party' => ['text-bg-info', 'third party'],
+            'local' => ['text-bg-secondary', 'local'],
+            default => ['text-bg-light', 'unknown'],
+        };
+        return '<span class="badge ' . $cls . '">' . e($label) . '</span>';
+    }
+
+    /** An application's intent, as a small badge. */
+    public static function intent(string $i, string $mode = 'enforce'): string
+    {
+        [$cls, $icon] = match ($i) {
+            'required' => ['text-bg-primary', 'fa-circle-check'],
+            'prohibited' => ['text-bg-danger', 'fa-ban'],
+            default => ['text-bg-info', 'fa-hand-pointer'],
+        };
+        return '<span class="badge ' . $cls . '"><i class="fa-solid ' . $icon . ' me-1" aria-hidden="true"></i>' . e(ucfirst($i)) . '</span>'
+            . ($mode === 'audit' ? ' <span class="badge text-bg-secondary">Audit</span>' : '');
+    }
 }

@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha1"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -56,7 +58,7 @@ func setup(t *testing.T) (*Service, *protocol.TrustStore, string) {
 		Roots: write("roots.json", roots), CACert: filepath.Join(dir, "ca.pem"), CAKey: filepath.Join(dir, "ca.key"),
 		Log: filepath.Join(dir, "signing.log"),
 		Tenants: map[string]TenantConfig{"ukcd": {OnlineKey: filepath.Join(dir, "online.key"), KeyCert: write("kc.json", kcEnv), SSHUserCA: filepath.Join(dir, "ssh-ca.key"),
-			EscrowKey: filepath.Join(dir, "escrow.key")}},
+			EscrowKey: filepath.Join(dir, "escrow.key"), RepositoryKeys: []string{testKeyFingerprint(1)}, ClassicSnaps: []string{"code"}}},
 	}
 	svc, err := Load(cfg)
 	if err != nil {
@@ -247,5 +249,72 @@ func TestEscrowOpen(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(logPath); !strings.Contains(string(b), `"escrow-open"`) || strings.Contains(string(b), "ABCD") {
 		t.Fatal("every opening is logged, and the secret never is")
+	}
+}
+
+// testKeyring is a minimal binary OpenPGP keyring: one version 4 public key
+// packet whose body is made from seed, which is all the rules look at.
+func testKeyring(seed byte) []byte {
+	body := []byte{4, 0x65, 0x00, 0x00, 0x00, 22}
+	for i := 0; i < 40; i++ {
+		body = append(body, seed+byte(i))
+	}
+	return append([]byte{0xC6, byte(len(body))}, body...)
+}
+
+func testKeyFingerprint(seed byte) string {
+	k := testKeyring(seed)
+	body := k[2:]
+	h := sha1.New()
+	h.Write([]byte{0x99, 0, byte(len(body))})
+	h.Write(body)
+	return strings.ToUpper(hex.EncodeToString(h.Sum(nil)))
+}
+
+func TestSoftwareAllowLists(t *testing.T) {
+	svc, _, _ := setup(t)
+	now := time.Now().UTC()
+	sign := func(res ...protocol.Resource) *httptest.ResponseRecorder {
+		m := protocol.Manifest{Type: protocol.TypeManifest, Tenant: "ukcd", SystemID: sysID, Generation: 1,
+			IssuedAt: now, NotAfter: now.Add(time.Hour), Resources: res}
+		return post(t, svc.Handler(), "/v1/manifest", ManifestRequest{Manifest: m})
+	}
+	repo := func(seed byte) protocol.Resource {
+		return protocol.Resource{Kind: "apt_repository", ID: "internal", Spec: json.RawMessage(`{"uri":"https://repo.example.org/apt","suites":["stable"],"components":["main"],"key":"` +
+			base64.StdEncoding.EncodeToString(testKeyring(seed)) + `","priority":500}`)}
+	}
+	r := func(kind, id, spec string) protocol.Resource {
+		return protocol.Resource{Kind: kind, ID: id, Spec: json.RawMessage(spec)}
+	}
+	if rec := sign(repo(1), r("package", "hello", `{"state":"present"}`), r("package", "telnet", `{"state":"absent"}`),
+		r("snap", "code", `{"state":"present","channel":"latest/stable","classic":true}`), r("snap", "vlc", `{"state":"present"}`),
+		r("component_policy", "apt", `{"mode":"strict","allowed":["libpam-u2f"]}`)); rec.Code != 200 {
+		t.Fatalf("allowed software refused: %d %s", rec.Code, rec.Body)
+	}
+	bad := map[string]protocol.Resource{
+		"a repository whose key the operator has not named": repo(2),
+		"a classic snap the operator has not named":         r("snap", "evil", `{"state":"present","classic":true}`),
+		"removing sudo":                  r("package", "sudo", `{"state":"absent"}`),
+		"removing the agent":             r("package", "lintune-agent", `{"state":"absent"}`),
+		"removing a kernel":              r("package", "linux-image-6.8.0-88-generic", `{"state":"absent"}`),
+		"a plain http repository":        r("apt_repository", "x", `{"uri":"http://repo.example.org","suites":["stable"],"components":["main"],"key":"`+base64.StdEncoding.EncodeToString(testKeyring(1))+`","priority":500}`),
+		"a repository outranking Ubuntu": r("apt_repository", "x", `{"uri":"https://repo.example.org","suites":["stable"],"components":["main"],"key":"`+base64.StdEncoding.EncodeToString(testKeyring(1))+`","priority":1001}`),
+		"repinning the Ubuntu archive":   r("apt_repository", "x", `{"uri":"https://gb.archive.ubuntu.com/ubuntu","suites":["noble"],"components":["main"],"key":"`+base64.StdEncoding.EncodeToString(testKeyring(1))+`","priority":500}`),
+		"a version with shell in it":     r("package", "hello", `{"state":"present","version":"1.0; rm -rf /"}`),
+		"an option as a package name":    r("package", "-o", `{"state":"present"}`),
+		"removing snapd":                 r("snap", "snapd", `{"state":"absent"}`),
+	}
+	for name, res := range bad {
+		if rec := sign(res); rec.Code == 200 {
+			t.Errorf("%s: signed, but must be refused", name)
+		}
+	}
+	// The allow-lists are published for the console.
+	rec := httptest.NewRecorder()
+	svc.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/trust", nil))
+	var tr TrustResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &tr)
+	if len(tr.RepositoryKeys["ukcd"]) != 1 || tr.RepositoryKeys["ukcd"][0] != testKeyFingerprint(1) || tr.ClassicSnaps["ukcd"][0] != "code" {
+		t.Fatalf("allow-lists not published: %+v %+v", tr.RepositoryKeys, tr.ClassicSnaps)
 	}
 }

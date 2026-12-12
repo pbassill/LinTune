@@ -91,6 +91,14 @@ func main() {
 		if _, err := a.Step(); err != nil {
 			log.Fatal(err)
 		}
+	case "software-apply":
+		// Started by the applier as a short-lived systemd unit; see agent/software.go.
+		if len(os.Args) != 4 || os.Geteuid() != 0 {
+			log.Fatal("software-apply is run by the applier, as root, with a plan and a result path")
+		}
+		if err := agent.SoftwareApply(p, os.Args[2], os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
 	case "version":
 		fmt.Println(agent.Version)
 	default:

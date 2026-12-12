@@ -9,7 +9,8 @@
 # drives the console and the portal as a browser would, installs the agent
 # from the repository with lintune-bootstrap, gives the machine managed
 # accounts, sudo and SSH, security keys at sign-in and a break-glass account,
-# and then attacks what it has built.
+# applications from a repository it configures, and then attacks what it has
+# built.
 #
 # It needs root, and it removes any existing LinTune installation, database
 # and configuration, so never run it on a machine that matters.
@@ -29,6 +30,8 @@ bad()  { echo "FAIL $1"; FAIL=$((FAIL+1)); }
 expect() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 drive() { if python3 -I "$REPO/tests/e2e/drive.py" "$@"; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); fi; }
 q() { mysql -uroot -N lintune -e "$1"; }
+# This test signs Peter in far more often than a person would, and the console allows ten second-factor attempts in five minutes.
+unlimit() { valkey-cli -s /run/valkey/valkey-server.sock --scan --pattern '*rl:mfa:*' | xargs -r valkey-cli -s /run/valkey/valkey-server.sock del >/dev/null; }
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 2; }
 
 echo "== clean slate"
@@ -46,6 +49,9 @@ for g in engineers sysadmin breakglass lintune-u2f-bypass; do groupdel "$g" >/de
 rm -f /etc/sudoers.d/lintune-* /etc/ssh/sshd_config.d/10-lintune.conf /etc/ssh/lintune_user_ca.pub /etc/polkit-1/rules.d/49-lintune-admin.rules /etc/ssh/lintune_revoked_keys
 rm -rf /etc/ssh/lintune_principals /home/alice; rm -f /etc/pam.d/lintune-u2f
 for f in su sudo login gdm-password polkit-1 passwd; do [ -f /etc/pam.d/$f ] && sed -i '/# LinTune$/d' /etc/pam.d/$f; done
+# Software a previous run installed, and the repositories LinTune configured.
+for p in e2e-hello e2e-goodbye e2e-audit e2e-extra; do apt-mark unhold $p >/dev/null 2>&1 || true; dpkg --purge $p >/dev/null 2>&1 || true; done
+rm -f /etc/apt/sources.list.d/lintune-*.sources /etc/apt/keyrings/lintune-*.gpg /etc/apt/preferences.d/lintune-*.pref
 mkdir -p "$W"; chmod 755 "$W"
 
 echo "== build packages"
@@ -99,7 +105,8 @@ cat > $S/signer.json <<JSON
 {"socket": "/run/lintune/signer.sock", "socket_group": "lintune-signclients", "roots": "$S/roots.json",
  "trust_statement": "$S/trust.json", "ca_cert": "$S/ca.pem", "ca_key": "$S/ca.key",
  "log": "/var/lib/lintune-signer/signing.log", "client_cert_days": 30,
- "tenants": {"acme": {"online_key": "$S/online-acme.key", "keycert": "$S/keycert-acme.json", "ssh_user_ca": "$S/ssh-user-ca-acme.key", "escrow_key": "$S/escrow-acme.key"}}}
+ "tenants": {"acme": {"online_key": "$S/online-acme.key", "keycert": "$S/keycert-acme.json", "ssh_user_ca": "$S/ssh-user-ca-acme.key", "escrow_key": "$S/escrow-acme.key",
+            "repository_keys": ["$KEYID"]}}}
 JSON
 chown -R lintune-signer:lintune-signclients $S; chmod 0600 $S/*.key
 install -d -m 0750 -o lintune-signer -g lintune-signclients /run/lintune
@@ -286,10 +293,10 @@ q "UPDATE system_groups SET lease_days = NULL"
 expect "the break-glass account exists outside the people's ranges, with sudo of its own" \
     "[ \"\$(getent passwd breakglass | cut -d: -f3)\" = 19999 ] && visudo -cf /etc/sudoers.d/lintune-breakglass >/dev/null && ! id -nG breakglass | grep -qw sysadmin"
 expect "its password was sealed on the system and deposited" "[ \"\$(q \"select count(*) from breakglass_escrow where system_id='$SID'\")\" = 1 ] && ! grep -rqs \"\$(getent shadow breakglass | cut -d: -f2)\" /var/lib/lintune/results"
-drive breakglass "$SID" "$W"
+unlimit; drive breakglass "$SID" "$W"
 drive keyapprove "$SID" "$W"
 worker
-drive bgcollect "$SID" "$W"
+unlimit; drive bgcollect "$SID" "$W"
 bgok() { H=$(getent shadow breakglass | cut -d: -f2); [ -s $W/bg.pw ] && [ "$(perl -e 'print crypt($ARGV[0], $ARGV[1])' "$(cat $W/bg.pw)" "$H")" = "$H" ]; }
 expect "the password collected is the one the system holds" "bgok"
 expect "collecting it raised a critical alert" "[ \"\$(q \"select count(*) from events where type='breakglass.retrieved' and severity='critical'\")\" -ge 1 ]"
@@ -303,6 +310,42 @@ expect "and servers refuse the SSH key it held" "grep -qF \"\$(jq -r .bob_linked
 if [ -f /etc/ssh/sshd_config ]; then
 expect "sshd accepts the revocation list" "mkdir -p /run/sshd && sshd -t"
 fi
+
+echo "== applications"
+# Test packages, in a repository of their own beside the agent's, signed by the archive key the signing service names.
+ARCH=$(dpkg --print-architecture); mkdir -p $W/e2e-debs
+for p in e2e-hello e2e-goodbye e2e-audit e2e-extra; do
+    d=$W/debroot/$p; mkdir -p $d/DEBIAN $d/usr/share/doc/$p
+    printf 'Package: %s\nVersion: 1.0-1\nArchitecture: %s\nMaintainer: LinTune tests <e2e@example.org>\nDescription: LinTune end-to-end test package\n' $p $ARCH > $d/DEBIAN/control
+    echo "$p" > $d/usr/share/doc/$p/README
+    dpkg-deb --root-owner-group --build $d $W/e2e-debs/ >/dev/null
+done
+"$REPO/packaging/deb/publish-repo.sh" "$W/e2e-debs" /var/lib/lintune/repo/e2e "$KEYID" >/dev/null
+gpg --armor --export "$KEYID" > $W/e2e-key.asc
+dpkg -i $W/e2e-debs/e2e-goodbye_*.deb >/dev/null
+worker
+unlimit; drive apps "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once
+expect "the repository is configured with its own key and pin" \
+    "grep -q '^Signed-By: /etc/apt/keyrings/lintune-e2e.gpg' /etc/apt/sources.list.d/lintune-e2e.sources && grep -q 'Pin-Priority: 600' /etc/apt/preferences.d/lintune-e2e.pref"
+expect "a required application is installed from it, and held" "dpkg -s e2e-hello 2>/dev/null | grep -q 'Status: hold ok installed' && apt-mark showhold | grep -x e2e-hello >/dev/null"
+expect "a prohibited application is removed" "! dpkg -s e2e-goodbye >/dev/null 2>&1"
+expect "an assignment in audit mode changes nothing" "! dpkg -s e2e-audit >/dev/null 2>&1 && ! dpkg -s e2e-extra >/dev/null 2>&1"
+expect "the component policy keeps out a universe package" "! dpkg -s cowsay >/dev/null 2>&1"
+F
+q "UPDATE systems SET inventory_requested = 1 WHERE id = '$SID'"; F
+unlimit; drive appcheck "$SID" "$W"
+drive selfservice "$SID" "$W" install
+worker; F; /usr/sbin/lintune-agent applier-once
+expect "an application a person chose in the portal is installed" "dpkg -s e2e-extra 2>/dev/null | grep -q 'Status: install ok installed'"
+drive selfservice "$SID" "$W" remove
+worker; F; /usr/sbin/lintune-agent applier-once
+expect "and removed when they take it away" "! dpkg -s e2e-extra >/dev/null 2>&1"
+unlimit; drive appwithdraw "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once
+expect "withdrawing the assignments withdraws the repository and LinTune's hold, and leaves the package" \
+    "[ ! -e /etc/apt/sources.list.d/lintune-e2e.sources ] && ! apt-mark showhold | grep -x e2e-hello >/dev/null && dpkg -s e2e-hello 2>/dev/null | grep -q 'Status: install ok installed'"
+F
 
 q "UPDATE users SET status='deleted', deleted_at = UTC_TIMESTAMP() - INTERVAL 40 DAY WHERE username='alice'"
 # The first run removes her from the directory, the second signs the manifest that says so.
@@ -346,8 +389,7 @@ expect "nothing is sent twice" "[ \"\$(ls $W/mail | wc -l)\" = $N ]"
 # Mail to people waits while the relay is away and is sent when it is back.
 q "UPDATE mail_outbox SET next_at = NULL"; worker; sleep 1
 expect "a person is told when their password changes" "grep -l 'Subject: Your password was changed' $W/mail/*.eml | xargs grep -l 'X-Rcpt: <alice@example.org>' >/dev/null"
-# This test signs Peter in far more often than a person would, and the console allows ten second-factor attempts in five minutes.
-valkey-cli -s /run/valkey/valkey-server.sock --scan --pattern '*rl:mfa:*' | xargs -r valkey-cli -s /run/valkey/valkey-server.sock del >/dev/null
+unlimit
 drive acknowledge "$SID" "$W"
 kill $SINK 2>/dev/null || true
 

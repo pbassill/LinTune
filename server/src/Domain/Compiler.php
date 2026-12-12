@@ -13,9 +13,8 @@ use PDO;
 /**
  * Compiles and signs a manifest for each active system whose desired state
  * has moved on, or whose current manifest is close to expiry. Manifests carry
- * the system's identity resources (see Identity); other policy content
- * arrives with the approval workflow of phase 7 of the specification, and the
- * signing service refuses any other kind of resource until then.
+ * the system's identity resources (see Identity) and its software (see
+ * Applications); configuration arrives in later phases.
  */
 final class Compiler
 {
@@ -31,7 +30,7 @@ final class Compiler
     public function run(int $limit = 500): int
     {
         $now = Util::now();
-        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, s.breakglass_rotation, t.slug AS tenant_slug,
+        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, s.breakglass_rotation, s.agent_version, t.slug AS tenant_slug,
                                          (SELECT MAX(m.generation) FROM manifests m WHERE m.system_id = s.id) AS latest,
                                          (SELECT m.not_after FROM manifests m WHERE m.system_id = s.id ORDER BY m.generation DESC LIMIT 1) AS latest_not_after
                                   FROM systems s JOIN tenants t ON t.id = s.tenant_id
@@ -39,6 +38,8 @@ final class Compiler
         $st->execute();
         $signed = 0;
         $tenants = [];
+        $apps = [];
+        $compiled = [];
         $cas = null;
         $escrow = [];
         foreach ($st->fetchAll() as $s) {
@@ -62,10 +63,22 @@ final class Compiler
                 }
                 $tenants[$s['tenant_id']] ??= Identity::load($this->db, $s['tenant_id'], isset($cas[$s['tenant_slug']]) ? (string) $cas[$s['tenant_slug']] : null,
                     isset($escrow[$s['tenant_slug']]) ? (string) $escrow[$s['tenant_slug']] : null);
-                [$resources] = Identity::build($tenants[$s['tenant_id']], Identity::systemGroupsOf($this->db, $s['tenant_id'], $s['id'], $s['class']), $s);
+                $groups = Identity::systemGroupsOf($this->db, $s['tenant_id'], $s['id'], $s['class']);
+                [$resources] = Identity::build($tenants[$s['tenant_id']], $groups, $s);
+                // Software, for agents that understand it; an older agent
+                // would refuse the whole manifest, identity included.
+                if (Applications::agentSupports($s['agent_version'])) {
+                    $apps[$s['tenant_id']] ??= Applications::load($this->db, $s['tenant_id']);
+                    array_push($resources, ...Applications::build($apps[$s['tenant_id']], $s['id'], $groups));
+                }
             }
+            $compiled[$s['tenant_id']] = true;
             $this->signOne($s['id'], $s['tenant_slug'], $gen, $s['mode'], $resources);
             $signed++;
+        }
+        // What people may install for themselves follows what was compiled.
+        foreach (array_keys($compiled) as $tenantId) {
+            Applications::refreshSelfService($this->db, $tenantId);
         }
         return $signed;
     }

@@ -98,7 +98,7 @@ func TestIdentityResources(t *testing.T) {
 		res("sudo_role", "full", `{"group":"sysadmin","commands":["ALL"]}`),
 		res("root_policy", "root", `{"allowed":{}}`),
 	}
-	out := outcomes(a.apply(base))
+	out := outcomes(a.apply(1, base))
 	for k, v := range out {
 		if strings.HasPrefix(v, "failed") {
 			t.Fatalf("%s %s", k, v)
@@ -133,7 +133,7 @@ func TestIdentityResources(t *testing.T) {
 	}
 
 	// Applying the same manifest again changes nothing.
-	for k, v := range outcomes(a.apply(base)) {
+	for k, v := range outcomes(a.apply(1, base)) {
 		if !strings.HasPrefix(v, "unchanged") {
 			t.Errorf("second run changed %s: %s", k, v)
 		}
@@ -142,17 +142,17 @@ func TestIdentityResources(t *testing.T) {
 	// Disabling locks and expires; the hash is kept so enabling restores it.
 	disabled := append([]protocol.Resource(nil), base...)
 	disabled[3] = res("account", "bob-adm", `{"uid":60001,"full_name":"Bob (administrative)","shell":"/bin/bash","home":"/home/bob-adm","state":"disabled","password_hash":"`+hash+`","groups":["sysadmin"]}`)
-	a.apply(disabled)
+	a.apply(1, disabled)
 	if h, _ := id.shadowHash("bob-adm"); h != "!"+hash || id.shadowExpiry("bob-adm") != "1" {
 		t.Errorf("not disabled: %q expiry %q", h, id.shadowExpiry("bob-adm"))
 	}
-	a.apply(base)
+	a.apply(1, base)
 	if h, _ := id.shadowHash("bob-adm"); h != hash || id.shadowExpiry("bob-adm") != "" {
 		t.Errorf("not re-enabled: %q expiry %q", h, id.shadowExpiry("bob-adm"))
 	}
 
 	// A grant withdrawn: the account is disabled, not deleted.
-	out = outcomes(a.apply(base[:3]))
+	out = outcomes(a.apply(1, base[:3]))
 	if !strings.Contains(out["account/(no longer granted)"], "bob-adm") {
 		t.Errorf("unlisted account not disabled: %v", out)
 	}
@@ -161,13 +161,13 @@ func TestIdentityResources(t *testing.T) {
 	}
 
 	// LinTune never takes over an account it does not own.
-	out = outcomes(a.apply([]protocol.Resource{res("account", "daemon", `{"uid":20002,"full_name":"","shell":"/bin/bash","home":"/home/daemon","state":"active","groups":[]}`)}))
+	out = outcomes(a.apply(1, []protocol.Resource{res("account", "daemon", `{"uid":20002,"full_name":"","shell":"/bin/bash","home":"/home/daemon","state":"active","groups":[]}`)}))
 	if !strings.HasPrefix(out["account/daemon"], "failed") {
 		t.Errorf("existing system account taken over: %v", out)
 	}
 
 	// Deletion after retention removes the account.
-	a.apply([]protocol.Resource{res("account", "alice", `{"uid":20001,"full_name":"Alice Smith","shell":"/bin/bash","home":"/home/alice","state":"absent","groups":[],"home_policy":"retain"}`)})
+	a.apply(1, []protocol.Resource{res("account", "alice", `{"uid":20001,"full_name":"Alice Smith","shell":"/bin/bash","home":"/home/alice","state":"absent","groups":[],"home_policy":"retain"}`)})
 	if _, ok := id.passwd()["alice"]; ok {
 		t.Error("absent account not removed")
 	}

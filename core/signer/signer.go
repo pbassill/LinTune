@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,6 +65,14 @@ type TenantConfig struct {
 	// by "lintune-rootkey escrow-init". Optional: without it systems are
 	// given no break-glass account.
 	EscrowKey string `json:"escrow_key,omitempty"`
+	// RepositoryKeys are the fingerprints of the OpenPGP keys whose
+	// repositories systems may be given. A repository signed by any other
+	// key is refused, so that the server cannot add a source of software
+	// that the signing service's operator has not chosen.
+	RepositoryKeys []string `json:"repository_keys,omitempty"`
+	// ClassicSnaps names the snaps that may be installed with classic
+	// confinement, which gives a snap the run of the system.
+	ClassicSnaps []string `json:"classic_snaps,omitempty"`
 }
 
 type tenantKeys struct {
@@ -73,6 +82,8 @@ type tenantKeys struct {
 	sshCA   ssh.Signer
 	// escrow is the X25519 key break-glass passwords are sealed to.
 	escrow, escrowPub *[32]byte
+	// repoKeys and classic are the operator's allow-lists.
+	repoKeys, classic map[string]bool
 }
 
 // Service is a running signer.
@@ -145,7 +156,17 @@ func Load(cfg Config) (*Service, error) {
 		if !pub.Equal(key.Public()) {
 			return nil, fmt.Errorf("keycert for %s does not certify its online key", tenant)
 		}
-		tk := &tenantKeys{key: key, keycert: &env, kc: kc}
+		tk := &tenantKeys{key: key, keycert: &env, kc: kc, repoKeys: map[string]bool{}, classic: map[string]bool{}}
+		for _, fp := range tc.RepositoryKeys {
+			fp = strings.ToUpper(strings.ReplaceAll(fp, " ", ""))
+			if len(fp) != 40 {
+				return nil, fmt.Errorf("repository key %q for %s is not a 40-character fingerprint", fp, tenant)
+			}
+			tk.repoKeys[fp] = true
+		}
+		for _, n := range tc.ClassicSnaps {
+			tk.classic[n] = true
+		}
 		if tc.SSHUserCA != "" {
 			raw, err := os.ReadFile(tc.SSHUserCA)
 			if err != nil {
@@ -229,6 +250,10 @@ type TrustResponse struct {
 	SSHUserCAs map[string]string `json:"ssh_user_cas"`
 	// EscrowKeys gives each tenant's escrow public key (X25519, base64).
 	EscrowKeys map[string]string `json:"escrow_keys"`
+	// RepositoryKeys and ClassicSnaps give each tenant's allow-lists, so
+	// that the console can say before signing what will be refused.
+	RepositoryKeys map[string][]string `json:"repository_keys"`
+	ClassicSnaps   map[string][]string `json:"classic_snaps"`
 }
 
 func (s *Service) handleTrust(w http.ResponseWriter, _ *http.Request) {
@@ -245,7 +270,12 @@ func (s *Service) handleTrust(w http.ResponseWriter, _ *http.Request) {
 			cas[t] = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k.sshCA.PublicKey())))
 		}
 	}
-	writeJSON(w, http.StatusOK, TrustResponse{Roots: s.roots, TrustStatement: s.trust, KeyCerts: kcs, CAPEM: string(pki.CertPEM(s.ca)), SSHUserCAs: cas, EscrowKeys: escrow})
+	repos, classic := map[string][]string{}, map[string][]string{}
+	for t, k := range s.tenants {
+		repos[t], classic[t] = sortedKeys(k.repoKeys), sortedKeys(k.classic)
+	}
+	writeJSON(w, http.StatusOK, TrustResponse{Roots: s.roots, TrustStatement: s.trust, KeyCerts: kcs, CAPEM: string(pki.CertPEM(s.ca)), SSHUserCAs: cas, EscrowKeys: escrow,
+		RepositoryKeys: repos, ClassicSnaps: classic})
 }
 
 // ManifestRequest asks for a manifest to be signed.
@@ -283,7 +313,11 @@ func (s *Service) handleManifest(w http.ResponseWriter, r *http.Request) {
 	// command without a password. From phase 7, revisions must also carry
 	// approvals that this service verifies itself.
 	for _, res := range m.Resources {
-		if _, err := resources.Validate(res.Kind, res.ID, res.Spec); err != nil {
+		spec, err := resources.Validate(res.Kind, res.ID, res.Spec)
+		if err == nil {
+			err = tk.allowed(res.ID, spec)
+		}
+		if err != nil {
 			fail(w, http.StatusUnprocessableEntity, fmt.Errorf("resource %s/%s: %w", res.Kind, res.ID, err))
 			return
 		}
@@ -593,4 +627,37 @@ func (l *signingLog) headState() (uint64, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.count, l.head
+}
+
+// allowed applies the operator's allow-lists, which go beyond the rules the
+// agent also checks: software comes only from repositories whose keys the
+// operator has named, and only the snaps the operator has named may have
+// classic confinement.
+func (tk *tenantKeys) allowed(id string, spec any) error {
+	switch v := spec.(type) {
+	case resources.AptRepository:
+		fps, err := resources.KeyFingerprints(v.Key)
+		if err != nil {
+			return err
+		}
+		for _, fp := range fps {
+			if !tk.repoKeys[fp] {
+				return fmt.Errorf("the repository's key %s is not among the signing service's repository keys", fp)
+			}
+		}
+	case resources.Snap:
+		if v.Classic && !tk.classic[id] {
+			return fmt.Errorf("the snap %s may not have classic confinement: it is not among the signing service's classic snaps", id)
+		}
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

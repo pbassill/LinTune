@@ -14,6 +14,10 @@
 #   drive.py keyapprove <sid>      dana approves what waits, confirming each with her security key
 #   drive.py breakglass <sid>      a break-glass password is asked for, and collected once approved
 #   drive.py lost <system-id>      a person reports their security key lost
+#   drive.py apps <system-id>      repositories, the catalogue and assignments, with precedence and audit mode
+#   drive.py appcheck <sid>        the effective policy and what the agent reported
+#   drive.py selfservice <sid>     a person installs, and later removes, an available application in the portal
+#   drive.py appwithdraw <sid>     every assignment is withdrawn
 import base64, hashlib, hmac, http.cookiejar, json, re, ssl, struct, sys, time, urllib.error, urllib.parse, urllib.request
 
 WORK = sys.argv[2] if sys.argv[1] == 'setup' else sys.argv[3]
@@ -188,7 +192,7 @@ def signin(password, secret, user='peter', key=None):
         s, h, hd = call('/mfa', {'_csrf': field(h, '_csrf'), **key.get(webauthn_options(h, 'get'), BASE)})
     else:
         s, h, hd = call('/mfa', {'_csrf': field(h, '_csrf'), 'code': fresh(secret)})
-    return s == 303
+    return s == 303 and hd.get('Location') == '/'
 
 cmd = sys.argv[1]
 if cmd == 'setup':
@@ -236,7 +240,8 @@ else:
         for path in ['/', '/systems', '/systems?filter=server', '/systems/' + sid, '/groups', '/groups/' + st['gid'], '/tokens', '/audit', '/admins', '/profile', '/asset-register', '/builds',
                      '/users', '/users?filter=admins', '/users/' + st['alice_id'], '/users/' + st['bob_id'], '/user-groups', '/user-groups/' + st['ug'],
                      '/user-groups/' + st['sysadmin'], '/sudo-roles', '/approvals', '/alerts', '/health', '/security-keys', '/security-keys?status=lost',
-                     '/breakglass/' + st['bg_id'], '/groups/' + st['all_systems']]:
+                     '/breakglass/' + st['bg_id'], '/groups/' + st['all_systems'], '/applications', '/repositories', '/applications/' + st['apps']['e2e-hello'],
+                     '/systems/' + sid + '/applications']:
             s, h, _ = call(path); check('page ' + path, s == 200 and '<b>Warning</b>' not in h and '<b>Deprecated</b>' not in h, s)
         s, h, _ = call('/audit?verify=1'); check('audit chain verifies in the console', 'chain is intact' in h)
         s, h, _ = call('/systems/' + sid); check('inventory shown', 'Installed packages' in h and 'Ubuntu' in h)
@@ -513,6 +518,65 @@ else:
         s, h, _ = pcall('/'); csrf = field(h, '_csrf')
         s, h, hd = pcall('/security/keys/' + st['bob_yubikey'] + '/lost', {'_csrf': csrf}); check('bob reports his key lost', s == 303 and 'key_lost' in hd.get('Location', ''))
         s, h, _ = pcall('/'); check('it no longer appears among his keys', st['bob_yubikey'] not in h)
+    elif cmd == 'apps':
+        s, h, _ = call('/repositories'); csrf = field(h, '_csrf'); check('the repositories page renders', s == 200)
+        key = open(WORK + '/e2e-key.asc').read()
+        s, h, _ = call('/repositories', {'_csrf': csrf, 'name': 'plain', 'uri': 'http://localhost/repo', 'suites': 'stable', 'components': 'main', 'priority': '500', 'key': key})
+        check('a repository over plain HTTP is refused', s == 400)
+        s, h, _ = call('/repositories', {'_csrf': csrf, 'name': 'ubuntu', 'uri': 'https://gb.archive.ubuntu.com/ubuntu', 'suites': 'noble', 'components': 'main', 'priority': '500', 'key': key})
+        check('the Ubuntu archive is not taken over', s == 400)
+        s, h, _ = call('/repositories', {'_csrf': csrf, 'name': 'bad-key', 'uri': 'https://localhost:8443/repo/e2e/', 'suites': 'stable', 'components': 'main', 'priority': '500',
+                                         'key': '-----BEGIN PGP PRIVATE KEY BLOCK-----\nxx\n-----END PGP PRIVATE KEY BLOCK-----'})
+        check('a private key is refused', s == 400)
+        s, h, hd = call('/repositories', {'_csrf': csrf, 'name': 'e2e', 'uri': 'https://localhost:8443/repo/e2e/', 'suites': 'stable', 'components': 'main', 'priority': '600', 'key': key,
+                                          'description': 'End-to-end test packages'})
+        check('a repository is added', s == 303)
+        s, h, _ = call('/repositories'); check('its key is shown as named by the signing service', 'Named by the signing service' in h and 'Not yet named' not in h)
+        repo = re.search(r'<option value="([0-9a-f-]{36})">e2e</option>', call('/applications')[1]).group(1)
+        ids = {}
+        for name, pkg, extra in (('E2E Hello', 'e2e-hello', {'hold': '1', 'repository_id': repo}), ('E2E Goodbye', 'e2e-goodbye', {'repository_id': repo}),
+                                 ('E2E Audit', 'e2e-audit', {'repository_id': repo}), ('E2E Extra', 'e2e-extra', {'repository_id': repo, 'publisher': 'LinTune tests', 'description': 'An optional extra'}),
+                                 ('Cowsay', 'cowsay', {})):
+            s, h, hd = call('/applications', {'_csrf': csrf, 'name': name, 'kind': 'deb', 'package': pkg, **extra})
+            ids[pkg] = hd.get('Location', '').split('/')[2].split('?')[0]
+            check(name + ' is added to the catalogue', s == 303 and len(ids[pkg]) == 36)
+        s, h, _ = call('/applications', {'_csrf': csrf, 'name': 'Agent', 'kind': 'deb', 'package': 'lintune-agent'}); check('LinTune’s own packages are refused', s == 400)
+        s, h, _ = call('/applications', {'_csrf': csrf, 'name': 'Bad', 'kind': 'deb', 'package': 'hello', 'version': '1.0; reboot'}); check('a version with shell in it is refused', s == 400)
+        assign = lambda pkg, **kv: call('/applications/' + ids[pkg] + '/assignments', {'_csrf': csrf, **kv})[0]
+        g = st['gid']
+        check('hello is prohibited everywhere', assign('e2e-hello', target_type='tenant', intent='prohibited') == 303)
+        check('and required for the workstation group, which outranks it', assign('e2e-hello', target_type='group', group_id=g, intent='required') == 303)
+        check('goodbye is prohibited for the group', assign('e2e-goodbye', target_type='group', group_id=g, intent='prohibited') == 303)
+        check('audit is required in audit mode', assign('e2e-audit', target_type='system', system_id=sid, intent='required', mode='audit') == 303)
+        check('extra is made available', assign('e2e-extra', target_type='group', group_id=g, intent='available') == 303)
+        check('cowsay, from universe, is required', assign('cowsay', target_type='system', system_id=sid, intent='required') == 303)
+        check('the same target cannot be assigned twice', assign('cowsay', target_type='system', system_id=sid, intent='prohibited') == 409)
+        s, h, _ = call('/applications/policy', {'_csrf': csrf, 'mode': 'strict', 'exceptions': 'libpam-u2f'}); check('the component policy is made strict', s == 303)
+        s, h, _ = call('/systems/' + sid + '/applications')
+        check('the effective policy shows the group outranking every system', 'Prohibited from every system' in h and 'offered, not chosen' in h)
+        st['apps'] = ids
+    elif cmd == 'appcheck':
+        s, h, _ = call('/systems/' + sid + '/applications')
+        check('the agent reported hello installed and audit as a change it would make', re.search(r'changed</span> installed 1\.0-1', h) is not None and 'would change</span> audit mode' in h, h[-3000:])
+        check('cowsay was refused by the component policy', 'component policy permits packages from main and restricted only' in h)
+        s, h, _ = call('/systems/' + sid); check('the package list shows where each package came from', 'third party' in h or 'main</span>' in h)
+    elif cmd == 'selfservice':
+        check('bob signs in to the portal', psignin('bob', BOB_PW, fresh(st['bob_secret'])))
+        s, h, _ = pcall('/'); csrf = field(h, '_csrf')
+        check('the portal offers the available application on his workstation', 'Applications you can install' in h and 'E2E Extra' in h)
+        s, h, _ = pcall('/applications', {'_csrf': csrf, 'system_id': sid, 'application_id': st['apps']['e2e-hello'], 'do': 'install'})
+        check('an application not offered to him is refused', s == 404)
+        s, h, hd = pcall('/applications', {'_csrf': csrf, 'system_id': sid, 'application_id': st['apps']['e2e-extra'], 'do': sys.argv[4]})
+        check('he chooses to ' + sys.argv[4] + ' it', s == 303)
+    elif cmd == 'appwithdraw':
+        for pkg, aid in st['apps'].items():
+            s, h, _ = call('/applications/' + aid)
+            csrf = field(h, '_csrf')
+            for x in re.findall(r'action="/assignments/([0-9a-f-]{36})/delete"', h):
+                call('/assignments/' + x + '/delete', {'_csrf': csrf})
+        s, h, _ = call('/applications'); csrf = field(h, '_csrf')
+        call('/applications/policy', {'_csrf': csrf, 'mode': 'open', 'exceptions': ''})
+        s, h, _ = call('/repositories'); check('a repository in use cannot be removed', 'disabled title="Applications come from it"' in h)
     elif cmd == 'acknowledge':
         s, h, _ = call('/alerts'); csrf = field(h, '_csrf')
         ids = re.findall(r'action="/alerts/(\d+)/acknowledge"', h)

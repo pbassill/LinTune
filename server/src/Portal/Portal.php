@@ -14,6 +14,7 @@ use LinTune\Core\Totp;
 use LinTune\Core\Util;
 use LinTune\Core\View;
 use LinTune\Domain\Directory;
+use LinTune\Domain\Applications;
 use LinTune\Domain\Passkeys;
 use LinTune\Domain\SecurityKeys;
 use LinTune\Domain\SshKeys;
@@ -43,6 +44,8 @@ final class Portal
         'webauthn_removed' => 'The security key’s portal sign-in has been removed.',
         'u2f' => 'Your key is enrolled for workstation sign-in. It reaches every computer you use at its next check-in, usually within a few minutes.',
         'u2f_removed' => 'The workstation sign-in credential has been removed.',
+        'app_installed' => 'It will be installed within a few minutes, at the computer’s next check-in.',
+        'app_removed' => 'It will be removed within a few minutes, at the computer’s next check-in.',
         'key_lost' => 'The key is marked lost. Everything it held has been withdrawn; tell your IT team so that they can issue you another.',
     ];
 
@@ -87,6 +90,7 @@ final class Portal
         $r->add('POST', '/security/u2f', fn() => $this->addU2f());
         $r->add('POST', '/security/u2f/{id}/revoke', fn($q, $p) => $this->revokeU2f($p['id']));
         $r->add('POST', '/security/keys/{id}/lost', fn($q, $p) => $this->reportLost($p['id']));
+        $r->add('POST', '/applications', fn() => $this->chooseApp());
         return $r->dispatch($this->req);
     }
 
@@ -286,6 +290,7 @@ final class Portal
         $passkeys = $this->auth->passkeys();
         return $this->page('home', 'Your account', ['error' => $error, 'section' => $section, 'admin' => $admin,
             'keys' => $admin ? $keys->keys($admin['id']) : [], 'certs' => $admin ? $keys->certificates($admin['id']) : [],
+            'offers' => Applications::offers($this->db, $u),
             'held' => $sec->heldBy($u['id']), 'u2f' => $sec->u2fCredentials($u['id']), 'webauthn' => $passkeys->credentials(),
             'registerOptions' => $passkeys->creationOptions('register', $u['username'] . '@' . $u['tenant_slug'], $u['display_name']),
             'recovery' => $this->auth->recoveryRemaining(), 'groups' => (new Directory($this->db, $u['tenant_id']))->groupsOf($u['id'])], $status);
@@ -366,6 +371,20 @@ final class Portal
             'Content-Type' => 'text/plain; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="' . $admin['username'] . '-cert.pub"',
         ]);
+    }
+
+    // --- applications people install for themselves ---
+
+    private function chooseApp(): Response
+    {
+        $u = $this->gate(true);
+        $install = $this->req->input('do') === 'install';
+        try {
+            Applications::choose($this->db, $u, $this->req->input('system_id'), $this->req->input('application_id'), $install, $this->req->ip());
+        } catch (HttpError $e) {
+            return $this->home($e->getMessage(), 'applications', $e->status);
+        }
+        return Response::redirect('/?m=' . ($install ? 'app_installed' : 'app_removed') . '#applications');
     }
 
     // --- security keys ---

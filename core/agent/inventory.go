@@ -22,6 +22,10 @@ type Package struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	Arch    string `json:"arch"`
+	// Component is where it came from: main, restricted, universe or
+	// multiverse of the Ubuntu archive, third-party for another repository,
+	// or local when no configured repository offers it.
+	Component string `json:"component,omitempty"`
 }
 
 // Account is a local account.
@@ -295,6 +299,7 @@ func CollectInventory() Inventory {
 	_ = syscall.Uname(&uts)
 	hostname, _ := os.Hostname()
 	pkgs := dpkgPackages("/var/lib/dpkg/status")
+	classifyComponents(pkgs, "/var/lib/apt/lists", aptHelperCat)
 	_, rebootRequired := os.Stat("/var/run/reboot-required")
 	facts := map[string]any{
 		"collected_at":     time.Now().UTC().Format(time.RFC3339),
@@ -340,4 +345,70 @@ func EnrolmentFacts() map[string]any {
 		out[k] = inv.Facts[k]
 	}
 	return out
+}
+
+// componentRank orders the Ubuntu archive's components, best first.
+var componentRank = map[string]int{"main": 1, "restricted": 2, "universe": 3, "multiverse": 4}
+
+// aptHelperCat reads a package list in whatever compression apt stored it.
+func aptHelperCat(path string) ([]byte, error) {
+	return exec.Command("/usr/lib/apt/apt-helper", "cat-file", path).Output()
+}
+
+// classifyComponents finds, for each installed package, which part of the
+// archive it comes from, by reading apt's own lists. The component is in a
+// list's file name (host_path_dists_suite_component_binary-arch_Packages).
+func classifyComponents(pkgs []Package, listsDir string, cat func(string) ([]byte, error)) {
+	files, _ := filepath.Glob(filepath.Join(listsDir, "*_Packages*"))
+	ubuntu := map[string]string{}
+	other := map[string]bool{}
+	for _, f := range files {
+		base := filepath.Base(f)
+		parts := strings.Split(base, "_")
+		bin := -1
+		for i, p := range parts {
+			if strings.HasPrefix(p, "binary-") {
+				bin = i
+			}
+		}
+		if bin < 2 {
+			continue
+		}
+		host := parts[0]
+		comp := parts[bin-1]
+		archive := (host == "ubuntu.com" || strings.HasSuffix(host, ".ubuntu.com")) && componentRank[comp] > 0
+		data, err := cat(f)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(strings.NewReader(string(data)))
+		sc.Buffer(make([]byte, 64*1024), 1<<20)
+		for sc.Scan() {
+			line := sc.Text()
+			if !strings.HasPrefix(line, "Package: ") {
+				continue
+			}
+			name := strings.TrimPrefix(line, "Package: ")
+			if !archive {
+				other[name] = true
+				continue
+			}
+			if old, ok := ubuntu[name]; !ok || componentRank[comp] < componentRank[old] {
+				ubuntu[name] = comp
+			}
+		}
+	}
+	if len(files) == 0 {
+		return
+	}
+	for i := range pkgs {
+		switch c, ok := ubuntu[pkgs[i].Name]; {
+		case ok:
+			pkgs[i].Component = c
+		case other[pkgs[i].Name]:
+			pkgs[i].Component = "third-party"
+		default:
+			pkgs[i].Component = "local"
+		}
+	}
 }

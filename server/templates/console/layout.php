@@ -12,6 +12,10 @@ $items = [
         'builds' => ['/builds', 'fa-compact-disc', 'Builds', 'tokens.manage'],
         'tokens' => ['/tokens', 'fa-key', 'Enrolment tokens', 'view'],
     ]],
+    'software' => [null, 'fa-cubes', 'Applications', 'view', [
+        'applications' => ['/applications', 'fa-cubes', 'Catalogue and assignments', 'view'],
+        'repositories' => ['/repositories', 'fa-box-archive', 'Repositories', 'view'],
+    ]],
     'people' => [null, 'fa-users', 'People', 'view', [
         'users' => ['/users', 'fa-users', 'People', 'view'],
         'user_groups' => ['/user-groups', 'fa-people-group', 'User groups and grants', 'view'],
