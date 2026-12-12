@@ -93,7 +93,7 @@ trait IdentityPages
         $q = mb_substr(trim($this->req->q('q')), 0, 100);
         $d = $this->directory();
         return $this->page('users', 'People', ['users' => $d->users($filter, $q), 'filter' => $filter, 'q' => $q, 'counts' => $d->counts(),
-            'groups' => array_values(array_filter($d->groups(), fn($g) => $g['kind'] !== 'sysadmin')), 'settings' => $d->settings(),
+            'groups' => array_values(array_filter($d->groups(), fn($g) => $g['kind'] !== 'sysadmin')), 'settings' => $d->settings(), 'today' => gmdate('Y-m-d'),
             'shells' => Directory::SHELLS], 'users');
     }
 
@@ -123,7 +123,11 @@ trait IdentityPages
         return $this->page('user', $u['display_name'], ['u' => $u, 'account' => $admin, 'code' => $code, 'memberOf' => $memberOf,
             'available' => array_values(array_filter($d->groups(), fn($g) => $g['kind'] !== 'sysadmin' && !in_array($g['id'], $ids, true))),
             'keys' => $admin ? $keys->keys($admin['id']) : [], 'certs' => $admin ? $keys->certificates($admin['id'], 5) : [],
-            'history' => $st->fetchAll(), 'pendingAdmin' => $pending !== [], 'shells' => Directory::SHELLS], 'users');
+            'history' => $st->fetchAll(), 'pendingAdmin' => $pending !== [], 'shells' => Directory::SHELLS,
+            'heldKeys' => (new \LinTune\Domain\SecurityKeys($this->db, $this->auth->admin['tenant_id']))->heldBy($u['id']),
+            'u2f' => (new \LinTune\Domain\SecurityKeys($this->db, $this->auth->admin['tenant_id']))->u2fCredentials($u['id']),
+            'bypasses' => $this->access()->bypasses($u['id']),
+            'workstations' => array_values(array_filter($this->gate()->systems(), fn($s) => $s['class'] === 'workstation' && $s['status'] === 'active'))], 'users');
     }
 
     private function updateUser(string $id): Response
@@ -149,6 +153,14 @@ trait IdentityPages
     {
         $this->gate('users.manage', true);
         $this->stepUp();
+        $u = $this->directory()->user($id);
+        if ($u['totp_secret_enc'] !== null || $u['status'] === 'active') {
+            // Someone already enrolled: re-enrolling them ends their sign-in,
+            // so a second administrator confirms it, and sees the code.
+            $this->access()->request($this->auth->admin, 'enrolment_reset', ['user_id' => $u['id']],
+                'Give ' . $u['display_name'] . ' (' . $u['username'] . ') a new enrolment code, ending their sign-in', $this->ip());
+            return Response::redirect('/users/' . rawurlencode($id) . '?m=enrolment_requested');
+        }
         // The code is shown once, in this response.
         return $this->userPage($id, $this->directory()->newEnrolmentCode($this->auth->admin, $id, $this->ip()));
     }
@@ -293,7 +305,11 @@ trait IdentityPages
     {
         $this->gate('access.approve', true);
         $this->stepUp();
-        $this->access()->decide($this->auth->admin, $id, $approve, $this->ip());
+        $result = $this->access()->decide($this->auth->admin, $id, $approve, $this->ip());
+        if (isset($result['code'])) {
+            // A new enrolment code: shown once, to the approver.
+            return $this->userPage($result['user_id'], $result['code']);
+        }
         return Response::redirect('/approvals?m=' . ($approve ? 'approved' : 'rejected'));
     }
 }

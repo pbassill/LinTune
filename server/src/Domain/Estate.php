@@ -181,7 +181,7 @@ final class Estate
             throw new HttpError(400, 'Unknown class.');
         }
         $s = $this->system($id);
-        $this->db->prepare('UPDATE systems SET class = ? WHERE id = ?')->execute([$class, $id]);
+        $this->db->prepare('UPDATE systems SET class = ?, desired_generation = desired_generation + 1 WHERE id = ?')->execute([$class, $id]);
         Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'system.class_set', 'system', $id, ['from' => $s['class'], 'to' => $class], $ip);
     }
 

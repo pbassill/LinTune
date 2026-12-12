@@ -36,6 +36,8 @@ type heartbeatResponse struct {
 type fetcherState struct {
 	LastInventory  time.Time `json:"last_inventory"`
 	ReportedResult uint64    `json:"reported_result"`
+	// Deposited is the creation time of the last escrow deposit made.
+	Deposited time.Time `json:"deposited"`
 }
 
 // FetcherStatus is published for the lintune command.
@@ -131,6 +133,9 @@ func (f *Fetcher) Cycle() error {
 	if err := f.sendResults(); err != nil {
 		return fmt.Errorf("report: %w", err)
 	}
+	if err := f.depositEscrow(); err != nil {
+		return fmt.Errorf("escrow: %w", err)
+	}
 	if err := f.renewIfDue(); err != nil {
 		return fmt.Errorf("certificate renewal: %w", err)
 	}
@@ -195,6 +200,20 @@ func (f *Fetcher) sendResults() error {
 	return nil
 }
 
+// depositEscrow hands the server a sealed break-glass password that the
+// applier has made, once. The fetcher cannot open it.
+func (f *Fetcher) depositEscrow() error {
+	d, err := readEscrowDeposit(f.p.EscrowDeposit())
+	if err != nil || !d.CreatedAt.After(f.state.Deposited) {
+		return nil
+	}
+	if err := f.c.do("POST", "/agent/v1/escrow", d, nil); err != nil {
+		return err
+	}
+	f.state.Deposited = d.CreatedAt
+	return nil
+}
+
 // renewIfDue replaces the agent certificate when it has less than a third of
 // its life left.
 func (f *Fetcher) renewIfDue() error {
@@ -255,6 +274,17 @@ func (f *Fetcher) renewIfDue() error {
 	f.c = newClient(f.cfg.ServerURL, tlsCfg)
 	f.status.CertificateExpiry = nc.NotAfter
 	return nil
+}
+
+// Once performs one cycle and saves what it learnt, as each cycle of Run does,
+// so that a run by hand does not repeat a deposit or an inventory.
+func (f *Fetcher) Once() error {
+	err := f.Cycle()
+	if err != nil {
+		f.status.LastError, f.status.LastErrorAt = err.Error(), f.now()
+	}
+	f.persist()
+	return err
 }
 
 func (f *Fetcher) persist() {

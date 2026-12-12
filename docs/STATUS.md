@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.4.0 as of 11 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.5.0 as of 12 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -74,6 +74,18 @@ Until then it leaves root as it found it, and an alert says so. The worker also 
 
 **SSH.** Each tenant may have an SSH user authority, created at the key ceremony and held by the signing service. On every system LinTune has closed, the SSH server accepts only certificates from that authority, for keys held on a security key such as a YubiKey, for `sysadmin`. It refuses passwords, plain keys, root and forwarding. An administrator registers their security key in the portal and collects a certificate there each working day. The certificate names only their administrative account, lasts sixteen hours, and needs the key's PIN and a touch at every login.
 
+**Security keys.** YubiKeys are issued at an issuing station in the console. The key itself proves it is genuine: its WebAuthn attestation must chain to an attestation root the operator has pinned (Yubico's, in practice), and a key that cannot prove this is not issued. LinTune records each key's serial number, model and firmware, refuses firmware below the tenant's minimum (5.7.0 unless changed), and shows the key's exposure to the Yubico advisories it knows of, since firmware cannot be updated. Optionally the key's one-time password slot is programmed at issue; the secret is sealed to the portal and kept nowhere the console can read it. A key's register shows each key's holder and state (in stock, issued, lost, returned or destroyed). When a key is reported lost, by its holder in the portal or by an administrator, everything it held is withdrawn at once: its sign-in credentials for workstations, its WebAuthn registrations and the SSH keys it held, which servers then refuse by name.
+
+**Second factors at sign-in.** On workstations, every sign-in asks for a touch of the person's security key after their password: at the login screen, at the screen lock, for `su`, for sudo and for polkit. The agent configures `pam_u2f` through one shared PAM stack that leaves root, system accounts and the break-glass account alone. People enrol their key for this in the portal, and an administrative account uses its person's keys. During rollout, those with no key enrolled sign in with their password alone; the tenant turns on the requirement for everyone once keys are issued. A person who has left their key at home may be given up to twenty-four hours without it on one workstation, which a second global administrator approves and which ends by itself. Administrative accounts cannot start a graphical session, and `passwd` refers people to the portal. Servers keep SSH certificates for security keys, since a key cannot be touched across SSH.
+
+Console administrators and portal users may register security keys by WebAuthn and sign in with them. For an administrator, a key replaces the authenticator app entirely: once a key is registered, authenticator codes are no longer accepted, so a phished code is of no use, and sensitive actions in the console are confirmed with a touch of the key. People may also sign in to the portal with the one-time password their YubiKey types.
+
+**The break-glass account.** Built ahead of phase 7, where the specification places break-glass escrow. Every managed system has an account, `breakglass`, ID 19999, outside the ranges people use, with sudo of its own, for repairs when nothing else works. Its password is made on the system, never leaves it unsealed, and is sealed to the tenant's escrow key, which only the signing service holds. An administrator asks for it with a reason; a second global administrator approves; the signing service re-seals it to a key made for that one request; and the console shows it once, to the administrator who asked. Each retrieval is a critical alert. The password is changed a few hours after it is collected, four unless changed, and as soon as the account is used.
+
+**Fixed terms and leases.** A person may be given an end date, after which their accounts, the administrative one included, stop working on every system, even one that has lost contact. A system group may carry a lease: its systems' accounts stop working that many days after the system last checked in, so that a lost laptop does not keep working accounts for ever. The agent renews the lease at each check-in.
+
+**Approvals for what cannot be undone quietly.** Besides administrative accounts and sudo grants, these now need a second administrator: clearing an administrative account's forgotten password, issuing a new enrolment code to a person who has already enrolled, a sign-in bypass, and a break-glass retrieval. Changing an administrative password in the portal needs the current one.
+
 **The self-service portal.** People enrol with their code: they choose a password that meets the Cyber Essentials rule, set up an authenticator app and keep ten recovery codes. They then sign in with their password and their authenticator or a recovery code, change their password, reset a forgotten one with their second factor, and make new recovery codes. Administrators also set their administrative account's password there, register security keys and collect certificates. Ten failures lock an account for fifteen minutes. People are emailed when their password changes or their sign-in is reset. The portal offers light, dark and VT100 themes.
 
 **Adopting existing systems.** A token can enrol systems in observe mode. Their manifests say so, and the agent then changes nothing: it reports each manifest as observed. The mode is part of the signed manifest, so a server cannot quietly switch it. An administrator takes a system over, or puts it back into observe mode, from its page.
@@ -134,11 +146,11 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 
 **Manifests carry identity and nothing else.** The signing service signs accounts, groups, sudo roles and the root and SSH policies once each passes strict rules, which the agent enforces again, and refuses every other kind of resource. Applications and patching arrive in phase 3 and operating system configuration in phase 4. Before phase 7, the signing service does not itself demand an administrator's signature on identity changes; the second approval for changes that give root is enforced by the console. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
 
-**Workstation login does not yet ask for a second factor.** People log in with the password they set in the portal with two factors. The security-key prompt at login, at the screen lock and for sudo (`pam_u2f`) arrives with YubiKey issuing in the second part of phase 2. SSH to systems LinTune has closed already needs a security key.
+**Second factors at the screen are only as strong as PAM.** The security-key prompt on workstations is enforced by PAM on the machine. Someone with root on a workstation, or with the disk and no encryption (managed disk encryption is phase 4), can remove it. LinTune does not yet test that `pam_u2f` is present on a workstation before it is enrolled: the agent refuses to apply the policy where it is missing, and reports why, so that nobody is locked out.
 
-**There is no break-glass account yet.** Once root is closed on a system, only an active administrative account with a sudo role can become root there by hand. The specification's sealed break-glass credential arrives in the second part of phase 2.
+**People enrol their keys for workstation sign-in with `pamu2fcfg`.** They run it with the key plugged in and paste its one line into the portal. The specification's desktop companion, which would do this for them, arrives with the workstation tooling of phase 5.
 
-**Accounts carry no leases yet.** The specification's time-limited access for contractors arrives in the second part of phase 2; the agent already applies an account's expiry date when given one.
+**Break-glass use is detected at the next inventory.** The worker notices that the break-glass account was used from the system's record of last logins, which the agent sends with its inventory, every four hours. The password is changed then. A retrieval is known at once.
 
 **Builds stop short of the specification's eight stages.** A zero-touch build installs Ubuntu, installs and enrols the agent, and reaches its role. The specification's other stages arrive with the phases that build them, together with the signed build record:
 - the baseline;
@@ -150,7 +162,9 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 
 Until then the build file installs to an unencrypted LVM layout, because managed disk encryption bound to the TPM is phase 4. The installer's only account is a build account whose password nobody knows. An administrator may instead name an interim administrator with an SSH key or a password, so that the machine can be reached before its first manifest gives it LinTune's accounts.
 
-**Console and portal sign-in use an authenticator app (TOTP) as their second factor.** The specification's hardware-key sign-in, by WebAuthn and YubiKey, arrives in the second part of phase 2, together with YubiKey issuing for staff.
+**Attestation roots are the operator's to pin.** LinTune ships no attestation roots. Until the operator pins Yubico's, no key can be issued. The advisories LinTune checks are those it knew of at release; new ones arrive with LinTune's updates.
+
+**Portal password resets do not take a security key.** A forgotten password is reset with an authenticator code, a YubiKey one-time password or a recovery code. WebAuthn is not offered there, because naming a person's keys before they have signed in would tell a stranger which usernames exist.
 
 **The repository key is trusted through the transport authority.** `lintune-bootstrap` fetches it only over a connection pinned to the authority that the root-signed trust statement names. The repository key itself is not yet named in the trust statement; [protocol.md](protocol.md) explains this.
 
@@ -169,12 +183,7 @@ The delivery items of phases 0 and 1 are in place. These pieces are left over:
 
 ## What remains of phase 2
 
-The second part of phase 2 is still to come:
-- YubiKey issuing, attestation and firmware tracking;
-- the security-key prompt at login, at the screen lock and for sudo on workstations (`pam_u2f`);
-- WebAuthn sign-in to the console and the portal;
-- the sealed break-glass credential;
-- time-limited leases for contractors' accounts.
+The delivery items of phase 2 are in place. Nothing of phase 2 is left over.
 
 ## Phases not yet started
 

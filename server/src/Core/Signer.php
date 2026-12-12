@@ -74,6 +74,12 @@ final class Signer
             'principal' => $principal, 'key_id' => $keyId, 'validity_seconds' => $validitySeconds]);
     }
 
+    /** Has the signer open an escrow deposit and seal it again to a one-time key. */
+    public function escrowOpen(string $tenant, string $sealed, string $recipient, string $reference): array
+    {
+        return $this->call('POST', '/v1/escrow/open', ['tenant' => $tenant, 'sealed' => $sealed, 'recipient' => $recipient, 'reference' => $reference]);
+    }
+
     public function logHead(): array
     {
         return $this->call('GET', '/v1/log/head');

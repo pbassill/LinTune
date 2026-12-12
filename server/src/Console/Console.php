@@ -19,6 +19,7 @@ use LinTune\Core\View;
 use LinTune\Domain\Admins;
 use LinTune\Domain\Assets;
 use LinTune\Domain\Auth;
+use LinTune\Domain\Passkeys;
 use LinTune\Domain\Builds;
 use LinTune\Domain\Discovery;
 use LinTune\Domain\Events;
@@ -30,6 +31,7 @@ use PDO;
 final class Console
 {
     use IdentityPages;
+    use KeyPages;
 
     private const PRE_COOKIE = '__Host-lintune_pre';
 
@@ -120,6 +122,7 @@ final class Console
         $r->add('POST', '/asset-register/{id}/delete', fn($q, $p) => $this->deleteAsset($p['id']));
         $r->add('POST', '/systems/{id}/labels', fn($q, $p) => $this->systemLabels($p['id']));
         $this->identityRoutes($r);
+        $this->keyRoutes($r);
         $r->add('GET', '/profile', fn() => $this->profile());
         $r->add('POST', '/profile/theme', fn() => $this->saveTheme());
         $r->add('POST', '/profile/password', fn() => $this->changePassword());
@@ -131,12 +134,19 @@ final class Console
 
     private function page(string $template, string $title, array $vars = [], string $nav = ''): Response
     {
+        // Forms that confirm a sensitive action ask for the security key, for
+        // administrators who have one; the challenge is made only if needed.
+        Ui::$stepUpOptions = null;
+        if ($this->auth->fullyAuthenticated()) {
+            $keys = $this->auth->passkeys();
+            Ui::$stepUpOptions = fn() => $keys->has() ? $keys->requestOptions('stepup') : null;
+        }
         $m = $this->req->q('m');
         $alerts = $this->auth->fullyAuthenticated() ? (new Events($this->db))->openCounts($this->auth->admin['tenant_id']) : null;
         return new Response(View::render($template, $vars + [
             'alertCounts' => $alerts,
             'title' => $title, 'nav' => $nav, 'auth' => $this->auth, 'admin' => $this->auth->admin,
-            'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? self::IDENTITY_MESSAGES[$m] ?? null,
+            'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? self::IDENTITY_MESSAGES[$m] ?? self::KEY_MESSAGES[$m] ?? null,
             'pendingApprovals' => $this->auth->fullyAuthenticated() ? $this->access()->pendingCount() : 0,
         ]));
     }
@@ -207,6 +217,11 @@ final class Console
         if ($this->auth->fullyAuthenticated()) {
             return Response::redirect('/');
         }
+        $keys = $this->auth->passkeys();
+        if ($keys->has()) {
+            return $this->page('mfa', 'Use your security key', ['error' => $error, 'enrolling' => false, 'secret' => null, 'uri' => null,
+                'keyOptions' => $keys->requestOptions('signin')]);
+        }
         $enrolling = !$this->auth->hasAuthenticator();
         $secret = null;
         if ($enrolling) {
@@ -215,6 +230,7 @@ final class Console
         return $this->page('mfa', $enrolling ? 'Set up your authenticator' : 'Enter your code', [
             'error' => $error, 'enrolling' => $enrolling, 'secret' => $secret,
             'uri' => $secret !== null ? Totp::uri($secret, $this->auth->admin['username'] . '@' . $this->auth->admin['tenant_slug']) : null,
+            'keyOptions' => null,
         ]);
     }
 
@@ -224,6 +240,15 @@ final class Console
             return Response::redirect('/login');
         }
         $this->auth->checkCsrf($this->req);
+        if (($response = Passkeys::posted($this->req)) !== null) {
+            try {
+                return $this->sessionResponse(Response::redirect('/'), $this->auth->keyStep($this->req, $response));
+            } catch (HttpError $e) {
+                Audit::record($this->db, $this->auth->admin['tenant_id'], 'admin', $this->auth->admin['id'], $this->auth->admin['username'], 'auth.key_failed',
+                    'admin', $this->auth->admin['id'], [], $this->ip());
+                return $this->mfaForm($e->getMessage());
+            }
+        }
         try {
             $token = $this->auth->codeStep($this->req, $this->req->input('code'));
         } catch (HttpError $e) {
@@ -287,6 +312,8 @@ final class Console
             'audit' => $audit->fetchAll(),
             'labels' => (new Assets($this->db, $this->auth->admin['tenant_id']))->labels($s['id']),
             'asset' => (new Assets($this->db, $this->auth->admin['tenant_id']))->forSystem($s['id']),
+            'breakglass' => (new \LinTune\Domain\Breakglass($this->db, $this->auth->admin['tenant_id']))->latest($s['id']),
+            'retrievals' => (new \LinTune\Domain\Breakglass($this->db, $this->auth->admin['tenant_id']))->retrievals($s['id'], 5),
         ], 'systems');
     }
 
@@ -390,7 +417,26 @@ final class Console
      * change to another administrator, so that an unattended session cannot
      * be used to create or alter privileged accounts.
      */
+    /**
+     * Asks again for the second factor before a sensitive action: the
+     * security key, for an administrator who has one, or else a fresh code
+     * from the authenticator.
+     */
     private function stepUp(): void
+    {
+        $keys = $this->auth->passkeys();
+        if (($response = Passkeys::posted($this->req)) !== null) {
+            $keys->verify('stepup', $response);
+            return;
+        }
+        if ($keys->has()) {
+            throw new HttpError(400, 'Confirm this with your security key.');
+        }
+        $this->totpStepUp();
+    }
+
+    /** A fresh authenticator code, for an administrator who has no security key. */
+    private function totpStepUp(): void
     {
         $a = $this->auth->admin;
         $counter = Totp::verify(SecretBox::open($a['totp_secret_enc']), $this->req->input('code'),
@@ -583,7 +629,10 @@ final class Console
         if (!$this->auth->fullyAuthenticated()) {
             return Response::redirect('/mfa');
         }
-        return $this->page('profile', 'Your profile', ['error' => $error, 'must' => (int) $this->auth->admin['must_change_password'] === 1], 'profile');
+        $keys = $this->auth->passkeys();
+        return $this->page('profile', 'Your profile', ['error' => $error, 'must' => (int) $this->auth->admin['must_change_password'] === 1,
+            'keys' => $keys->credentials(), 'keyOptions' => $keys->creationOptions('register', $this->auth->admin['username'] . '@' . $this->auth->admin['tenant_slug'],
+                $this->auth->admin['display_name'] ?? $this->auth->admin['username'])], 'profile');
     }
 
     private function saveTheme(): Response
@@ -614,10 +663,10 @@ final class Console
         if (!password_verify($current, $a['password_hash'])) {
             return $this->profile('Your current password was not correct.');
         }
-        $counter = Totp::verify(SecretBox::open($a['totp_secret_enc']), $this->req->input('code'),
-            $a['totp_last_counter'] !== null ? (int) $a['totp_last_counter'] : null);
-        if ($counter === null) {
-            return $this->profile('The authenticator code was not accepted.');
+        try {
+            $this->stepUp();
+        } catch (HttpError $e) {
+            return $this->profile($e->getMessage());
         }
         if ($new !== $again) {
             return $this->profile('The two new passwords do not match.');
@@ -629,8 +678,8 @@ final class Console
             return $this->profile($p);
         }
         $this->db->beginTransaction();
-        $this->db->prepare('UPDATE admins SET password_hash = ?, must_change_password = 0, totp_last_counter = ? WHERE id = ?')
-            ->execute([Passwords::hash($new), $counter, $a['id']]);
+        $this->db->prepare('UPDATE admins SET password_hash = ?, must_change_password = 0 WHERE id = ?')
+            ->execute([Passwords::hash($new), $a['id']]);
         // End every other session of this administrator.
         $this->db->prepare('DELETE FROM admin_sessions WHERE admin_id = ? AND token_hash <> ?')->execute([$a['id'], $this->auth->session['token_hash']]);
         Audit::record($this->db, $a['tenant_id'], 'admin', $a['id'], $a['username'], 'admin.password_changed', 'admin', $a['id'], [], $this->ip());

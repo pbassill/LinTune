@@ -157,13 +157,17 @@ final class Admins
         $this->db->commit();
     }
 
-    /** Clears the second factor; the administrator enrols a new one at next sign-in. Ends their sessions. */
+    /**
+     * Clears the second factors, the authenticator and every security key;
+     * the administrator enrols again at next sign-in. Ends their sessions.
+     */
     public function resetSecondFactor(array $actor, string $id, string $ip): void
     {
         $t = $this->get($id);
         $this->guardOthers($actor, $t);
         $this->db->beginTransaction();
         $this->db->prepare('UPDATE admins SET totp_secret_enc = NULL, totp_last_counter = NULL WHERE id = ?')->execute([$id]);
+        $this->db->prepare("UPDATE webauthn_credentials SET revoked_at = ? WHERE owner_type = 'admin' AND owner_id = ? AND revoked_at IS NULL")->execute([Util::sql(), $id]);
         $this->db->prepare('DELETE FROM admin_sessions WHERE admin_id = ?')->execute([$id]);
         Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'admin.mfa_reset', 'admin', $id, ['username' => $t['username']], $ip);
         $this->db->commit();

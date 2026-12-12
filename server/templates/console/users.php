@@ -42,6 +42,7 @@
           <div class="col-sm-6"><label class="form-label" for="username">Username</label><input class="form-control font-monospace" id="username" name="username" required maxlength="28" pattern="[a-z][a-z0-9_\-]{0,27}" autocomplete="off"></div>
           <div class="col-sm-6"><label class="form-label" for="start_date">Start date</label><input class="form-control" id="start_date" name="start_date" type="date"></div>
         </div>
+        <div class="mb-2"><label class="form-label" for="expires_on">End date, if the role ends</label><input class="form-control" id="expires_on" name="expires_on" type="date" min="<?= e($today) ?>"></div>
         <div class="mb-2"><label class="form-label" for="email">Email</label><input class="form-control" id="email" name="email" type="email" maxlength="254"><div class="form-text">For notices when their password or sign-in changes.</div></div>
         <div class="mb-2"><label class="form-label" for="shell">Shell</label><select class="form-select" id="shell" name="shell"><?php foreach ($shells as $s): ?><option><?= e($s) ?></option><?php endforeach; ?></select></div>
         <?php if ($groups !== []): ?>

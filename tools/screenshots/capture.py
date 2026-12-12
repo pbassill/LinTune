@@ -56,6 +56,12 @@ with sync_playwright() as p:
     sysadmin = re.search(r'href="/user-groups/([0-9a-f-]{36})">sysadmin<', page.content()).group(1)
     page.goto(CONSOLE + '/user-groups/' + sysadmin); shot(page, 'console-sysadmin')
     page.goto(CONSOLE + '/sudo-roles'); shot(page, 'console-sudo-roles')
+    page.goto(CONSOLE + '/users/' + priya); page.locator('.card', has_text='Security keys').first.scroll_into_view_if_needed(); shot(page, 'console-person-keys')
+    page.goto(CONSOLE + '/security-keys'); shot(page, 'console-security-keys', full=True)
+    page.goto(CONSOLE + '/systems')
+    web1 = re.search(r'href="/systems/([0-9a-f-]{36})">web-slo-01<', page.content()).group(1)
+    page.goto(CONSOLE + '/systems/' + web1); page.wait_for_timeout(400)
+    page.locator('.card', has_text='Break-glass account').first.screenshot(path=f'{OUT}/console-breakglass.png'); print('captured console-breakglass')
     page.goto(CONSOLE + '/approvals'); shot(page, 'console-approvals')
     page.goto(CONSOLE + '/alerts'); shot(page, 'console-alerts')
     # The other two themes.
@@ -71,6 +77,7 @@ with sync_playwright() as p:
     portal.fill('#username', 'bob'); portal.fill('#password', 'Meadow-Signal-Ember-58'); portal.click('button[type=submit]')
     portal.fill('#code', fresh(STATE['bob_secret'])); portal.click('button[type=submit]')
     portal.goto(PORTAL + '/'); shot(portal, 'portal-home', full=True)
+    portal.locator('#security').scroll_into_view_if_needed(); portal.evaluate("document.getElementById('security').scrollIntoView()"); shot(portal, 'portal-security-keys')
     browser.close()
 
 STATE['last'] = LAST

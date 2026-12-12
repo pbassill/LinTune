@@ -121,6 +121,29 @@ final class Auth
         return $token;
     }
 
+    /** The signed-in administrator's security keys (WebAuthn). */
+    public function passkeys(): Passkeys
+    {
+        return new Passkeys($this->db, $this->admin['tenant_id'], 'admin', $this->admin['id']);
+    }
+
+    /**
+     * Second factor by security key. Once an administrator has a key, it is
+     * the only second factor accepted: the authenticator app no longer is.
+     */
+    public function keyStep(Request $req, array $response): string
+    {
+        $this->passkeys()->verify('signin', $response);
+        $this->db->beginTransaction();
+        $this->db->prepare('UPDATE admins SET last_login_at = ? WHERE id = ?')->execute([Util::sql(), $this->admin['id']]);
+        $this->db->prepare('DELETE FROM admin_sessions WHERE token_hash = ?')->execute([$this->session['token_hash']]);
+        $token = $this->newSession($req, $this->admin['id'], true);
+        Audit::record($this->db, $this->admin['tenant_id'], 'admin', $this->admin['id'], $this->admin['username'], 'auth.signed_in', 'admin', $this->admin['id'],
+            ['second_factor' => 'security key'], $req->ip());
+        $this->db->commit();
+        return $token;
+    }
+
     /** True if the signed-in administrator has an authenticator enrolled. */
     public function hasAuthenticator(): bool
     {
@@ -152,6 +175,9 @@ final class Auth
         }
         if (RateLimit::exceeded('mfa:' . $this->admin['id'], 10, 300)) {
             throw new HttpError(429, 'Too many codes tried. Wait a few minutes and sign in again.');
+        }
+        if ($this->passkeys()->has()) {
+            return null; // a security key is required
         }
         $enrolling = !$this->hasAuthenticator();
         $secret = $enrolling ? $this->pendingSecret() : SecretBox::open($this->admin['totp_secret_enc']);
@@ -202,9 +228,9 @@ final class Auth
 
     /** Roles and what each may do in this release. */
     public const PERMISSIONS = [
-        'global_admin'  => ['view', 'systems.manage', 'tokens.manage', 'groups.manage', 'admins.manage', 'audit.view', 'users.manage', 'access.manage', 'access.approve'],
-        'systems_admin' => ['view', 'systems.manage', 'tokens.manage', 'groups.manage'],
-        'user_admin'    => ['view', 'users.manage'],
+        'global_admin'  => ['view', 'systems.manage', 'tokens.manage', 'groups.manage', 'admins.manage', 'audit.view', 'users.manage', 'access.manage', 'access.approve', 'keys.manage', 'breakglass.request'],
+        'systems_admin' => ['view', 'systems.manage', 'tokens.manage', 'groups.manage', 'breakglass.request'],
+        'user_admin'    => ['view', 'users.manage', 'keys.manage'],
         'auditor'       => ['view', 'audit.view'],
     ];
 

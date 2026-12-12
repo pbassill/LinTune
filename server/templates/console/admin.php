@@ -1,7 +1,7 @@
 <?php
 use LinTune\Console\Ui;
 $locked = $t['locked_until'] !== null && strtotime($t['locked_until'] . ' UTC') > time();
-$codeField = function (string $id) { return '<label class="visually-hidden" for="' . e($id) . '">Your authenticator code</label><input class="form-control form-control-sm font-monospace lt-code-input" id="' . e($id) . '" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" placeholder="Your code" required>'; };
+$codeField = fn(string $id) => Ui::stepUp($id);
 ?>
 <nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/admins">Administrators</a></li><li class="breadcrumb-item active" aria-current="page"><?= e($t['username']) ?></li></ol></nav>
 <h1 class="h3 mb-1"><?= e($t['display_name']) ?></h1>

@@ -9,6 +9,7 @@
 package resources
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,11 @@ const (
 	KindSudoRole   = "sudo_role"
 	KindRootPolicy = "root_policy"
 	KindSSHPolicy  = "ssh_policy"
+	// KindLoginPolicy asks for a security key at sign-in on a workstation.
+	KindLoginPolicy = "login_policy"
+	// KindBreakglass is the one account outside the user model, for when
+	// everything else has failed.
+	KindBreakglass = "breakglass"
 )
 
 // LinTune's numeric ID ranges. A person's ID and their primary group's are
@@ -38,6 +44,13 @@ const (
 	SysadminID  = 64999
 	Sysadmin    = "sysadmin"
 	AdminSuffix = "-adm"
+	// The break-glass account sits just below LinTune's ranges, so that
+	// nothing that applies to managed accounts applies to it.
+	BreakglassID   = 19999
+	BreakglassName = "breakglass"
+	// BypassGroup holds the accounts allowed, for a short time, to sign in
+	// without their security key.
+	BypassGroup = "lintune-u2f-bypass"
 )
 
 // RootEquivalentGroups are the groups whose members can become root. LinTune
@@ -57,6 +70,9 @@ var (
 	dateRE     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 	commandRE  = regexp.MustCompile(`^/[A-Za-z0-9_./+-]+( [A-Za-z0-9_./=:+*@%-]+)*$`)
 	gecosBadRE = regexp.MustCompile(`[:\n\r\x00,]`)
+	// A pam_u2f credential, as pamu2fcfg writes it after the username:
+	// key handle, public key, COSE type and options.
+	u2fCredRE = regexp.MustCompile(`^[A-Za-z0-9+/=_-]{16,1000},[A-Za-z0-9+/=_-]{16,1000},(es256|eddsa|rs256),[+a-z]{0,40}$`)
 )
 
 // Group is a managed group. Its members are set from the accounts' side.
@@ -79,6 +95,10 @@ type Account struct {
 	// HomePolicy, for an absent account: retain (in place, owned by root)
 	// or remove.
 	HomePolicy string `json:"home_policy,omitempty"`
+	// LeaseDays, if set, makes the account expire that many days after the
+	// system last checked in, so that a machine out of contact stops
+	// accepting managed logins. The agent renews the date at each check-in.
+	LeaseDays int `json:"lease_days,omitempty"`
 }
 
 // Admin reports whether the account is an administrative account.
@@ -102,6 +122,31 @@ type RootPolicy struct {
 // hardware-backed key certified by LinTune's SSH authority.
 type SSHPolicy struct {
 	TrustedUserCAKeys []string `json:"trusted_user_ca_keys"`
+	// RevokedKeys are public keys whose certificates sshd must refuse:
+	// those of security keys reported lost, and of accounts withdrawn.
+	RevokedKeys []string `json:"revoked_keys,omitempty"`
+}
+
+// LoginPolicy asks for a touch of the person's security key, checked by
+// pam_u2f, at every sign-in, screen unlock, su and sudo on a workstation,
+// and refuses a graphical session to administrative accounts.
+type LoginPolicy struct {
+	// Credentials holds, for each account, the public parts of its
+	// security-key credentials. Nothing secret is ever in a manifest.
+	Credentials map[string][]string `json:"credentials"`
+	// Bypass names the accounts allowed to sign in without a key for now.
+	Bypass []string `json:"bypass"`
+	// Require: when false, an account with no key enrolled may still sign
+	// in with its password alone, for the weeks in which keys are issued.
+	Require bool `json:"require"`
+}
+
+// Breakglass is the system's break-glass account. The agent makes the
+// password, seals it to the escrow key, and makes a new one whenever
+// Rotation rises.
+type Breakglass struct {
+	EscrowKey string `json:"escrow_key"` // X25519 public key, standard base64
+	Rotation  int64  `json:"rotation"`
 }
 
 func decode(spec json.RawMessage, v any) error {
@@ -164,6 +209,8 @@ func Validate(kind, id string, spec json.RawMessage) (any, error) {
 			return nil, errors.New("account: invalid expiry")
 		case a.HomePolicy != "" && a.HomePolicy != "retain" && a.HomePolicy != "remove":
 			return nil, errors.New("account: unknown home policy")
+		case a.LeaseDays < 0 || a.LeaseDays > 365:
+			return nil, errors.New("account: a lease is 1 to 365 days")
 		}
 		for _, g := range a.Groups {
 			if !nameRE.MatchString(g) {
@@ -185,7 +232,7 @@ func Validate(kind, id string, spec json.RawMessage) (any, error) {
 		if err := decode(spec, &r); err != nil {
 			return nil, err
 		}
-		if !roleRE.MatchString(id) {
+		if !roleRE.MatchString(id) || id == BreakglassName {
 			return nil, errors.New("sudo role: invalid name")
 		}
 		if r.Group != Sysadmin {
@@ -245,7 +292,60 @@ func Validate(kind, id string, spec json.RawMessage) (any, error) {
 				return nil, errors.New("ssh policy: certificate authority keys must be single ssh-ed25519 keys")
 			}
 		}
+		if len(p.RevokedKeys) > 5000 {
+			return nil, errors.New("ssh policy: at most 5000 revoked keys")
+		}
+		for _, k := range p.RevokedKeys {
+			_, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(k))
+			if err != nil || len(rest) != 0 || strings.ContainsAny(k, "\n\r") {
+				return nil, errors.New("ssh policy: revoked keys must be single public keys")
+			}
+		}
 		return p, nil
+
+	case KindLoginPolicy:
+		var p LoginPolicy
+		if err := decode(spec, &p); err != nil {
+			return nil, err
+		}
+		if id != "pam" {
+			return nil, errors.New("login policy: id must be pam")
+		}
+		if len(p.Credentials) > 20000 || len(p.Bypass) > 1000 {
+			return nil, errors.New("login policy: too many accounts")
+		}
+		for name, creds := range p.Credentials {
+			if !nameRE.MatchString(name) || len(creds) > 10 {
+				return nil, errors.New("login policy: invalid account or more than 10 credentials")
+			}
+			for _, c := range creds {
+				if !u2fCredRE.MatchString(c) {
+					return nil, fmt.Errorf("login policy: credential for %s is not a pam_u2f credential", name)
+				}
+			}
+		}
+		for _, name := range p.Bypass {
+			if !nameRE.MatchString(name) {
+				return nil, errors.New("login policy: invalid account in bypass")
+			}
+		}
+		return p, nil
+
+	case KindBreakglass:
+		var b Breakglass
+		if err := decode(spec, &b); err != nil {
+			return nil, err
+		}
+		if id != BreakglassName {
+			return nil, errors.New("breakglass: id must be breakglass")
+		}
+		if k, err := base64.StdEncoding.DecodeString(b.EscrowKey); err != nil || len(k) != 32 {
+			return nil, errors.New("breakglass: the escrow key must be a 32-byte X25519 public key")
+		}
+		if b.Rotation < 1 {
+			return nil, errors.New("breakglass: rotation must be positive")
+		}
+		return b, nil
 	}
 	return nil, fmt.Errorf("unknown resource kind %q", kind)
 }
@@ -253,4 +353,4 @@ func Validate(kind, id string, spec json.RawMessage) (any, error) {
 // Order is the order in which kinds are applied: groups before the accounts
 // that join them, accounts before the privilege they hold, and the SSH
 // server last, once the accounts that will log in exist.
-var Order = map[string]int{KindGroup: 0, KindAccount: 1, KindSudoRole: 2, KindRootPolicy: 3, KindSSHPolicy: 4}
+var Order = map[string]int{KindGroup: 0, KindAccount: 1, KindSudoRole: 2, KindRootPolicy: 3, KindSSHPolicy: 4, KindLoginPolicy: 5, KindBreakglass: 6}

@@ -4,7 +4,7 @@ use LinTune\Domain\Directory;
 $locked = $u['locked_until'] !== null && strtotime($u['locked_until'] . ' UTC') > time();
 $can = $auth->can('users.manage');
 $current = in_array($u['status'], ['staged', 'active', 'disabled'], true);
-$codeField = fn(string $id) => '<label class="visually-hidden" for="' . e($id) . '">Your authenticator code</label><input class="form-control form-control-sm font-monospace lt-code-input" id="' . e($id) . '" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" placeholder="Your code" required>';
+$codeField = fn(string $id) => Ui::stepUp($id);
 ?>
 <nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/users">People</a></li><li class="breadcrumb-item active" aria-current="page"><?= e($u['username']) ?></li></ol></nav>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-1"><h1 class="h3 mb-0 me-2"><?= e($u['display_name']) ?></h1><?= Ui::userStatus($u['status']) ?><?= $locked ? '<span class="badge text-bg-danger">Portal locked</span>' : '' ?></div>
@@ -56,8 +56,41 @@ $codeField = fn(string $id) => '<label class="visually-hidden" for="' . e($id) .
           <form method="post" action="/users/<?= e($u['id']) ?>/admin-account"><?= Ui::csrf($csrf) ?><button class="btn btn-outline-primary btn-sm" type="submit"><?= $account ? 'Ask to restore it' : 'Ask for an administrative account' ?></button></form>
           <?php else: ?><p class="small text-body-secondary mb-0">Only an active, enrolled person can be given one.</p><?php endif; ?>
         <?php else: ?>
+          <div class="d-flex flex-wrap gap-2">
           <form method="post" action="/users/<?= e($u['id']) ?>/admin-account/revoke"><?= Ui::csrf($csrf) ?><button class="btn btn-outline-danger btn-sm" type="submit" data-confirm="Withdraw administrative access now? The account is disabled on every system and its keys revoked.">Withdraw administrative access</button></form>
+          <?php if ($account['password_hash'] !== null): ?><form method="post" action="/users/<?= e($u['id']) ?>/admin-account/password"><?= Ui::csrf($csrf) ?><button class="btn btn-outline-secondary btn-sm" type="submit">Clear a forgotten password</button></form><?php endif; ?>
+          </div>
         <?php endif; ?>
+      <?php endif; ?>
+    </div></div>
+
+    <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-key me-2" aria-hidden="true"></i>Security keys</div><div class="card-body">
+      <?php if ($heldKeys === []): ?>
+        <p class="mb-2">Holds no security key. Issue one from <a href="/security-keys">Security keys</a>; two each is the aim, one carried and one kept safely.</p>
+      <?php else: ?>
+        <ul class="list-group mb-3"><?php foreach ($heldKeys as $k): ?>
+          <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+            <span><span class="font-monospace"><?= e($k['serial']) ?></span> · <?= e($k['model']) ?> <span class="small font-monospace"><?= e($k['firmware']) ?></span>
+              <?php foreach ($k['advisories'] as $a): ?><span class="badge text-bg-warning"><?= e($a['id']) ?></span><?php endforeach; ?></span>
+            <?php if ($auth->can('keys.manage')): ?><form method="post" action="/security-keys/<?= e($k['id']) ?>/status"><?= Ui::csrf($csrf) ?><input type="hidden" name="to" value="lost"><input type="hidden" name="back" value="<?= e($u['id']) ?>"><input type="hidden" name="reason" value="reported to the helpdesk">
+              <button class="btn btn-sm btn-outline-danger" type="submit" data-confirm="Mark this key lost? Everything it holds is withdrawn at once.">Lost</button></form><?php endif; ?>
+          </li><?php endforeach; ?></ul>
+      <?php endif; ?>
+      <p class="small mb-2"><?= count($u2f) ?> sign-in credential<?= count($u2f) === 1 ? '' : 's' ?> for workstations<?= count($u2f) === 0 ? ': this person cannot yet sign in where a key is required. They add one in the portal.' : '.' ?></p>
+      <?php foreach ($bypasses as $b): ?>
+        <div class="alert alert-warning small py-2" role="status">May sign in to <?= e($b['hostname'] ?: $b['system_id']) ?> without a key until <?= Ui::utc($b['expires_at']) ?>: <?= e($b['reason']) ?></div>
+      <?php endforeach; ?>
+      <?php if ($auth->can('users.manage') && $u['status'] === 'active' && $workstations !== []): ?>
+      <details><summary class="small">Let them sign in without a key, for a day at most</summary>
+        <form class="mt-2" method="post" action="/users/<?= e($u['id']) ?>/bypass"><?= Ui::csrf($csrf) ?>
+          <div class="row g-2">
+            <div class="col-sm-6"><label class="form-label small" for="system_id">Workstation</label><select class="form-select form-select-sm" id="system_id" name="system_id"><?php foreach ($workstations as $w): ?><option value="<?= e($w['id']) ?>"><?= e($w['hostname'] ?: $w['id']) ?></option><?php endforeach; ?></select></div>
+            <div class="col-sm-2"><label class="form-label small" for="hours">Hours</label><input class="form-control form-control-sm" id="hours" name="hours" type="number" min="1" max="24" value="8"></div>
+            <div class="col-sm-4"><label class="form-label small" for="breason">Reason</label><input class="form-control form-control-sm" id="breason" name="reason" required minlength="5" maxlength="200" placeholder="Key left at home"></div>
+          </div>
+          <button class="btn btn-sm btn-outline-warning mt-2" type="submit">Ask for a bypass</button>
+          <p class="form-text mb-0">A second global administrator approves it, the SOC is told, and it ends by itself.</p>
+        </form></details>
       <?php endif; ?>
     </div></div>
 
@@ -77,7 +110,9 @@ $codeField = fn(string $id) => '<label class="visually-hidden" for="' . e($id) .
       <form method="post" action="/users/<?= e($u['id']) ?>/update"><?= Ui::csrf($csrf) ?>
         <div class="mb-2"><label class="form-label" for="display_name">Full name</label><input class="form-control" id="display_name" name="display_name" value="<?= e($u['display_name']) ?>" required maxlength="100"></div>
         <div class="mb-2"><label class="form-label" for="email">Email</label><input class="form-control" id="email" name="email" type="email" value="<?= e($u['email']) ?>" maxlength="254"></div>
-        <div class="mb-3"><label class="form-label" for="shell">Shell</label><select class="form-select" id="shell" name="shell"><?php foreach ($shells as $s): ?><option<?= $s === $u['shell'] ? ' selected' : '' ?>><?= e($s) ?></option><?php endforeach; ?></select></div>
+        <div class="mb-2"><label class="form-label" for="shell">Shell</label><select class="form-select" id="shell" name="shell"><?php foreach ($shells as $s): ?><option<?= $s === $u['shell'] ? ' selected' : '' ?>><?= e($s) ?></option><?php endforeach; ?></select></div>
+        <div class="mb-3"><label class="form-label" for="expires_on">End date</label><input class="form-control" id="expires_on" name="expires_on" type="date" value="<?= e($u['expires_on'] ?? '') ?>">
+          <div class="form-text">For contractors and others with a fixed term: their accounts stop working on this date, on every system, even one out of contact.</div></div>
         <button class="btn btn-outline-primary btn-sm" type="submit">Save</button>
       </form>
     </div></div>

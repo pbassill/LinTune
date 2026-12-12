@@ -116,3 +116,32 @@ GRANT INSERT ON lintune.mail_outbox TO 'lintune_portal'@'localhost';
 GRANT SELECT, INSERT ON lintune.audit_log TO 'lintune_portal'@'localhost';
 GRANT SELECT, UPDATE ON lintune.audit_head TO 'lintune_portal'@'localhost';
 FLUSH PRIVILEGES;
+
+-- Added by migration 0005: security keys, WebAuthn and break-glass escrow.
+GRANT SELECT, INSERT, UPDATE ON lintune.security_keys TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.webauthn_credentials TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, DELETE ON lintune.webauthn_challenges TO 'lintune_console'@'localhost';
+GRANT SELECT, UPDATE ON lintune.u2f_credentials TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.login_bypasses TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.breakglass_escrow TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.breakglass_retrievals TO 'lintune_console'@'localhost';
+GRANT UPDATE (lease_days) ON lintune.system_groups TO 'lintune_console'@'localhost';
+
+GRANT SELECT, INSERT ON lintune.breakglass_escrow TO 'lintune_agent'@'localhost';
+
+GRANT SELECT, UPDATE ON lintune.security_keys TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.u2f_credentials TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.webauthn_credentials TO 'lintune_worker'@'localhost';
+GRANT SELECT, UPDATE ON lintune.login_bypasses TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.breakglass_escrow TO 'lintune_worker'@'localhost';
+GRANT SELECT, UPDATE ON lintune.breakglass_retrievals TO 'lintune_worker'@'localhost';
+GRANT DELETE ON lintune.webauthn_challenges TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.webauthn_challenges TO 'lintune_worker'@'localhost';
+
+-- The portal: a person's own keys and credentials.
+GRANT SELECT ON lintune.security_keys TO 'lintune_portal'@'localhost';
+GRANT UPDATE (status, status_reason, status_changed_at, otp_counter) ON lintune.security_keys TO 'lintune_portal'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.webauthn_credentials TO 'lintune_portal'@'localhost';
+GRANT SELECT, INSERT, DELETE ON lintune.webauthn_challenges TO 'lintune_portal'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.u2f_credentials TO 'lintune_portal'@'localhost';
+FLUSH PRIVILEGES;

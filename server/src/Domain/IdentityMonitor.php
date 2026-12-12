@@ -29,18 +29,69 @@ final class IdentityMonitor
     }
 
     /** Runs every check for one tenant; returns counts for the heartbeat. */
-    public function run(string $tenantId, ?string $sshCa): array
+    public function run(string $tenantId, ?string $sshCa, ?string $escrowKey = null): array
     {
         $out = ['logins_learned' => $this->learnLogins($tenantId)];
+        $out['breakglass_rotated'] = Breakglass::rotateDue($this->db, $tenantId);
+        $out['bypasses_ended'] = $this->endBypasses($tenantId);
+        $this->watchKeys($tenantId);
         $out['disabled_unused'] = $this->disableUnused($tenantId);
         $out['removed'] = $this->removeExpired($tenantId);
-        $this->watch($tenantId, $sshCa);
+        $this->watch($tenantId, $sshCa, $escrowKey);
         return $out;
+    }
+
+    /** Ends bypasses whose time is up, so that the next manifest withdraws them. */
+    private function endBypasses(string $tenantId): int
+    {
+        $st = $this->db->prepare('UPDATE login_bypasses SET ended_at = ? WHERE tenant_id = ? AND ended_at IS NULL AND expires_at <= ?');
+        $st->execute([Util::sql(), $tenantId, Util::sql()]);
+        $ended = $st->rowCount();
+        if ($ended > 0) {
+            Identity::touch($this->db, $tenantId);
+        }
+        // One alert for each bypass in force, cleared when it ends, so that the SOC knows.
+        $open = [];
+        foreach ((new Access($this->db, $tenantId))->bypasses() as $b) {
+            $open[] = $b['id'];
+            $this->events->raise($tenantId, 'login_bypass.granted', 'warning', 'login_bypass', $b['id'],
+                $b['username'] . ' may sign in to ' . ($b['hostname'] ?: $b['system_id']) . ' without a security key until ' . substr((string) $b['expires_at'], 0, 16) . ' UTC: ' . $b['reason']);
+        }
+        $this->events->clearExcept($tenantId, 'login_bypass.granted', $open);
+        return $ended;
+    }
+
+    /** Alerts for issued keys with flawed firmware, or that never proved genuine. */
+    private function watchKeys(string $tenantId): void
+    {
+        $affected = [];
+        $unattested = [];
+        foreach ((new SecurityKeys($this->db, $tenantId))->keys('issued') as $k) {
+            foreach ($k['advisories'] as $a) {
+                $affected[$a['id']][] = $k['serial'] . ' (' . ($k['username'] ?? 'unassigned') . ', ' . $k['firmware'] . ')';
+            }
+            if (!(int) $k['attested']) {
+                $unattested[] = $k['serial'];
+            }
+        }
+        $subjects = [];
+        foreach ($affected as $id => $keys) {
+            $subjects[] = $id;
+            $adv = array_values(array_filter(SecurityKeys::ADVISORIES, fn($a) => $a['id'] === $id))[0];
+            $this->events->raise($tenantId, 'security_key.vulnerable', $adv['severity'] === 'low' ? 'info' : 'warning', 'advisory', $id,
+                count($keys) . ' issued key(s) affected by ' . $id . ' (' . $adv['title'] . '); replace them: ' . implode(', ', array_slice($keys, 0, 10)), ['keys' => $keys]);
+        }
+        $this->events->clearExcept($tenantId, 'security_key.vulnerable', $subjects);
+        if ($unattested !== []) {
+            $this->events->raise($tenantId, 'security_key.unattested', 'warning', 'tenant', $tenantId,
+                count($unattested) . ' issued key(s) have not proved they are genuine: ' . implode(', ', array_slice($unattested, 0, 10)));
+        }
+        $this->events->clearExcept($tenantId, 'security_key.unattested', $unattested !== [] ? [$tenantId] : []);
     }
 
     private function facts(string $tenantId): array
     {
-        $st = $this->db->prepare("SELECT s.id, s.hostname, s.class, s.mode, f.facts FROM systems s JOIN system_facts f ON f.system_id = s.id
+        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.hostname, s.class, s.mode, s.breakglass_rotation, s.breakglass_last_login, f.facts FROM systems s JOIN system_facts f ON f.system_id = s.id
                                   WHERE s.tenant_id = ? AND s.status = 'active'");
         $st->execute([$tenantId]);
         $out = [];
@@ -56,6 +107,13 @@ final class IdentityMonitor
     {
         $latest = [];
         foreach ($this->facts($tenantId) as $s) {
+            $bg = $s['facts']['privileged']['last_logins'][Breakglass::NAME] ?? null;
+            if (is_string($bg) && ($t = strtotime($bg)) !== false && $t <= time() + 300) {
+                $at = Util::sql((new \DateTimeImmutable('@' . $t))->setTimezone(new \DateTimeZone('UTC')));
+                if ($s['breakglass_last_login'] === null || $at > $s['breakglass_last_login']) {
+                    Breakglass::used($this->db, $s, $at);
+                }
+            }
             foreach ((array) ($s['facts']['privileged']['last_logins'] ?? []) as $name => $at) {
                 if (!is_string($name) || !is_string($at) || ($t = strtotime($at)) === false || $t > time() + 300) {
                     continue;
@@ -119,16 +177,16 @@ final class IdentityMonitor
      * not grant, people's accounts that LinTune does not manage, and systems
      * where root is still open because nobody could administer them yet.
      */
-    private function watch(string $tenantId, ?string $sshCa): void
+    private function watch(string $tenantId, ?string $sshCa, ?string $escrowKey): void
     {
-        $t = Identity::load($this->db, $tenantId, $sshCa);
+        $t = Identity::load($this->db, $tenantId, $sshCa, $escrowKey);
         $foreign = $unmanaged = $open = [];
         foreach ($this->facts($tenantId) as $s) {
             if ($s['mode'] !== 'enforce') {
                 continue;
             }
             $name = $s['hostname'] ?: $s['id'];
-            [, $closed] = Identity::build($t, Identity::systemGroupsOf($this->db, $tenantId, $s['id'], $s['class']));
+            [, $closed] = Identity::build($t, Identity::systemGroupsOf($this->db, $tenantId, $s['id'], $s['class']), $s);
             if (!$closed) {
                 $open[] = $s['id'];
                 $this->events->raise($tenantId, 'identity.no_admin', 'info', 'system', $s['id'],

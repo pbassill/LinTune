@@ -8,14 +8,16 @@
 # self-service portal as three Apache instances under separate accounts,
 # drives the console and the portal as a browser would, installs the agent
 # from the repository with lintune-bootstrap, gives the machine managed
-# accounts, sudo and SSH, and then attacks what it has built.
+# accounts, sudo and SSH, security keys at sign-in and a break-glass account,
+# and then attacks what it has built.
 #
 # It needs root, and it removes any existing LinTune installation, database
 # and configuration, so never run it on a machine that matters.
 #
 # Requires: apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring
 #           mysql-server valkey-server golang-go apt-utils gnupg python3-yaml
-#           jq curl openssl git openssh-client openssh-server sudo
+#           jq curl openssl git openssh-client openssh-server sudo libpam-u2f
+#           python3-cryptography perl
 # Usage:    sudo tests/e2e/run.sh
 
 set -euo pipefail
@@ -39,10 +41,11 @@ rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /etc/apache2-l
        /etc/apt/sources.list.d/lintune.sources /etc/apt/apt.conf.d/60lintune /usr/share/keyrings/lintune-archive-keyring.gpg
 rm -f /etc/apache2/sites-enabled/lintune-* /etc/apache2/sites-available/lintune-*; sed -i '/^Listen 844[345]$/d' /etc/apache2/ports.conf
 # Accounts and privilege a previous run gave this machine.
-for u in alice bob bob-adm; do userdel -r "$u" >/dev/null 2>&1 || true; done
-for g in engineers sysadmin; do groupdel "$g" >/dev/null 2>&1 || true; done
-rm -f /etc/sudoers.d/lintune-* /etc/ssh/sshd_config.d/10-lintune.conf /etc/ssh/lintune_user_ca.pub /etc/polkit-1/rules.d/49-lintune-admin.rules
-rm -rf /etc/ssh/lintune_principals /home/alice; sed -i '/# LinTune$/d' /etc/pam.d/su
+for u in alice bob bob-adm breakglass; do userdel -r "$u" >/dev/null 2>&1 || true; done
+for g in engineers sysadmin breakglass lintune-u2f-bypass; do groupdel "$g" >/dev/null 2>&1 || true; done
+rm -f /etc/sudoers.d/lintune-* /etc/ssh/sshd_config.d/10-lintune.conf /etc/ssh/lintune_user_ca.pub /etc/polkit-1/rules.d/49-lintune-admin.rules /etc/ssh/lintune_revoked_keys
+rm -rf /etc/ssh/lintune_principals /home/alice; rm -f /etc/pam.d/lintune-u2f
+for f in su sudo login gdm-password polkit-1 passwd; do [ -f /etc/pam.d/$f ] && sed -i '/# LinTune$/d' /etc/pam.d/$f; done
 mkdir -p "$W"; chmod 755 "$W"
 
 echo "== build packages"
@@ -84,6 +87,7 @@ expect "endorsement refused with too few shares" \
     "! $RK endorse -roots ceremony/roots.json -root active -online-pub $PUB -tenant acme -days 90 -share ceremony/shares/active-bob.share -out $W/x.json >/dev/null 2>&1"
 $RK ca-init -out $S >/dev/null
 expect "the SSH user authority is created" "$RK ssh-ca-init -out $S/ssh-user-ca-acme.key | grep -q 'SSH user certificate authority: ssh-ed25519 '"
+expect "the break-glass escrow key is created" "$RK escrow-init -out $S/escrow-acme.key | grep -q '^Escrow key: '"
 $RK server-cert -ca-cert $S/ca.pem -ca-key $S/ca.key -name localhost -out tls >/dev/null
 $RK trust-statement -roots ceremony/roots.json -ca-cert $S/ca.pem -name localhost \
     -share ceremony/shares/active-bob.share -share ceremony/shares/active-alice.share -out $S/trust.json >/dev/null
@@ -95,7 +99,7 @@ cat > $S/signer.json <<JSON
 {"socket": "/run/lintune/signer.sock", "socket_group": "lintune-signclients", "roots": "$S/roots.json",
  "trust_statement": "$S/trust.json", "ca_cert": "$S/ca.pem", "ca_key": "$S/ca.key",
  "log": "/var/lib/lintune-signer/signing.log", "client_cert_days": 30,
- "tenants": {"acme": {"online_key": "$S/online-acme.key", "keycert": "$S/keycert-acme.json", "ssh_user_ca": "$S/ssh-user-ca-acme.key"}}}
+ "tenants": {"acme": {"online_key": "$S/online-acme.key", "keycert": "$S/keycert-acme.json", "ssh_user_ca": "$S/ssh-user-ca-acme.key", "escrow_key": "$S/escrow-acme.key"}}}
 JSON
 chown -R lintune-signer:lintune-signclients $S; chmod 0600 $S/*.key
 install -d -m 0750 -o lintune-signer -g lintune-signclients /run/lintune
@@ -103,6 +107,7 @@ runuser -u lintune-signer -g lintune-signclients -- /usr/sbin/lintune-signer -co
 sleep 1; expect "signer listening, socket only for its clients" "[ \"\$(stat -c '%a %G' /run/lintune/signer.sock)\" = '660 lintune-signclients' ]"
 expect "console account cannot reach the signer" "! runuser -u lintune-console -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/log/head >/dev/null 2>&1"
 expect "portal account cannot reach the signer" "! runuser -u lintune-portal -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/log/head >/dev/null 2>&1"
+expect "the signer publishes the escrow key's public half" "runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/trust | jq -e '.escrow_keys.acme | length == 44' >/dev/null"
 expect "the signer publishes the SSH user authority" "runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/trust | jq -e '.ssh_user_cas.acme | startswith(\"ssh-ed25519 \")' >/dev/null"
 
 echo "== database and configuration"
@@ -124,6 +129,22 @@ sed -i "s#'notify_key' => ''#'notify_key' => '$NK'#" /etc/lintune/console.php /e
 METRICS_TOKEN=$(openssl rand -hex 32); printf %s "$METRICS_TOKEN" > $W/metrics.token
 sed -i "s#'metrics_token_sha256' => ''#'metrics_token_sha256' => '$(printf %s "$METRICS_TOKEN" | sha256sum | cut -d' ' -f1)'#" /etc/lintune/console.php
 sed -i "s#'notifications' => \['from' => '', 'smtp_host' => '127.0.0.1', 'smtp_port' => 25\]#'notifications' => ['from' => 'lintune@example.org', 'smtp_host' => '127.0.0.1', 'smtp_port' => 2525]#" /etc/lintune/common.php
+# Security keys: WebAuthn at this test's addresses, and a test attestation
+# authority standing in for Yubico's.
+sed -i -e "s#'rp_id' => 'lintune.example.org'#'rp_id' => 'localhost'#" -e "s#'origins' => \['https://lintune.example.org:8443'\]#'origins' => ['https://localhost:8444']#" /etc/lintune/console.php
+sed -i -e "s#'rp_id' => 'portal.example.org'#'rp_id' => 'localhost'#" -e "s#'origins' => \['https://portal.example.org'\]#'origins' => ['https://localhost:8445']#" /etc/lintune/portal.php
+openssl ecparam -name prime256v1 -genkey -noout -out $W/att-root.key
+openssl req -x509 -new -key $W/att-root.key -subj '/O=LinTune tests/CN=LinTune Test Attestation Root' -days 2 \
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign -out /etc/lintune/attestation-roots.pem 2>/dev/null
+openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out $W/att-leaf.key
+openssl req -new -key $W/att-leaf.key -subj '/C=GB/O=LinTune tests/OU=Authenticator Attestation/CN=LinTune Test Key EE' -out $W/att-leaf.csr
+openssl x509 -req -in $W/att-leaf.csr -CA /etc/lintune/attestation-roots.pem -CAkey $W/att-root.key -set_serial 2 -days 2 \
+    -extfile <(printf 'basicConstraints=critical,CA:FALSE\n') -out $W/att-leaf.pem 2>/dev/null
+chmod 0644 /etc/lintune/attestation-roots.pem
+OTPK=$(php /usr/share/lintune/server/bin/lintune-admin otp-keypair)
+sed -i "s#'portal_otp_public_key' => ''#'portal_otp_public_key' => '$(echo "$OTPK" | sed -n "s/.*'portal_otp_public_key' => '\(.*\)',/\1/p")'#" /etc/lintune/console.php
+sed -i "s#'otp_secret_key' => ''#'otp_secret_key' => '$(echo "$OTPK" | sed -n "s/.*'otp_secret_key' => '\(.*\)',/\1/p")'#" /etc/lintune/portal.php
+expect "the one-time password key is split between console and portal" "! grep -q \"otp_secret_key' => ''\" /etc/lintune/portal.php && ! grep -q 'otp_secret_key' /etc/lintune/console.php && ! grep -q \"portal_otp_public_key' => ''\" /etc/lintune/console.php"
 chown root:lintune-console /etc/lintune/console.php; chown root:lintune-agentapi /etc/lintune/agent.php; chown root:lintune-worker /etc/lintune/worker.php
 chown root:lintune-portal /etc/lintune/portal.php
 chmod 0640 /etc/lintune/console.php /etc/lintune/agent.php /etc/lintune/worker.php /etc/lintune/portal.php; chmod 0600 /etc/lintune/admin.php
@@ -245,6 +266,44 @@ expect "the certificate is signed by the authority the systems trust" \
     "[ \"\$(ssh-keygen -L -f $W/bob-adm-cert.pub | awk '/Signing CA/ {print \$4}')\" = \"\$(runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/trust | jq -r .ssh_user_cas.acme | ssh-keygen -lf - | awk '{print \$2}')\" ]"
 expect "the certificate lasts at most sixteen hours" \
     "python3 -I -c \"import re,subprocess,datetime as d;o=subprocess.check_output(['ssh-keygen','-L','-f','$W/bob-adm-cert.pub']).decode();a,b=re.search(r'Valid: from (\S+) to (\S+)',o).groups();f=d.datetime.fromisoformat;raise SystemExit(0 if (f(b)-f(a)).total_seconds()<=16*3600+300 else 1)\""
+
+echo "== security keys, sign-in and the break-glass account"
+drive keys "$SID" "$W"
+drive keyapprove "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+GEN=$(ls /var/lib/lintune/results/result-*.json | sort | tail -1)
+expect "the workstation's manifest is applied" "jq -e '.status==\"applied\"' $GEN >/dev/null || { jq -c '.resources[] | select(.outcome != \"unchanged\" and .outcome != \"changed\")' $GEN; false; }"
+expect "sign-in asks for a security key, from one shared stack" \
+    "grep -qx 'auth include lintune-u2f # LinTune' /etc/pam.d/sudo && grep -qx 'auth include lintune-u2f # LinTune' /etc/pam.d/su && grep -q '^auth required pam_u2f.so authfile=/etc/lintune/u2f_keys origin=pam://lintune appid=pam://lintune cue nouserok$' /etc/pam.d/lintune-u2f"
+expect "the key comes after the password" "awk '/common-auth/ {c=NR} /lintune-u2f/ {u=NR} END {exit !(c && u > c)}' /etc/pam.d/sudo"
+expect "people's credentials reach the system, an administrative account using its person's" \
+    "grep -q '^alice:' /etc/lintune/u2f_keys && grep -q '^bob:' /etc/lintune/u2f_keys && [ \"\$(grep '^bob:' /etc/lintune/u2f_keys | cut -d: -f2-)\" = \"\$(grep '^bob-adm:' /etc/lintune/u2f_keys | cut -d: -f2-)\" ]"
+expect "the approved bypass is in force, for bob alone" "[ \"\$(getent group lintune-u2f-bypass | cut -d: -f4)\" = bob ]"
+expect "passwd sends people to the portal" "grep -q 'pam_echo.so Change your password in the LinTune self-service portal' /etc/pam.d/passwd"
+expect "the lease limits how long accounts work out of contact" "chage -l alice | grep 'Account expires' | grep -qv never"
+# The adopted system later in this test lives in a directory without a shadow file, where no account can carry an expiry date.
+q "UPDATE system_groups SET lease_days = NULL"
+expect "the break-glass account exists outside the people's ranges, with sudo of its own" \
+    "[ \"\$(getent passwd breakglass | cut -d: -f3)\" = 19999 ] && visudo -cf /etc/sudoers.d/lintune-breakglass >/dev/null && ! id -nG breakglass | grep -qw sysadmin"
+expect "its password was sealed on the system and deposited" "[ \"\$(q \"select count(*) from breakglass_escrow where system_id='$SID'\")\" = 1 ] && ! grep -rqs \"\$(getent shadow breakglass | cut -d: -f2)\" /var/lib/lintune/results"
+drive breakglass "$SID" "$W"
+drive keyapprove "$SID" "$W"
+worker
+drive bgcollect "$SID" "$W"
+bgok() { H=$(getent shadow breakglass | cut -d: -f2); [ -s $W/bg.pw ] && [ "$(perl -e 'print crypt($ARGV[0], $ARGV[1])' "$(cat $W/bg.pw)" "$H")" = "$H" ]; }
+expect "the password collected is the one the system holds" "bgok"
+expect "collecting it raised a critical alert" "[ \"\$(q \"select count(*) from events where type='breakglass.retrieved' and severity='critical'\")\" -ge 1 ]"
+q "UPDATE breakglass_retrievals SET rotate_at = UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE WHERE system_id='$SID'"
+worker; worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "after it is collected the password is changed, and the new one deposited" "! bgok && [ \"\$(q \"select count(*) from breakglass_escrow where system_id='$SID'\")\" = 2 ]"
+drive lost "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once
+expect "a lost key's sign-in credential is withdrawn from every system" "! grep -q '^bob' /etc/lintune/u2f_keys && grep -q '^alice:' /etc/lintune/u2f_keys"
+expect "and servers refuse the SSH key it held" "grep -qF \"\$(jq -r .bob_linked_ssh $W/state.json | cut -d' ' -f2)\" /etc/ssh/lintune_revoked_keys && grep -q '^RevokedKeys /etc/ssh/lintune_revoked_keys' /etc/ssh/sshd_config.d/10-lintune.conf"
+if [ -f /etc/ssh/sshd_config ]; then
+expect "sshd accepts the revocation list" "mkdir -p /run/sshd && sshd -t"
+fi
+
 q "UPDATE users SET status='deleted', deleted_at = UTC_TIMESTAMP() - INTERVAL 40 DAY WHERE username='alice'"
 # The first run removes her from the directory, the second signs the manifest that says so.
 worker; worker; F; /usr/sbin/lintune-agent applier-once
@@ -287,6 +346,8 @@ expect "nothing is sent twice" "[ \"\$(ls $W/mail | wc -l)\" = $N ]"
 # Mail to people waits while the relay is away and is sent when it is back.
 q "UPDATE mail_outbox SET next_at = NULL"; worker; sleep 1
 expect "a person is told when their password changes" "grep -l 'Subject: Your password was changed' $W/mail/*.eml | xargs grep -l 'X-Rcpt: <alice@example.org>' >/dev/null"
+# This test signs Peter in far more often than a person would, and the console allows ten second-factor attempts in five minutes.
+valkey-cli -s /run/valkey/valkey-server.sock --scan --pattern '*rl:mfa:*' | xargs -r valkey-cli -s /run/valkey/valkey-server.sock del >/dev/null
 drive acknowledge "$SID" "$W"
 kill $SINK 2>/dev/null || true
 

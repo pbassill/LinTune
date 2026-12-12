@@ -58,7 +58,7 @@ foreach ($systems as [$host, $class, $os, $ver, $seen, $g]) {
     $id = Util::uuid();
     $db->prepare("INSERT INTO systems (id, tenant_id, hostname, machine_id, status, class, os_pretty, os_version, kernel, agent_version, enrolled_at, approved_at,
                                        last_seen_at, last_inventory_at, inventory_requested, desired_generation, reported_generation)
-                  VALUES (?,?,?,?, 'active', ?,?,?,?, '0.4.0', ?,?,?,?, 0, 14, 14)")
+                  VALUES (?,?,?,?, 'active', ?,?,?,?, '0.5.0', ?,?,?,?, 0, 14, 14)")
         ->execute([$id, $tenant, $host, bin2hex(random_bytes(16)), $class, $os, $ver, $ver === '26.04' ? '7.0.0-14-generic' : '6.8.0-88-generic',
                    $ago('40 days'), $ago('40 days'), $ago($seen), $ago('2 hours')]);
     if ($g) {
@@ -143,5 +143,61 @@ $grant($sys['id'], $web, $roles['web-operators']);
 // A request waiting for a second administrator.
 if ($acc->pendingCount() === 0) {
     $acc->request($actor, 'admin_account', ['person_id' => $ids['tom']], 'Give Tom Ellis the administrative account tom-adm in sysadmin', '127.0.0.1');
+}
+// Security keys: a register with keys issued, in stock, lost and one with old firmware.
+if ((int) $db->query("SELECT COUNT(*) FROM security_keys WHERE tenant_id = '$tenant' AND serial LIKE '2814%'")->fetchColumn() === 0) {
+    $subject = 'C=SE, O=Yubico AB, OU=Authenticator Attestation, CN=Yubico Fido EE Serial 2814';
+    $key = function (string $serial, string $model, string $fw, ?string $user, string $status, string $issued, string $reason = '') use ($db, $tenant, $actor, $ago, $subject): string {
+        $id = Util::uuid();
+        $db->prepare('INSERT INTO security_keys (id, tenant_id, serial, model, firmware, user_id, status, status_reason, attested, attestation_subject, aaguid,
+                                                 otp_public_id, issued_at, issued_by, status_changed_at, created_at) VALUES (?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)')
+            ->execute([$id, $tenant, $serial, $model, $fw, $user, $status, $reason, $subject . substr($serial, -4), 'a25342c0-3cdc-4414-8e46-f4807fca511c',
+                       $user ? 'cccc' . substr(str_replace(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], ['c', 'b', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k'], $serial), 0, 8) : null,
+                       $user ? $ago($issued) : null, $actor['id'], $ago($issued), $ago($issued)]);
+        return $id;
+    };
+    $priyaKey = $key('28140117', 'YubiKey 5C NFC', '5.7.1', $ids['priya'], 'issued', '30 days');
+    $key('28140118', 'YubiKey 5C NFC', '5.7.1', $ids['priya'], 'issued', '30 days');
+    $key('28140231', 'YubiKey 5 NFC', '5.7.2', $ids['tom'], 'issued', '25 days');
+    $key('28140342', 'YubiKey 5C NFC', '5.7.1', $ids['grace'], 'issued', '20 days');
+    $key('28140343', 'YubiKey 5Ci', '5.4.3', $ids['owen'], 'issued', '400 days');
+    $key('28140450', 'YubiKey Bio - FIDO Edition', '5.7.2', $ids['hannah'], 'issued', '12 days');
+    $key('28140561', 'YubiKey 5C NFC', '5.7.1', $ids['li'], 'lost', '60 days', 'reported by its holder in the portal');
+    $key('28140562', 'YubiKey 5C NFC', '5.7.1', $ids['li'], 'issued', '2 days');
+    // Bob, whose portal the screenshots show, holds one too.
+    $bob = (string) $db->query("SELECT id FROM users WHERE tenant_id = '$tenant' AND username = 'bob'")->fetchColumn();
+    if ($bob !== '') {
+        $bobKey = $key('28140780', 'YubiKey 5C NFC', '5.7.1', $bob, 'issued', '15 days');
+        $cred = base64_encode(random_bytes(64)) . ',' . base64_encode("\x04" . random_bytes(64)) . ',es256,+presence';
+        $db->prepare('INSERT INTO u2f_credentials (id, user_id, security_key_id, credential, credential_hash, label, created_at) VALUES (?,?,?,?,?,?,?)')
+            ->execute([Util::uuid(), $bob, $bobKey, $cred, hash('sha256', $cred), 'YubiKey 5C NFC, serial 28140780', $ago('15 days')]);
+    }
+    $key('28140670', 'YubiKey 5C NFC', '5.7.1', null, 'stock', '5 days');
+    $key('28140671', 'YubiKey 5C NFC', '5.7.1', null, 'stock', '5 days');
+    foreach (['priya' => 2, 'tom' => 1, 'grace' => 1, 'owen' => 1, 'hannah' => 1, 'li' => 1] as $u => $n) {
+        for ($i = 0; $i < $n; $i++) {
+            $cred = base64_encode(random_bytes(64)) . ',' . base64_encode("\x04" . random_bytes(64)) . ',es256,+presence';
+            $db->prepare('INSERT INTO u2f_credentials (id, user_id, security_key_id, credential, credential_hash, label, created_at) VALUES (?,?,?,?,?,?,?)')
+                ->execute([Util::uuid(), $ids[$u], $u === 'priya' && $i === 0 ? $priyaKey : null, $cred, hash('sha256', $cred), 'YubiKey', $ago('20 days')]);
+        }
+    }
+    // A sign-in bypass in force, and a contractor's end date.
+    $ws = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = 'ws-soc-003'")->fetchColumn();
+    $db->prepare('INSERT INTO login_bypasses (id, tenant_id, user_id, system_id, reason, starts_at, expires_at, created_by) VALUES (?,?,?,?,?,?,?,?)')
+        ->execute([Util::uuid(), $tenant, $ids['priya'], $ws, 'Key left at home', $ago('1 hour'), Util::sql($now->modify('+7 hours')), $actor['id']]);
+    $db->prepare('UPDATE users SET expires_on = ? WHERE id = ?')->execute([$now->modify('+75 days')->format('Y-m-d'), $ids['owen']]);
+    $db->prepare("UPDATE system_groups SET lease_days = 30 WHERE id = ?")->execute([$soc]);
+    // Each system's sealed break-glass password, and one retrieval, collected and since rotated.
+    foreach ($db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND status = 'active'")->fetchAll(PDO::FETCH_COLUMN) as $sid) {
+        $db->prepare('INSERT INTO breakglass_escrow (system_id, rotation, sealed, made_at, deposited_at) VALUES (?,?,?,?,?)')
+            ->execute([$sid, 2, base64_encode(random_bytes(72)), $ago('9 days'), $ago('9 days')]);
+    }
+    $web1 = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = 'web-slo-01'")->fetchColumn();
+    $esc = (int) $db->query("SELECT MAX(id) FROM breakglass_escrow WHERE system_id = '$web1'")->fetchColumn();
+    $db->prepare("INSERT INTO breakglass_retrievals (id, tenant_id, system_id, escrow_id, reason, state, requested_by, recipient_public, requested_at, approved_at, collected_at, rotate_at, rotated_at)
+                  VALUES (?,?,?,?,?, 'collected', ?,?,?,?,?,?,?)")
+        ->execute([Util::uuid(), $tenant, $web1, $esc, 'Agent stopped after a failed kernel update; repairing at the console', $actor['id'], base64_encode(random_bytes(32)),
+                   $ago('9 days 2 hours'), $ago('9 days 1 hour'), $ago('9 days 1 hour'), $ago('9 days'), $ago('9 days')]);
+    $db->prepare('UPDATE systems SET breakglass_rotation = 2 WHERE tenant_id = ?')->execute([$tenant]);
 }
 echo "seeded\n";

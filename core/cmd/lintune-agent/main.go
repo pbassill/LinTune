@@ -74,7 +74,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err := f.Cycle(); err != nil {
+		if err := f.Once(); err != nil {
 			log.Fatal(err)
 		}
 	case "applier":

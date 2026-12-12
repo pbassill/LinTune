@@ -86,4 +86,37 @@ final class Ui
         };
         return '<span class="badge lt-badge ' . $cls . '"><i class="fa-solid ' . $icon . ' me-1" aria-hidden="true"></i>' . e(\LinTune\Domain\Directory::STATUSES[$status] ?? $status) . '</span>';
     }
+
+    /** Makes the step-up request options, when the administrator has a security key. */
+    public static ?\Closure $stepUpOptions = null;
+    private static ?array $stepUpCache = null;
+    private static bool $stepUpMade = false;
+
+    /**
+     * The confirmation a sensitive form asks for: the administrator's security
+     * key, which the browser asks for when the form is sent, or else a code
+     * from their authenticator.
+     */
+    public static function stepUp(string $id, string $size = 'sm'): string
+    {
+        if (!self::$stepUpMade) {
+            self::$stepUpMade = true;
+            self::$stepUpCache = self::$stepUpOptions !== null ? (self::$stepUpOptions)() : null;
+        }
+        if (self::$stepUpCache !== null) {
+            return '<input type="hidden" name="stepup" value="key" data-stepup-options="' . e(json_encode(self::$stepUpCache, JSON_UNESCAPED_SLASHES)) . '">'
+                . '<span class="small text-body-secondary align-self-center" data-webauthn-status><i class="fa-solid fa-key me-1" aria-hidden="true"></i>Your security key confirms this</span>';
+        }
+        $cls = $size === 'sm' ? 'form-control form-control-sm' : 'form-control';
+        return '<label class="visually-hidden" for="' . e($id) . '">Your authenticator code</label><input class="' . $cls . ' font-monospace lt-code-input" id="' . e($id)
+            . '" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" placeholder="Your code" required>';
+    }
+
+    /** A button that asks the browser to use a security key with the given options. */
+    public static function keyButton(string $mode, array $options, string $label, string $class = 'btn btn-primary'): string
+    {
+        return '<button type="button" class="' . e($class) . '" data-webauthn="' . e($mode) . '" data-options="' . e(json_encode($options, JSON_UNESCAPED_SLASHES)) . '">'
+            . '<i class="fa-solid fa-key me-2" aria-hidden="true"></i>' . e($label) . '</button>'
+            . '<div class="small mt-2" role="status" data-webauthn-status></div>';
+    }
 }

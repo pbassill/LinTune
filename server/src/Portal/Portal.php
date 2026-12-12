@@ -14,6 +14,8 @@ use LinTune\Core\Totp;
 use LinTune\Core\Util;
 use LinTune\Core\View;
 use LinTune\Domain\Directory;
+use LinTune\Domain\Passkeys;
+use LinTune\Domain\SecurityKeys;
 use LinTune\Domain\SshKeys;
 use PDO;
 
@@ -37,6 +39,11 @@ final class Portal
         'key_revoked' => 'The key has been revoked. Certificates already issued for it expire within a day.',
         'certificate' => 'Your certificate has been requested. It is issued within a few seconds; reload this page to collect it.',
         'theme' => 'Your display preference has been saved on this device.',
+        'webauthn' => 'Your security key is registered. You can now sign in to this portal with it.',
+        'webauthn_removed' => 'The security key’s portal sign-in has been removed.',
+        'u2f' => 'Your key is enrolled for workstation sign-in. It reaches every computer you use at its next check-in, usually within a few minutes.',
+        'u2f_removed' => 'The workstation sign-in credential has been removed.',
+        'key_lost' => 'The key is marked lost. Everything it held has been withdrawn; tell your IT team so that they can issue you another.',
     ];
 
     private PortalAuth $auth;
@@ -75,6 +82,11 @@ final class Portal
         $r->add('POST', '/keys/{id}/certificate', fn($q, $p) => $this->keyAction($p['id'], 'certificate'));
         $r->add('GET', '/certificates/{id}', fn($q, $p) => $this->certificate($p['id']));
         $r->add('POST', '/theme', fn() => $this->saveTheme());
+        $r->add('POST', '/security/webauthn', fn() => $this->registerWebAuthn());
+        $r->add('POST', '/security/webauthn/{id}/revoke', fn($q, $p) => $this->revokeWebAuthn($p['id']));
+        $r->add('POST', '/security/u2f', fn() => $this->addU2f());
+        $r->add('POST', '/security/u2f/{id}/revoke', fn($q, $p) => $this->revokeU2f($p['id']));
+        $r->add('POST', '/security/keys/{id}/lost', fn($q, $p) => $this->reportLost($p['id']));
         return $r->dispatch($this->req);
     }
 
@@ -157,7 +169,8 @@ final class Portal
         if ($this->auth->signedIn()) {
             return Response::redirect('/');
         }
-        return $this->page('mfa', 'Enter your code', ['error' => $error]);
+        $keys = $this->auth->passkeys();
+        return $this->page('mfa', 'Enter your code', ['error' => $error, 'keyOptions' => $keys->has() ? $keys->requestOptions('signin') : null]);
     }
 
     private function mfa(): Response
@@ -166,6 +179,13 @@ final class Portal
             return Response::redirect('/login');
         }
         $this->auth->checkCsrf($this->req);
+        if (($response = Passkeys::posted($this->req)) !== null) {
+            try {
+                return $this->withSession(Response::redirect('/'), $this->auth->keyStep($this->req, $response));
+            } catch (HttpError $e) {
+                return $this->mfaForm($e->getMessage());
+            }
+        }
         try {
             $token = $this->auth->codeStep($this->req, $this->req->input('code'));
         } catch (HttpError) {
@@ -262,8 +282,12 @@ final class Portal
         $u = $this->gate();
         $admin = $this->adminAccount($u);
         $keys = new SshKeys($this->db, $u['tenant_id']);
+        $sec = new SecurityKeys($this->db, $u['tenant_id']);
+        $passkeys = $this->auth->passkeys();
         return $this->page('home', 'Your account', ['error' => $error, 'section' => $section, 'admin' => $admin,
             'keys' => $admin ? $keys->keys($admin['id']) : [], 'certs' => $admin ? $keys->certificates($admin['id']) : [],
+            'held' => $sec->heldBy($u['id']), 'u2f' => $sec->u2fCredentials($u['id']), 'webauthn' => $passkeys->credentials(),
+            'registerOptions' => $passkeys->creationOptions('register', $u['username'] . '@' . $u['tenant_slug'], $u['display_name']),
             'recovery' => $this->auth->recoveryRemaining(), 'groups' => (new Directory($this->db, $u['tenant_id']))->groupsOf($u['id'])], $status);
     }
 
@@ -275,7 +299,11 @@ final class Portal
             throw new HttpError(404, 'You have no active administrative account.');
         }
         try {
-            $this->auth->setPassword($this->req, $u, $target, $forAdmin ? null : (string) ($this->req->post['current'] ?? ''),
+            // Changing a password needs the current one. An administrative
+            // account's may be set without it only while it has none: at the
+            // start, or after a second administrator approved clearing it.
+            $current = $forAdmin && $target['password_hash'] === null ? null : (string) ($this->req->post['current'] ?? '');
+            $this->auth->setPassword($this->req, $u, $target, $current,
                 $this->req->input('code'), (string) ($this->req->post['new'] ?? ''), (string) ($this->req->post['again'] ?? ''));
         } catch (HttpError $e) {
             return $this->home($e->getMessage(), $forAdmin ? 'admin' : 'password', $e->status);
@@ -299,7 +327,8 @@ final class Portal
         $u = $this->gate(true);
         $admin = $this->adminAccount($u) ?? throw new HttpError(404, 'You have no administrative account.');
         try {
-            (new SshKeys($this->db, $u['tenant_id']))->add($admin, $u, (string) ($this->req->post['key'] ?? ''), $this->req->input('label'), $this->req->ip());
+            $held = (new SecurityKeys($this->db, $u['tenant_id']))->ownKey($u, $this->req->input('key_id'));
+            (new SshKeys($this->db, $u['tenant_id']))->add($admin, $u, (string) ($this->req->post['key'] ?? ''), $this->req->input('label'), $this->req->ip(), $held['id'] ?? null);
         } catch (HttpError $e) {
             return $this->home($e->getMessage(), 'keys', $e->status);
         }
@@ -337,6 +366,56 @@ final class Portal
             'Content-Type' => 'text/plain; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="' . $admin['username'] . '-cert.pub"',
         ]);
+    }
+
+    // --- security keys ---
+
+    private function registerWebAuthn(): Response
+    {
+        $u = $this->gate(true);
+        $f = Passkeys::posted($this->req) ?? throw new HttpError(400, 'Use the button, with your security key plugged in.');
+        try {
+            $held = (new SecurityKeys($this->db, $u['tenant_id']))->ownKey($u, $this->req->input('key_id'));
+            $this->auth->passkeys()->register($f, $held ? 'Key ' . $held['serial'] : 'Security key', $held['id'] ?? null, $u, 'user', $this->req->ip());
+        } catch (HttpError $e) {
+            return $this->home($e->getMessage(), 'security', $e->status);
+        }
+        return Response::redirect('/?m=webauthn#security');
+    }
+
+    private function revokeWebAuthn(string $id): Response
+    {
+        $u = $this->gate(true);
+        $this->auth->passkeys()->revoke($id, $u, 'user', $this->req->ip());
+        return Response::redirect('/?m=webauthn_removed#security');
+    }
+
+    private function addU2f(): Response
+    {
+        $u = $this->gate(true);
+        try {
+            (new SecurityKeys($this->db, $u['tenant_id']))->addU2f($u, (string) ($this->req->post['credential'] ?? ''), $this->req->input('key_id'), $this->req->ip());
+        } catch (HttpError $e) {
+            return $this->home($e->getMessage(), 'security', $e->status);
+        }
+        return Response::redirect('/?m=u2f#security');
+    }
+
+    private function revokeU2f(string $id): Response
+    {
+        $u = $this->gate(true);
+        (new SecurityKeys($this->db, $u['tenant_id']))->revokeU2f($u, $id, $this->req->ip());
+        return Response::redirect('/?m=u2f_removed#security');
+    }
+
+    /** A person reports their own key lost: everything it held is withdrawn at once. */
+    private function reportLost(string $id): Response
+    {
+        $u = $this->gate(true);
+        $sec = new SecurityKeys($this->db, $u['tenant_id']);
+        $own = $sec->ownKey($u, $id) ?? throw new HttpError(404, 'You do not hold that key.');
+        $sec->setStatus($u, $own['id'], 'lost', 'reported by its holder in the portal', $this->req->ip(), 'user');
+        return Response::redirect('/?m=key_lost#security');
     }
 
     private function saveTheme(): Response

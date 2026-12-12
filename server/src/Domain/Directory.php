@@ -244,6 +244,11 @@ final class Directory
         if ($start !== '' && \DateTimeImmutable::createFromFormat('!Y-m-d', $start, new \DateTimeZone('UTC')) === false) {
             throw new HttpError(400, 'The start date is not a date.');
         }
+        // An end date, for contractors: the accounts expire at its start.
+        $end = trim((string) ($in['expires_on'] ?? ''));
+        if ($end !== '' && (\DateTimeImmutable::createFromFormat('!Y-m-d', $end, new \DateTimeZone('UTC')) === false || $end <= gmdate('Y-m-d'))) {
+            throw new HttpError(400, 'The end date must be a date in the future.');
+        }
         $id = Util::uuid();
         $code = self::enrolmentCode();
         $this->db->beginTransaction();
@@ -253,10 +258,10 @@ final class Directory
             }
             $uid = $this->allocate(self::USER_RANGE, 'user', $username);
             $now = Util::now();
-            $this->db->prepare("INSERT INTO users (id, tenant_id, username, display_name, email, uid, kind, status, start_date, shell,
+            $this->db->prepare("INSERT INTO users (id, tenant_id, username, display_name, email, uid, kind, status, start_date, expires_on, shell,
                                                    enrolment_code_hash, enrolment_expires_at, created_by, created_at)
-                                VALUES (?,?,?,?,?,?, 'person', 'staged', ?,?,?,?,?,?)")
-                ->execute([$id, $this->tenantId, $username, $display, $email, $uid, $start ?: null, $shell, self::hashCode($code),
+                                VALUES (?,?,?,?,?,?, 'person', 'staged', ?,?,?,?,?,?,?)")
+                ->execute([$id, $this->tenantId, $username, $display, $email, $uid, $start ?: null, $end ?: null, $shell, self::hashCode($code),
                            Util::sql($now->modify('+' . self::ENROLMENT_HOURS . ' hours')), $actor['id'], Util::sql($now)]);
             foreach ((array) ($in['groups'] ?? []) as $gid) {
                 if (is_string($gid) && $gid !== '') {
@@ -289,6 +294,10 @@ final class Directory
         $display = trim((string) ($in['display_name'] ?? $u['display_name']));
         $email = trim((string) ($in['email'] ?? $u['email']));
         $shell = (string) ($in['shell'] ?? $u['shell']);
+        $expires = trim((string) ($in['expires_on'] ?? ($u['expires_on'] ?? '')));
+        if ($expires !== '' && \DateTimeImmutable::createFromFormat('!Y-m-d', $expires, new \DateTimeZone('UTC')) === false) {
+            throw new HttpError(400, 'The end date is not a date.');
+        }
         if ($display === '' || mb_strlen($display) > 100 || preg_match('/[:\x00-\x1f]/u', $display)) {
             throw new HttpError(400, 'Give the person’s full name, up to 100 characters, without colons.');
         }
@@ -299,12 +308,13 @@ final class Directory
             throw new HttpError(400, 'Choose one of the listed shells.');
         }
         $this->db->beginTransaction();
-        $this->db->prepare('UPDATE users SET display_name = ?, email = ?, shell = ? WHERE id = ?')->execute([$display, $email, $shell, $id]);
+        $this->db->prepare('UPDATE users SET display_name = ?, email = ?, shell = ?, expires_on = ? WHERE id = ?')->execute([$display, $email, $shell, $expires ?: null, $id]);
         $this->db->prepare("UPDATE users SET display_name = ?, shell = ? WHERE person_id = ? AND kind = 'admin'")
             ->execute([mb_substr($display . ' (administrative)', 0, 100), $shell, $id]);
         Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'user.updated', 'user', $id,
             array_filter(['display_name' => $display !== $u['display_name'] ? $display : null, 'email' => $email !== $u['email'] ? $email : null,
-                          'shell' => $shell !== $u['shell'] ? $shell : null], fn($v) => $v !== null), $ip);
+                          'shell' => $shell !== $u['shell'] ? $shell : null,
+                          'expires_on' => $expires !== (string) ($u['expires_on'] ?? '') ? ($expires ?: 'none') : null], fn($v) => $v !== null), $ip);
         Identity::touch($this->db, $this->tenantId);
         $this->db->commit();
     }
@@ -378,6 +388,19 @@ final class Directory
         }
         $this->db->commit();
         return $code;
+    }
+
+    /**
+     * Clears an administrative account's forgotten password, on a second
+     * administrator's approval. The person then sets a new one in the portal,
+     * with their second factor. Until they do, sudo is closed to them.
+     */
+    public function clearAdminPassword(array $actor, string $personId, string $ip): void
+    {
+        $a = $this->adminOf($personId) ?? throw new HttpError(404, 'This person has no administrative account.');
+        $this->db->prepare('UPDATE users SET password_hash = NULL, password_changed_at = ? WHERE id = ?')->execute([Util::sql(), $a['id']]);
+        Audit::record($this->db, $this->tenantId, 'admin', $actor['id'], $actor['username'], 'user.admin_password_cleared', 'user', $a['id'], ['username' => $a['username']], $ip);
+        Identity::touch($this->db, $this->tenantId);
     }
 
     public function unlock(array $actor, string $id, string $ip): void

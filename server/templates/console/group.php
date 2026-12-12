@@ -8,6 +8,17 @@
   <?php endif; ?>
 </div>
 <?php if ($g['kind'] === 'static'): ?><p class="small">Add systems to this group from each system's page.</p><?php endif; ?>
+<div class="card mb-3"><div class="card-body py-2">
+  <form class="d-flex flex-wrap align-items-center gap-2" method="post" action="/groups/<?= e($g['id']) ?>/lease"><?= Ui::csrf($csrf) ?>
+    <span><i class="fa-solid fa-hourglass-half me-1" aria-hidden="true"></i><strong>Account lease.</strong>
+      <?= $g['lease_days'] !== null ? 'Managed accounts on these systems stop working ' . e($g['lease_days']) . ' days after the system last checked in.' : 'None: accounts keep working however long a system is out of contact.' ?></span>
+    <?php if ($auth->can('access.manage')): ?>
+    <label class="visually-hidden" for="lease_days">Lease in days</label><input class="form-control form-control-sm w-auto" id="lease_days" name="lease_days" type="number" min="1" max="365" value="<?= e($g['lease_days'] ?? '') ?>" placeholder="days">
+    <button class="btn btn-sm btn-outline-primary" type="submit">Set lease</button>
+    <?php endif; ?>
+  </form>
+  <p class="small text-body-secondary mb-0 mt-1">Sensible for laptops, which may be lost while out of contact; rarely for a server in a rack.</p>
+</div></div>
 <div class="table-responsive"><table class="table table-hover align-middle">
   <thead><tr><th scope="col"></th><th scope="col">Hostname</th><th scope="col">Operating system</th><th scope="col">Presence</th><th scope="col">Last seen</th></tr></thead>
   <tbody>

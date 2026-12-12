@@ -2,6 +2,46 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.5.0 (2026-12-12): security keys, workstation sign-in and the break-glass account
+
+The second part of phase 2 of the specification, with the break-glass escrow that the specification places in phase 7 brought forward.
+
+### Added
+
+YubiKeys, issued and tracked:
+- an issuing station in the console, at which each key proves it is genuine by a WebAuthn attestation that must chain to a root the operator pins;
+- a register of keys with serial number, model, firmware, holder and state, and the tenant's lowest acceptable firmware (5.7.0 unless changed);
+- the Yubico advisories YSA-2024-03 (EUCLEAK) and YSA-2024-02, checked against each key's model and firmware, with an alert naming the keys to replace;
+- the one-time password slot programmed at issue, its secret sealed to the portal so that only the portal can check the codes;
+- a lost key withdraws, at once, everything it held: workstation sign-in credentials, WebAuthn registrations and the SSH keys it held.
+
+Security keys at sign-in:
+- on workstations, a touch of the person's key after the password at the login screen, the screen lock, `su`, sudo and polkit, by `pam_u2f` through one shared PAM stack, with credentials people enrol in the portal;
+- a tenant-wide switch that makes a key required for everyone, once keys are issued;
+- a bypass for one person on one workstation, for at most a day, approved by a second global administrator and ended by itself;
+- administrative accounts refused at the graphical login, and `passwd` referring people to the portal;
+- WebAuthn sign-in to the console and the portal; for a console administrator a key replaces the authenticator app, which is then refused, and confirms sensitive actions with a touch;
+- YubiKey one-time passwords as a second factor in the portal, each accepted once and in order.
+
+The break-glass account, `breakglass`, ID 19999, on every system: its password is made on the system and sealed to the tenant's escrow key, held only by the signing service (`lintune-rootkey escrow-init`). Retrieval needs a reason and a second global administrator; the signing service re-seals the password for the administrator who asked, who sees it once. Each retrieval is a critical alert, and the password is changed some hours afterwards and whenever the account is used.
+
+Fixed terms and leases: an end date for a person, which ends their administrative account too, and a lease per system group, which makes accounts stop working on a system out of contact for longer than the lease, renewed at every check-in.
+
+SSH keys withdrawn centrally are listed on every system as revoked, so that an unexpired certificate for one is refused.
+
+Second approvals for clearing an administrative account's forgotten password and for re-enrolling a person who has already enrolled.
+
+`lintune-admin otp-keypair` makes the key pair that the console and the portal share for one-time passwords.
+
+### Changed
+
+- The signing service and the agent accept two further resource kinds, `login_policy` and `breakglass`, and two further fields, an account's `lease_days` and the SSH policy's `revoked_keys`, each under strict rules.
+- The signing service publishes each tenant's escrow public key and re-seals deposits on request from the worker, writing each to its log.
+- Changing an administrative account's password in the portal needs its current password once one is set.
+- `lintune-admin reset-mfa` also withdraws an administrator's security keys.
+- Changing a system's class signs a new manifest for it.
+- Workstations need `libpam-u2f` and `pamu2fcfg`; the agent refuses the sign-in policy, and says why, where `pam_u2f` is missing.
+
 ## 0.4.0 (2026-12-11): people, access and privilege
 
 The first part of phase 2 of the specification.

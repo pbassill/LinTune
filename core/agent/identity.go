@@ -48,6 +48,24 @@ type identity struct {
 	root   string // "" for the running system; a directory in tests
 	runner Runner
 	now    func() time.Time
+	// anchor is when the system last checked in; account leases run from it.
+	anchor time.Time
+}
+
+// expiry is the date an account should expire: its own end date, or the
+// end of its lease, whichever is sooner.
+func (id *identity) expiry(a resources.Account) string {
+	exp := a.Expires
+	if a.LeaseDays > 0 {
+		from := id.anchor
+		if from.IsZero() {
+			from = id.now()
+		}
+		if lease := from.UTC().AddDate(0, 0, a.LeaseDays).Format("2006-01-02"); exp == "" || lease < exp {
+			exp = lease
+		}
+	}
+	return exp
 }
 
 func (id *identity) run(name string, args ...string) (string, error) {
@@ -272,8 +290,9 @@ func (id *identity) applyAccount(name string, a resources.Account) (bool, string
 	wantExpiry := ""
 	if a.State == "disabled" {
 		wantExpiry = "1" // 2 January 1970: the account has expired
-	} else if a.Expires != "" {
-		wantExpiry = daysSinceEpoch(a.Expires)
+	} else if exp := id.expiry(a); exp != "" {
+		a.Expires = exp
+		wantExpiry = daysSinceEpoch(exp)
 	}
 	if id.shadowExpiry(name) != wantExpiry {
 		if wantExpiry == "" {
@@ -424,6 +443,36 @@ const managedHeader = "# Managed by LinTune. Changes made here are overwritten.\
 // applySudoRoles renders each role as its own sudoers file, checks it with
 // visudo before installing it, and removes LinTune's files for roles no
 // longer granted. Sudo always asks for the account's password.
+var errVisudo = errors.New("visudo refused the file")
+
+// installSudoers installs a sudoers file only once visudo has accepted it.
+func (id *identity) installSudoers(path, content string) (bool, error) {
+	full := id.path(path)
+	if cur, err := os.ReadFile(full); err == nil && string(cur) == content {
+		return false, nil
+	}
+	dir := filepath.Dir(full)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return false, err
+	}
+	tmp, err := os.CreateTemp(dir, ".lintune-check-")
+	if err != nil {
+		return false, err
+	}
+	_, _ = tmp.WriteString(content)
+	tmp.Close()
+	if _, err := id.run("visudo", "-cf", tmp.Name()); err != nil {
+		os.Remove(tmp.Name())
+		return false, errVisudo
+	}
+	_ = os.Chmod(tmp.Name(), 0o440)
+	if err := os.Rename(tmp.Name(), full); err != nil {
+		os.Remove(tmp.Name())
+		return false, err
+	}
+	return true, nil
+}
+
 func (id *identity) applySudoRoles(roles map[string]resources.SudoRole) (bool, error) {
 	changed := false
 	dir := "/etc/sudoers.d"
@@ -440,37 +489,20 @@ func (id *identity) applySudoRoles(roles map[string]resources.SudoRole) (bool, e
 		fmt.Fprintf(&b, "# Sudo role %q, granted to the %s group.\n", n, r.Group)
 		fmt.Fprintf(&b, "Defaults:%%%s timestamp_timeout=5, !visiblepw, log_output\n", r.Group)
 		fmt.Fprintf(&b, "%%%s ALL=(ALL:ALL) %s\n", r.Group, strings.Join(r.Commands, ", "))
-		path := filepath.Join(dir, "lintune-"+n)
-		full := id.path(path)
-		if cur, err := os.ReadFile(full); err == nil && cur != nil && string(cur) == b.String() {
-			continue
-		}
-		tmp, err := os.CreateTemp(id.path(dir), ".lintune-check-")
+		c, err := id.installSudoers(filepath.Join(dir, "lintune-"+n), b.String())
 		if err != nil {
-			if mkErr := os.MkdirAll(id.path(dir), 0o750); mkErr != nil {
-				return changed, err
+			if errors.Is(err, errVisudo) {
+				errs = append(errs, fmt.Sprintf("role %s failed visudo's check and was not installed", n))
+				continue
 			}
-			if tmp, err = os.CreateTemp(id.path(dir), ".lintune-check-"); err != nil {
-				return changed, err
-			}
-		}
-		_, _ = tmp.WriteString(b.String())
-		tmp.Close()
-		if _, err := id.run("visudo", "-cf", tmp.Name()); err != nil {
-			os.Remove(tmp.Name())
-			errs = append(errs, fmt.Sprintf("role %s failed visudo's check and was not installed", n))
-			continue
-		}
-		_ = os.Chmod(tmp.Name(), 0o440)
-		if err := os.Rename(tmp.Name(), full); err != nil {
 			return changed, err
 		}
-		changed = true
+		changed = changed || c
 	}
 	entries, _ := os.ReadDir(id.path(dir))
 	for _, e := range entries {
 		n := strings.TrimPrefix(e.Name(), "lintune-")
-		if strings.HasPrefix(e.Name(), "lintune-") && roles[n].Group == "" {
+		if strings.HasPrefix(e.Name(), "lintune-") && roles[n].Group == "" && n != resources.BreakglassName {
 			if os.Remove(filepath.Join(id.path(dir), e.Name())) == nil {
 				changed = true
 			}
@@ -592,6 +624,17 @@ func (id *identity) applySSHPolicy(p resources.SSHPolicy, admins []string) (bool
 			changed = true
 		}
 	}
+	// Keys whose certificates are no longer honoured. sshd refuses every key
+	// if the file is missing, so it is always written, empty or not.
+	revoked := managedHeader + strings.Join(p.RevokedKeys, "\n")
+	if len(p.RevokedKeys) > 0 {
+		revoked += "\n"
+	}
+	if c, err := id.writeIfChanged("/etc/ssh/lintune_revoked_keys", []byte(revoked), 0o644); err != nil {
+		return changed, "", err
+	} else if c {
+		changed = true
+	}
 	conf := managedHeader + `# Only administrative accounts may log in, with a hardware-backed key
 # certified by LinTune's SSH authority; no passwords and no authorised-keys files.
 PermitRootLogin no
@@ -602,6 +645,7 @@ PubkeyAuthentication yes
 AuthorizedKeysFile none
 TrustedUserCAKeys /etc/ssh/lintune_user_ca.pub
 AuthorizedPrincipalsFile /etc/ssh/lintune_principals/%u
+RevokedKeys /etc/ssh/lintune_revoked_keys
 PubkeyAcceptedAlgorithms sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com
 AllowGroups ` + resources.Sysadmin + `
 X11Forwarding no

@@ -12,6 +12,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"github.com/pbassill/lintune/core/pki"
 	"github.com/pbassill/lintune/core/protocol"
 	"github.com/pbassill/lintune/core/shamir"
+	"golang.org/x/crypto/curve25519"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -38,6 +40,7 @@ Commands:
   server-cert     issue the server's TLS certificate from the authority
   trust-statement sign the statement telling agents which authority to trust (needs a quorum)
   ssh-ca-init     create a tenant's SSH user certificate authority key
+  escrow-init     create a tenant's escrow key for break-glass passwords
 
 Run "lintune-rootkey COMMAND -h" for the options of a command.
 `
@@ -63,6 +66,8 @@ func main() {
 		err = cmdTrustStatement(os.Args[2:])
 	case "ssh-ca-init":
 		err = cmdSSHCAInit(os.Args[2:])
+	case "escrow-init":
+		err = cmdEscrowInit(os.Args[2:])
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -241,6 +246,32 @@ func cmdSSHCAInit(args []string) error {
 		return err
 	}
 	fmt.Printf("SSH user certificate authority: %s", ssh.MarshalAuthorizedKey(signer.PublicKey()))
+	return nil
+}
+
+// cmdEscrowInit makes a tenant's escrow key. Systems seal their break-glass
+// passwords to its public half, which reaches them in signed manifests; the
+// signing service holds the private half and opens a password only to seal
+// it again for an administrator whose retrieval was approved.
+func cmdEscrowInit(args []string) error {
+	fs := flag.NewFlagSet("escrow-init", flag.ExitOnError)
+	out := fs.String("out", "", "file to write the private key to")
+	_ = fs.Parse(args)
+	if *out == "" {
+		return errors.New("-out is required")
+	}
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return err
+	}
+	pub, err := curve25519.X25519(secret[:], curve25519.Basepoint)
+	if err != nil {
+		return err
+	}
+	if err := pki.WriteSecret(*out, pki.EncodeX25519(&secret)); err != nil {
+		return err
+	}
+	fmt.Printf("Escrow key: %s\n", base64.StdEncoding.EncodeToString(pub))
 	return nil
 }
 

@@ -22,4 +22,14 @@ return array_replace_recursive(require __DIR__ . '/common.php', [
     // different from the console's key:
     //   php -r 'echo base64_encode(random_bytes(32)), "\n";'
     'secret_box_key' => '',
+    // Security keys (WebAuthn) for signing in to the portal: its own host name
+    // and the addresses it is reached at.
+    'webauthn' => [
+        'rp_id' => 'portal.example.org',
+        'origins' => ['https://portal.example.org'],
+    ],
+    // Secret half of the one-time password key (lintune-admin otp-keypair).
+    // It opens the secrets of YubiKeys' one-time password slots, so it lives
+    // only here.
+    'otp_secret_key' => '',
 ]);

@@ -18,6 +18,7 @@ import (
 
 	"github.com/pbassill/lintune/core/pki"
 	"github.com/pbassill/lintune/core/protocol"
+	"golang.org/x/crypto/nacl/box"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -48,10 +49,14 @@ func setup(t *testing.T) (*Service, *protocol.TrustStore, string) {
 	_ = os.WriteFile(filepath.Join(dir, "online.key"), pki.EncodeSeed(online), 0o600)
 	_, sshCA, _ := ed25519.GenerateKey(rand.Reader)
 	_ = os.WriteFile(filepath.Join(dir, "ssh-ca.key"), pki.EncodeSeed(sshCA), 0o600)
+	var escrow [32]byte
+	_, _ = rand.Read(escrow[:])
+	_ = os.WriteFile(filepath.Join(dir, "escrow.key"), pki.EncodeX25519(&escrow), 0o600)
 	cfg := Config{
 		Roots: write("roots.json", roots), CACert: filepath.Join(dir, "ca.pem"), CAKey: filepath.Join(dir, "ca.key"),
-		Log:     filepath.Join(dir, "signing.log"),
-		Tenants: map[string]TenantConfig{"ukcd": {OnlineKey: filepath.Join(dir, "online.key"), KeyCert: write("kc.json", kcEnv), SSHUserCA: filepath.Join(dir, "ssh-ca.key")}},
+		Log: filepath.Join(dir, "signing.log"),
+		Tenants: map[string]TenantConfig{"ukcd": {OnlineKey: filepath.Join(dir, "online.key"), KeyCert: write("kc.json", kcEnv), SSHUserCA: filepath.Join(dir, "ssh-ca.key"),
+			EscrowKey: filepath.Join(dir, "escrow.key")}},
 	}
 	svc, err := Load(cfg)
 	if err != nil {
@@ -96,22 +101,30 @@ func TestResourcesAreChecked(t *testing.T) {
 		return protocol.Resource{Kind: "account", ID: id, Spec: json.RawMessage(spec)}
 	}
 	good := acct("alice", `{"uid":20001,"full_name":"Alice","shell":"/bin/bash","home":"/home/alice","state":"active","groups":["staff"]}`)
+	cred := "AAAAAAAAAAAAAAAAAAAAAAAA,BBBBBBBBBBBBBBBBBBBBBBBB,es256,+presence"
 	if c := sign(good, protocol.Resource{Kind: "group", ID: "staff", Spec: json.RawMessage(`{"gid":20500}`)},
-		protocol.Resource{Kind: "sudo_role", ID: "full", Spec: json.RawMessage(`{"group":"sysadmin","commands":["ALL"]}`)}); c != 200 {
+		protocol.Resource{Kind: "sudo_role", ID: "full", Spec: json.RawMessage(`{"group":"sysadmin","commands":["ALL"]}`)},
+		protocol.Resource{Kind: "login_policy", ID: "pam", Spec: json.RawMessage(`{"credentials":{"alice":["` + cred + `"]},"bypass":[],"require":true}`)},
+		protocol.Resource{Kind: "breakglass", ID: "breakglass", Spec: json.RawMessage(`{"escrow_key":"` + base64.StdEncoding.EncodeToString(make([]byte, 32)) + `","rotation":1}`)},
+		acct("bob", `{"uid":20002,"full_name":"Bob","shell":"/bin/bash","home":"/home/bob","state":"active","groups":[],"lease_days":14}`)); c != 200 {
 		t.Fatalf("valid identity resources refused: %d", c)
 	}
 	bad := map[string]protocol.Resource{
-		"unknown kind":           {Kind: "file", ID: "x"},
-		"root's ID":              acct("evil", `{"uid":0,"full_name":"","shell":"/bin/bash","home":"/home/evil","state":"active","groups":[]}`),
-		"ID outside the range":   acct("evil", `{"uid":1000,"full_name":"","shell":"/bin/bash","home":"/home/evil","state":"active","groups":[]}`),
-		"everyday in sysadmin":   acct("alice", `{"uid":20001,"full_name":"","shell":"/bin/bash","home":"/home/alice","state":"active","groups":["sysadmin"]}`),
-		"sudo group directly":    acct("alice", `{"uid":20001,"full_name":"","shell":"/bin/bash","home":"/home/alice","state":"active","groups":["sudo"]}`),
-		"home elsewhere":         acct("alice", `{"uid":20001,"full_name":"","shell":"/bin/bash","home":"/root","state":"active","groups":[]}`),
-		"unknown field":          acct("alice", `{"uid":20001,"full_name":"","shell":"/bin/bash","home":"/home/alice","state":"active","groups":[],"uid_override":0}`),
-		"sudo for another group": {Kind: "sudo_role", ID: "x", Spec: json.RawMessage(`{"group":"staff","commands":["ALL"]}`)},
-		"NOPASSWD":               {Kind: "sudo_role", ID: "x", Spec: json.RawMessage(`{"group":"sysadmin","commands":["NOPASSWD: ALL"]}`)},
-		"relative command":       {Kind: "sudo_role", ID: "x", Spec: json.RawMessage(`{"group":"sysadmin","commands":["systemctl restart x"]}`)},
-		"everyday in docker":     {Kind: "root_policy", ID: "root", Spec: json.RawMessage(`{"allowed":{"docker":["alice"]}}`)},
+		"unknown kind":                 {Kind: "file", ID: "x"},
+		"root's ID":                    acct("evil", `{"uid":0,"full_name":"","shell":"/bin/bash","home":"/home/evil","state":"active","groups":[]}`),
+		"ID outside the range":         acct("evil", `{"uid":1000,"full_name":"","shell":"/bin/bash","home":"/home/evil","state":"active","groups":[]}`),
+		"everyday in sysadmin":         acct("alice", `{"uid":20001,"full_name":"","shell":"/bin/bash","home":"/home/alice","state":"active","groups":["sysadmin"]}`),
+		"sudo group directly":          acct("alice", `{"uid":20001,"full_name":"","shell":"/bin/bash","home":"/home/alice","state":"active","groups":["sudo"]}`),
+		"home elsewhere":               acct("alice", `{"uid":20001,"full_name":"","shell":"/bin/bash","home":"/root","state":"active","groups":[]}`),
+		"unknown field":                acct("alice", `{"uid":20001,"full_name":"","shell":"/bin/bash","home":"/home/alice","state":"active","groups":[],"uid_override":0}`),
+		"sudo for another group":       {Kind: "sudo_role", ID: "x", Spec: json.RawMessage(`{"group":"staff","commands":["ALL"]}`)},
+		"NOPASSWD":                     {Kind: "sudo_role", ID: "x", Spec: json.RawMessage(`{"group":"sysadmin","commands":["NOPASSWD: ALL"]}`)},
+		"relative command":             {Kind: "sudo_role", ID: "x", Spec: json.RawMessage(`{"group":"sysadmin","commands":["systemctl restart x"]}`)},
+		"everyday in docker":           {Kind: "root_policy", ID: "root", Spec: json.RawMessage(`{"allowed":{"docker":["alice"]}}`)},
+		"a lease of years":             acct("bob", `{"uid":20002,"full_name":"","shell":"/bin/bash","home":"/home/bob","state":"active","groups":[],"lease_days":1000}`),
+		"PAM text in a credential":     {Kind: "login_policy", ID: "pam", Spec: json.RawMessage(`{"credentials":{"alice":["x:y\nauth sufficient pam_permit.so"]},"bypass":[],"require":true}`)},
+		"a short escrow key":           {Kind: "breakglass", ID: "breakglass", Spec: json.RawMessage(`{"escrow_key":"AAAA","rotation":1}`)},
+		"a sudo role named breakglass": {Kind: "sudo_role", ID: "breakglass", Spec: json.RawMessage(`{"group":"sysadmin","commands":["ALL"]}`)},
 	}
 	for name, r := range bad {
 		if c := sign(r); c == 200 {
@@ -194,5 +207,45 @@ func TestBrokenLogRefusesToStart(t *testing.T) {
 	_ = os.WriteFile(logPath, b, 0o600)
 	if _, err := openLog(logPath); err == nil {
 		t.Fatal("a tampered signing log must stop the signer from starting")
+	}
+}
+
+func TestEscrowOpen(t *testing.T) {
+	svc, _, logPath := setup(t)
+	var trust TrustResponse
+	rec := httptest.NewRecorder()
+	svc.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/trust", nil))
+	_ = json.Unmarshal(rec.Body.Bytes(), &trust)
+	pubB, err := base64.StdEncoding.DecodeString(trust.EscrowKeys["ukcd"])
+	if err != nil || len(pubB) != 32 {
+		t.Fatalf("escrow key not published: %q", trust.EscrowKeys["ukcd"])
+	}
+	var escrowPub [32]byte
+	copy(escrowPub[:], pubB)
+	sealed, _ := box.SealAnonymous(nil, []byte("ABCD-EFGH-JKMN"), &escrowPub, rand.Reader)
+	rPub, rSec, _ := box.GenerateKey(rand.Reader)
+	open := func(tenant, s string) *httptest.ResponseRecorder {
+		return post(t, svc.Handler(), "/v1/escrow/open", EscrowOpenRequest{Tenant: tenant, Sealed: s,
+			Recipient: base64.StdEncoding.EncodeToString(rPub[:]), Reference: "retrieval-1"})
+	}
+	if rec := open("other", base64.StdEncoding.EncodeToString(sealed)); rec.Code == 200 {
+		t.Fatal("another tenant's escrow must not open it")
+	}
+	if rec := open("ukcd", base64.StdEncoding.EncodeToString([]byte("not sealed at all, but long enough to try"))); rec.Code == 200 {
+		t.Fatal("data not sealed to the escrow key must be refused")
+	}
+	rec = open("ukcd", base64.StdEncoding.EncodeToString(sealed))
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var out map[string]string
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	again, _ := base64.StdEncoding.DecodeString(out["sealed"])
+	plain, ok := box.OpenAnonymous(nil, again, rPub, rSec)
+	if !ok || string(plain) != "ABCD-EFGH-JKMN" {
+		t.Fatal("the one-time recipient cannot open the re-sealed secret")
+	}
+	if b, _ := os.ReadFile(logPath); !strings.Contains(string(b), `"escrow-open"`) || strings.Contains(string(b), "ABCD") {
+		t.Fatal("every opening is logged, and the secret never is")
 	}
 }

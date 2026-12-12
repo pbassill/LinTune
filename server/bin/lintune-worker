@@ -16,6 +16,7 @@ require __DIR__ . '/../bootstrap.php';
 use LinTune\Core\Db;
 use LinTune\Core\Signer;
 use LinTune\Core\Valkey;
+use LinTune\Domain\Breakglass;
 use LinTune\Domain\Compiler;
 use LinTune\Domain\Mail;
 use LinTune\Domain\SshKeys;
@@ -36,6 +37,11 @@ do {
         $signer = new Signer();
         // Certificates first: an administrator is waiting at the portal.
         $certs = SshKeys::issueQueued($db, $signer);
+        // Then approved break-glass retrievals: an administrator is waiting.
+        $opened = Breakglass::process($db, $signer);
+        if ($opened > 0) {
+            fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " released {$opened} break-glass password(s) for retrieval\n");
+        }
         if ($certs > 0) {
             fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " issued {$certs} SSH certificate(s)\n");
         }

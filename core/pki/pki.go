@@ -232,3 +232,27 @@ func DecodeSeed(b []byte) (ed25519.PrivateKey, error) {
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
+
+const x25519Prefix = "lintune-x25519-secret-v1:"
+
+// EncodeX25519 writes an X25519 secret key, such as a tenant's escrow key,
+// in the same plain form as Ed25519 seeds but with its own label, so that
+// neither can be mistaken for the other.
+func EncodeX25519(secret *[32]byte) []byte {
+	return []byte(x25519Prefix + base64.StdEncoding.EncodeToString(secret[:]) + "\n")
+}
+
+// DecodeX25519 parses a file written by EncodeX25519.
+func DecodeX25519(b []byte) (*[32]byte, error) {
+	s := strings.TrimSpace(string(b))
+	if !strings.HasPrefix(s, x25519Prefix) {
+		return nil, errors.New("pki: not a LinTune X25519 key file")
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, x25519Prefix))
+	if err != nil || len(raw) != 32 {
+		return nil, errors.New("pki: damaged X25519 key file")
+	}
+	var k [32]byte
+	copy(k[:], raw)
+	return &k, nil
+}
