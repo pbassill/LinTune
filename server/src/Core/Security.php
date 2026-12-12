@@ -119,6 +119,38 @@ final class Passwords
         return password_hash($password, PASSWORD_ARGON2ID, ['memory_cost' => 65536, 'time_cost' => 4, 'threads' => 1]);
     }
 
+    /**
+     * A hash that Ubuntu's login, sudo and screen locker can check:
+     * SHA-512 crypt with many rounds. PHP has no yescrypt, Ubuntu's own
+     * default, and PAM accepts both. The portal checks people's passwords
+     * against the same hash.
+     */
+    public const SYSTEM_ROUNDS = 200000;
+
+    public static function systemHash(string $password): string
+    {
+        $alphabet = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+        $salt = '';
+        for ($i = 0; $i < 16; $i++) {
+            $salt .= $alphabet[random_int(0, 63)];
+        }
+        $h = crypt($password, '$6$rounds=' . self::SYSTEM_ROUNDS . '$' . $salt . '$');
+        if (!str_starts_with($h, '$6$')) {
+            throw new \RuntimeException('SHA-512 crypt is not available');
+        }
+        return $h;
+    }
+
+    public static function systemVerify(string $password, ?string $hash): bool
+    {
+        if ($hash === null || !str_starts_with($hash, '$6$')) {
+            // Even out the time taken, so that a missing account is not evident.
+            crypt($password, '$6$rounds=' . self::SYSTEM_ROUNDS . '$timingtimingtimi$');
+            return false;
+        }
+        return hash_equals($hash, crypt($password, $hash));
+    }
+
     /** Returns a reason the password is unacceptable, or null. */
     public static function problem(string $password, string $username = ''): ?string
     {

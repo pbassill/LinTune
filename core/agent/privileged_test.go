@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,5 +50,31 @@ func TestPrivilegedFacts(t *testing.T) {
 	if len(pf.SSHKeys) != 1 || pf.SSHKeys[0]["account"] != "alice" || pf.SSHKeys[0]["restricted"] != "yes" ||
 		!strings.HasPrefix(pf.SSHKeys[0]["fingerprint"], "SHA256:") || pf.SSHKeys[0]["comment"] != "alice@laptop" {
 		t.Errorf("ssh keys: %v", pf.SSHKeys)
+	}
+}
+
+func TestLastLoginsAndPrivilegedGroups(t *testing.T) {
+	root := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(root, "etc"), 0o755)
+	_ = os.MkdirAll(filepath.Join(root, "var/log"), 0o755)
+	_ = os.WriteFile(filepath.Join(root, "etc/passwd"), []byte("root:x:0:0::/root:/bin/bash\nalice:x:20001:20001::/home/alice:/bin/bash\nbob-adm:x:60001:60001::/home/bob-adm:/bin/bash\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "etc/group"), []byte("sudo:x:27:mallory\nsysadmin:x:64999:bob-adm\nusers:x:100:alice\n"), 0o644)
+	ll := make([]byte, (60001+1)*lastlogRecord)
+	binary.LittleEndian.PutUint32(ll[20001*lastlogRecord:], 1765444442)
+	_ = os.WriteFile(filepath.Join(root, "var/log/lastlog"), ll, 0o644)
+	got := lastLogins(root)
+	if got["alice"].Unix() != 1765444442 || !got["bob-adm"].IsZero() {
+		t.Errorf("last logins: %v", got)
+	}
+	g := privilegedGroups(root)
+	if len(g["sudo"]) != 1 || g["sudo"][0] != "mallory" || g["sysadmin"][0] != "bob-adm" {
+		t.Errorf("privileged groups: %v", g)
+	}
+	if _, ok := g["users"]; ok {
+		t.Error("ordinary groups are not reported")
+	}
+	p := parseLastlog2("Username         Port     From             Latest\nalice            pts/0    10.0.0.4         Thu Dec 11 09:14:02 +0000 2026\nbob-adm                                    **Never logged in**\n")
+	if p["alice"].Format(time.RFC3339) != "2026-12-11T09:14:02Z" || len(p) != 1 {
+		t.Errorf("lastlog2: %v", p)
 	}
 }

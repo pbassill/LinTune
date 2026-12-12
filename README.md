@@ -2,7 +2,46 @@
 
 LinTune manages Linux workstations and servers in the way that Microsoft Intune manages Windows: people, devices, applications, configuration, patching and assurance from one console. It is built for Ubuntu (workstations on 26.04 LTS, servers on 24.04 LTS moving to 26.04) and needs no vendor subscription.
 
+![The LinTune console: people, their groups and administrative accounts](docs/images/console-people.png)
+
 The design is set out in full in the [LinTune Design Specification, version 0.9](docs/design/LinTune-Design-Specification-v0.9.md), which is also available as an [OpenDocument file](docs/design/LinTune%20Design%20Specification%20v0.9.odt). This repository is building that design phase by phase, in the order the specification gives. [docs/STATUS.md](docs/STATUS.md) states exactly what is built today and what is not, and should be read before relying on any part of it.
+
+## What it does today
+
+Version 0.4.0 covers the specification's foundations, the adoption and operation of an estate, and the first part of its identity phase. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
+
+**Building and enrolling systems.** A zero-touch build turns a bare machine into an enrolled one with an Ubuntu autoinstall file; `lintune-bootstrap` enrols an installed one with a single command, after checking the server against the root key named in its token. Systems carry an inventory, labels, an asset record and group memberships, and existing systems can be adopted in observe mode, with a discovery report of what would change.
+
+**People and access.** A directory of people, each with a username and numeric ID that are never reused. Access is given by granting user groups the system groups whose machines their members may log in to, and each system's accounts arrive in its signed manifest. Disabling, deleting and withdrawing access take effect at each system's next check-in; deleted accounts are removed after a retention period, and unused ones are disabled after ninety days.
+
+**Root for the sysadmin group alone.** Only administrative accounts (`alice-adm`, separate from `alice`) can join `sysadmin`, and only `sysadmin` can use sudo, through sudo roles that always ask for a password. Once a system has someone who can administer it, LinTune locks root, limits `su` to `sysadmin` and empties the groups that amount to root. Giving someone root needs a second administrator's approval.
+
+**SSH by security key.** Servers accept only short-lived certificates for keys held on a security key such as a YubiKey, for `sysadmin`, with the key's PIN and a touch at every login. Administrators collect a certificate each working day from the self-service portal.
+
+**The self-service portal.** People set up their sign-in with a one-time enrolment code, then change or reset their own password with their authenticator or a recovery code. Administrators keep their keys and certificates there.
+
+**Operating LinTune.** Alerts by email, Matrix or signed webhook; Prometheus metrics and a Nagios check; encrypted daily backups and a monthly restore drill that proves they can be used; an audit record whose hash chain anyone can verify.
+
+The console and the portal each offer light, dark and VT100 terminal themes.
+
+## Screenshots
+
+The screenshots show invented demonstration data.
+
+| | |
+|:-:|:-:|
+| ![Overview of the estate](docs/images/console-overview.png) | ![Systems with their presence](docs/images/console-systems.png) |
+| The overview | Systems, with presence and class |
+| ![A person's page](docs/images/console-person.png) | ![User groups and grants](docs/images/console-access.png) |
+| A person, their groups and administrative account | User groups and every grant |
+| ![The sysadmin group](docs/images/console-sysadmin.png) | ![Sudo roles](docs/images/console-sudo-roles.png) |
+| `sysadmin`, the only group that may become root | Sudo roles, always with a password |
+| ![Approvals](docs/images/console-approvals.png) | ![Alerts](docs/images/console-alerts.png) |
+| Approvals: root needs two administrators | Alerts, including privilege LinTune did not grant |
+| ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |
+| The self-service portal for an administrator | Portal sign-in |
+| ![Dark theme](docs/images/console-people-dark.png) | ![VT100 theme](docs/images/console-overview-vt100.png) |
+| The dark theme | The VT100 terminal theme |
 
 ## How it works
 
@@ -10,21 +49,25 @@ Every managed system runs a small agent in two halves. The fetcher runs without 
 
 Manifests are signed by a separate signing service, not by the web application. The web application can ask for a signature but holds no key, and the signing service checks every request on its own account and writes every signature to a hash-chained log. The root keys that stand behind it are kept offline, split among the members of the sysadmin group by Shamir's scheme, with a successor root held at a different site so that the loss of one root does not strand the estate.
 
-The server is PHP on Apache with MySQL, and Valkey (the open-source continuation of Redis, packaged in Ubuntu's main component) for short-lived state. The agent and the key tools are Go with no dependencies outside the standard library.
+The server is PHP on Apache with MySQL, and Valkey (the open-source continuation of Redis, packaged in Ubuntu's main component) for short-lived state. It runs as three Apache instances under separate accounts: the agent API, the console, and the self-service portal, which may face the internet and holds the least. The agent, the signing service and the key tools are Go, depending only on the standard library and the Go project's own `golang.org/x/crypto` for SSH.
+
+Identity reaches systems as signed resources of five kinds (groups, accounts, sudo roles, the root policy and the SSH policy) whose rules are written once, in `core/resources`, and enforced both by the signing service before it signs and by the agent before it applies.
 
 ## Layout
 
 | Path | Contents | Licence |
 |:-----|:---------|:--------|
 | `core/protocol` | Signed envelopes, manifests, key certificates, trust statements and their verification | Apache-2.0 |
+| `core/resources` | The resource kinds and the rules that both signer and agent enforce | Apache-2.0 |
 | `core/shamir` | Secret sharing over GF(2⁸) for the root key ceremony | Apache-2.0 |
 | `core/pki` | The transport certificate authority, server and agent certificates | Apache-2.0 |
 | `core/agent`, `core/cmd/lintune-agent`, `core/cmd/lintune` | The agent and its local command | Apache-2.0 |
-| `core/signer`, `core/cmd/lintune-signer` | The signing service | AGPL-3.0-or-later |
+| `core/signer`, `core/cmd/lintune-signer` | The signing service, including the SSH user authority | AGPL-3.0-or-later |
 | `core/cmd/lintune-rootkey` | The offline key ceremony tool | AGPL-3.0-or-later |
-| `server` | The control plane: console, agent API, administrative API and worker | AGPL-3.0-or-later |
+| `server` | The control plane: console, self-service portal, agent API, administrative API and worker | AGPL-3.0-or-later |
 | `packaging` | Apache, MySQL and systemd configuration | AGPL-3.0-or-later |
-| `docs` | Specification, protocol, threat model, installation and status | Apache-2.0 |
+| `docs` | Specification, protocol, threat model, installation, status and screenshots | Apache-2.0 |
+| `tests/e2e`, `tools/screenshots` | The end-to-end test, and the scripts that make the screenshots from it | AGPL-3.0-or-later |
 
 The agent and protocol are under the Apache licence so that anyone may build compatible agents and tools; the server and signing service are under the AGPL so that improvements to a hosted LinTune are shared. See [LICENSE](LICENSE).
 
@@ -35,7 +78,7 @@ cd core && go vet ./... && go test ./... && go build -trimpath -o ../bin/ ./cmd/
 cd server && composer install && vendor/bin/phpunit
 ```
 
-`packaging/deb/build.sh` builds reproducible Debian packages and `packaging/deb/publish-repo.sh` publishes them as a signed apt repository. [docs/install.md](docs/install.md) describes a complete installation, including the key ceremony and zero-touch builds, and [tests/e2e](tests/e2e) holds the end-to-end test that builds the packages, installs the server from them, and installs and enrols a real agent from the repository.
+`packaging/deb/build.sh` builds reproducible Debian packages and `packaging/deb/publish-repo.sh` publishes them as a signed apt repository. [docs/install.md](docs/install.md) describes a complete installation, including the key ceremony and zero-touch builds, and [tests/e2e](tests/e2e) holds the end-to-end test that builds the packages, installs the server from them, installs and enrols a real agent from the repository, gives the machine managed accounts, sudo and SSH through the console and the portal, and then attacks what it has built. It needs root and changes the machine it runs on, so run it only on a throwaway machine or container. After it, `tools/screenshots/seed.php` and `capture.py` remake the screenshots.
 
 ## Compatibility
 

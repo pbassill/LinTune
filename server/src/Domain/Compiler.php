@@ -12,11 +12,10 @@ use PDO;
 
 /**
  * Compiles and signs a manifest for each active system whose desired state
- * has moved on, or whose current manifest is close to expiry. In this release
- * manifests carry no resources: they prove the signing path end to end and
- * keep each agent's anti-replay counter moving. Policy content arrives with
- * the approval workflow (phase 7 of the specification) and the signer refuses
- * resources until then.
+ * has moved on, or whose current manifest is close to expiry. Manifests carry
+ * the system's identity resources (see Identity); other policy content
+ * arrives with the approval workflow of phase 7 of the specification, and the
+ * signing service refuses any other kind of resource until then.
  */
 final class Compiler
 {
@@ -32,13 +31,15 @@ final class Compiler
     public function run(int $limit = 500): int
     {
         $now = Util::now();
-        $st = $this->db->prepare("SELECT s.id, s.desired_generation, s.mode, t.slug AS tenant_slug,
+        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, t.slug AS tenant_slug,
                                          (SELECT MAX(m.generation) FROM manifests m WHERE m.system_id = s.id) AS latest,
                                          (SELECT m.not_after FROM manifests m WHERE m.system_id = s.id ORDER BY m.generation DESC LIMIT 1) AS latest_not_after
                                   FROM systems s JOIN tenants t ON t.id = s.tenant_id
                                   WHERE s.status = 'active' LIMIT " . max(1, min($limit, 5000)));
         $st->execute();
         $signed = 0;
+        $tenants = [];
+        $cas = null;
         foreach ($st->fetchAll() as $s) {
             $latest = (int) ($s['latest'] ?? 0);
             $desired = (int) $s['desired_generation'];
@@ -51,13 +52,21 @@ final class Compiler
             } else {
                 continue;
             }
-            $this->signOne($s['id'], $s['tenant_slug'], $gen, $s['mode']);
+            $resources = [];
+            if ($s['mode'] !== 'observe') {
+                if ($cas === null) {
+                    $cas = (array) ($this->signer->trust()['ssh_user_cas'] ?? []);
+                }
+                $tenants[$s['tenant_id']] ??= Identity::load($this->db, $s['tenant_id'], isset($cas[$s['tenant_slug']]) ? (string) $cas[$s['tenant_slug']] : null);
+                [$resources] = Identity::build($tenants[$s['tenant_id']], Identity::systemGroupsOf($this->db, $s['tenant_id'], $s['id'], $s['class']));
+            }
+            $this->signOne($s['id'], $s['tenant_slug'], $gen, $s['mode'], $resources);
             $signed++;
         }
         return $signed;
     }
 
-    public function signOne(string $systemId, string $tenant, int $generation, string $mode = 'enforce'): void
+    public function signOne(string $systemId, string $tenant, int $generation, string $mode = 'enforce', array $resources = []): void
     {
         $now = Util::now();
         $manifest = [
@@ -67,7 +76,7 @@ final class Compiler
             'generation' => $generation,
             'issued_at' => $now->format('Y-m-d\TH:i:s\Z'),
             'not_after' => $now->modify('+' . self::LIFETIME_DAYS . ' days')->format('Y-m-d\TH:i:s\Z'),
-            'resources' => [],
+            'resources' => $resources,
         ];
         if ($mode === 'observe') {
             // The agent changes nothing while observing; it only reports.
@@ -90,9 +99,10 @@ final class Compiler
         Valkey::instance()->setex('gen:' . $systemId, 60, (string) $generation);
     }
 
-    /** Housekeeping: expired console sessions. */
+    /** Housekeeping: expired console and portal sessions. */
     public function tidy(): void
     {
         $this->db->prepare('DELETE FROM admin_sessions WHERE expires_at < ?')->execute([Util::sql()]);
+        $this->db->prepare('DELETE FROM portal_sessions WHERE expires_at < ?')->execute([Util::sql()]);
     }
 }

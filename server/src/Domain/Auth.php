@@ -202,8 +202,9 @@ final class Auth
 
     /** Roles and what each may do in this release. */
     public const PERMISSIONS = [
-        'global_admin'  => ['view', 'systems.manage', 'tokens.manage', 'groups.manage', 'admins.manage', 'audit.view'],
+        'global_admin'  => ['view', 'systems.manage', 'tokens.manage', 'groups.manage', 'admins.manage', 'audit.view', 'users.manage', 'access.manage', 'access.approve'],
         'systems_admin' => ['view', 'systems.manage', 'tokens.manage', 'groups.manage'],
+        'user_admin'    => ['view', 'users.manage'],
         'auditor'       => ['view', 'audit.view'],
     ];
 

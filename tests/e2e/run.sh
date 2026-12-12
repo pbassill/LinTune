@@ -4,17 +4,18 @@
 # End-to-end test of LinTune, from source to an enrolled, managed system, on
 # one throwaway Ubuntu machine or container. It builds the Debian packages,
 # publishes a signed repository, installs the server and signing service from
-# the packages, runs the key ceremony, runs the agent API and console as two
-# Apache instances under separate accounts, drives the console as a browser
-# would, installs the agent from the repository with lintune-bootstrap, and
-# then attacks what it has built.
+# the packages, runs the key ceremony, runs the agent API, console and
+# self-service portal as three Apache instances under separate accounts,
+# drives the console and the portal as a browser would, installs the agent
+# from the repository with lintune-bootstrap, gives the machine managed
+# accounts, sudo and SSH, and then attacks what it has built.
 #
 # It needs root, and it removes any existing LinTune installation, database
 # and configuration, so never run it on a machine that matters.
 #
 # Requires: apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring
 #           mysql-server valkey-server golang-go apt-utils gnupg python3-yaml
-#           jq curl openssl git
+#           jq curl openssl git openssh-client openssh-server sudo
 # Usage:    sudo tests/e2e/run.sh
 
 set -euo pipefail
@@ -29,14 +30,19 @@ q() { mysql -uroot -N lintune -e "$1"; }
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 2; }
 
 echo "== clean slate"
-for i in lintune-agent lintune-console; do APACHE_CONFDIR=/etc/apache2-$i apache2ctl stop >/dev/null 2>&1 || true; done
+for i in lintune-agent lintune-console lintune-portal; do APACHE_CONFDIR=/etc/apache2-$i apache2ctl stop >/dev/null 2>&1 || true; done
 apache2ctl stop >/dev/null 2>&1 || true
 pkill -f lintune-signer 2>/dev/null || true; pkill -f smtp_sink.py 2>/dev/null || true
 valkey-cli -s /run/valkey/valkey-server.sock shutdown nosave >/dev/null 2>&1 || true
 dpkg --purge lintune-agent lintune-server lintune-signer lintune-keytools >/dev/null 2>&1 || true
 rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /etc/apache2-lintune-* /var/log/apache2-lintune-* \
        /etc/apt/sources.list.d/lintune.sources /etc/apt/apt.conf.d/60lintune /usr/share/keyrings/lintune-archive-keyring.gpg
-rm -f /etc/apache2/sites-enabled/lintune-* /etc/apache2/sites-available/lintune-*; sed -i '/^Listen 844[34]$/d' /etc/apache2/ports.conf
+rm -f /etc/apache2/sites-enabled/lintune-* /etc/apache2/sites-available/lintune-*; sed -i '/^Listen 844[345]$/d' /etc/apache2/ports.conf
+# Accounts and privilege a previous run gave this machine.
+for u in alice bob bob-adm; do userdel -r "$u" >/dev/null 2>&1 || true; done
+for g in engineers sysadmin; do groupdel "$g" >/dev/null 2>&1 || true; done
+rm -f /etc/sudoers.d/lintune-* /etc/ssh/sshd_config.d/10-lintune.conf /etc/ssh/lintune_user_ca.pub /etc/polkit-1/rules.d/49-lintune-admin.rules
+rm -rf /etc/ssh/lintune_principals /home/alice; sed -i '/# LinTune$/d' /etc/pam.d/su
 mkdir -p "$W"; chmod 755 "$W"
 
 echo "== build packages"
@@ -54,8 +60,9 @@ expect "repository release is signed" "gpgv --keyring /var/lib/lintune/repo/lint
 
 echo "== install server packages"
 dpkg -i "$W"/dist/lintune-server_*.deb "$W"/dist/lintune-signer_*.deb "$W"/dist/lintune-keytools_*.deb >/dev/null
-expect "accounts created for each part" "id lintune-console && id lintune-agentapi && id lintune-worker && id lintune-signer"
+expect "accounts created for each part" "id lintune-console && id lintune-agentapi && id lintune-worker && id lintune-signer && id lintune-portal"
 expect "console cannot ask the signer for anything" "! id -nG lintune-console | grep -qw lintune-signclients"
+expect "nor can the portal" "! id -nG lintune-portal | grep -qw lintune-signclients"
 expect "agent API and worker can" "id -nG lintune-agentapi | grep -qw lintune-signclients && id -nG lintune-worker | grep -qw lintune-signclients"
 
 echo "== services"
@@ -76,6 +83,7 @@ $RK endorse -roots ceremony/roots.json -root active -online-pub "$PUB" -tenant a
 expect "endorsement refused with too few shares" \
     "! $RK endorse -roots ceremony/roots.json -root active -online-pub $PUB -tenant acme -days 90 -share ceremony/shares/active-bob.share -out $W/x.json >/dev/null 2>&1"
 $RK ca-init -out $S >/dev/null
+expect "the SSH user authority is created" "$RK ssh-ca-init -out $S/ssh-user-ca-acme.key | grep -q 'SSH user certificate authority: ssh-ed25519 '"
 $RK server-cert -ca-cert $S/ca.pem -ca-key $S/ca.key -name localhost -out tls >/dev/null
 $RK trust-statement -roots ceremony/roots.json -ca-cert $S/ca.pem -name localhost \
     -share ceremony/shares/active-bob.share -share ceremony/shares/active-alice.share -out $S/trust.json >/dev/null
@@ -87,52 +95,63 @@ cat > $S/signer.json <<JSON
 {"socket": "/run/lintune/signer.sock", "socket_group": "lintune-signclients", "roots": "$S/roots.json",
  "trust_statement": "$S/trust.json", "ca_cert": "$S/ca.pem", "ca_key": "$S/ca.key",
  "log": "/var/lib/lintune-signer/signing.log", "client_cert_days": 30,
- "tenants": {"acme": {"online_key": "$S/online-acme.key", "keycert": "$S/keycert-acme.json"}}}
+ "tenants": {"acme": {"online_key": "$S/online-acme.key", "keycert": "$S/keycert-acme.json", "ssh_user_ca": "$S/ssh-user-ca-acme.key"}}}
 JSON
 chown -R lintune-signer:lintune-signclients $S; chmod 0600 $S/*.key
 install -d -m 0750 -o lintune-signer -g lintune-signclients /run/lintune
 runuser -u lintune-signer -g lintune-signclients -- /usr/sbin/lintune-signer -config $S/signer.json > signer.out 2>&1 &
 sleep 1; expect "signer listening, socket only for its clients" "[ \"\$(stat -c '%a %G' /run/lintune/signer.sock)\" = '660 lintune-signclients' ]"
 expect "console account cannot reach the signer" "! runuser -u lintune-console -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/log/head >/dev/null 2>&1"
+expect "portal account cannot reach the signer" "! runuser -u lintune-portal -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/log/head >/dev/null 2>&1"
+expect "the signer publishes the SSH user authority" "runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/trust | jq -e '.ssh_user_cas.acme | startswith(\"ssh-ed25519 \")' >/dev/null"
 
 echo "== database and configuration"
-mysql -uroot -e "DROP DATABASE IF EXISTS lintune; DROP USER IF EXISTS 'lintune_migrate'@'localhost', 'lintune_console'@'localhost', 'lintune_agent'@'localhost', 'lintune_worker'@'localhost';"
-declare -A PW; for f in migrate console agent worker; do PW[$f]=$(openssl rand -hex 24); done
-sed -e "s/@MIGRATE_PASSWORD@/${PW[migrate]}/" -e "s/@CONSOLE_PASSWORD@/${PW[console]}/" -e "s/@AGENT_PASSWORD@/${PW[agent]}/" -e "s/@WORKER_PASSWORD@/${PW[worker]}/" \
+mysql -uroot -e "DROP DATABASE IF EXISTS lintune; DROP USER IF EXISTS 'lintune_migrate'@'localhost', 'lintune_console'@'localhost', 'lintune_agent'@'localhost', 'lintune_worker'@'localhost', 'lintune_portal'@'localhost';"
+declare -A PW; for f in migrate console agent worker portal; do PW[$f]=$(openssl rand -hex 24); done
+sed -e "s/@MIGRATE_PASSWORD@/${PW[migrate]}/" -e "s/@CONSOLE_PASSWORD@/${PW[console]}/" -e "s/@AGENT_PASSWORD@/${PW[agent]}/" -e "s/@WORKER_PASSWORD@/${PW[worker]}/" -e "s/@PORTAL_PASSWORD@/${PW[portal]}/" \
     /usr/share/lintune/mysql/grants.sql.in | mysql -uroot
 cp /usr/share/lintune/config/*.php /etc/lintune/
 sed -i -e "s#'https://lintune.example.org:8443'#'https://localhost:8444'#" -e "s#'https://agent.lintune.example.org'#'https://localhost:8443'#" \
        -e "s#'default_tenant' => ''#'default_tenant' => 'acme'#" -e "s#'root_fingerprint' => ''#'root_fingerprint' => '$FP'#" /etc/lintune/common.php
-for f in console agent worker admin; do
+for f in console agent worker portal admin; do
     db=$f; [ $f = admin ] && db=migrate
     sed -i "s#'password' => ''#'password' => '${PW[$db]}'#" /etc/lintune/$f.php
 done
 sed -i "s#'secret_box_key' => ''#'secret_box_key' => '$(php -r 'echo base64_encode(random_bytes(32));')'#" /etc/lintune/console.php
+sed -i "s#'secret_box_key' => ''#'secret_box_key' => '$(php -r 'echo base64_encode(random_bytes(32));')'#" /etc/lintune/portal.php
 NK=$(php -r 'echo base64_encode(random_bytes(32));')
 sed -i "s#'notify_key' => ''#'notify_key' => '$NK'#" /etc/lintune/console.php /etc/lintune/worker.php
 METRICS_TOKEN=$(openssl rand -hex 32); printf %s "$METRICS_TOKEN" > $W/metrics.token
 sed -i "s#'metrics_token_sha256' => ''#'metrics_token_sha256' => '$(printf %s "$METRICS_TOKEN" | sha256sum | cut -d' ' -f1)'#" /etc/lintune/console.php
 sed -i "s#'notifications' => \['from' => '', 'smtp_host' => '127.0.0.1', 'smtp_port' => 25\]#'notifications' => ['from' => 'lintune@example.org', 'smtp_host' => '127.0.0.1', 'smtp_port' => 2525]#" /etc/lintune/common.php
 chown root:lintune-console /etc/lintune/console.php; chown root:lintune-agentapi /etc/lintune/agent.php; chown root:lintune-worker /etc/lintune/worker.php
-chmod 0640 /etc/lintune/console.php /etc/lintune/agent.php /etc/lintune/worker.php; chmod 0600 /etc/lintune/admin.php
+chown root:lintune-portal /etc/lintune/portal.php
+chmod 0640 /etc/lintune/console.php /etc/lintune/agent.php /etc/lintune/worker.php /etc/lintune/portal.php; chmod 0600 /etc/lintune/admin.php
 expect "the agent API account cannot read the console's credentials" "! runuser -u lintune-agentapi -- cat /etc/lintune/console.php >/dev/null 2>&1"
 expect "the console account cannot read the agent API's credentials" "! runuser -u lintune-console -- cat /etc/lintune/agent.php >/dev/null 2>&1"
+expect "the portal account cannot read the console's credentials" "! runuser -u lintune-portal -- cat /etc/lintune/console.php >/dev/null 2>&1"
 SRV=/usr/share/lintune/server
 php $SRV/bin/lintune-migrate >/dev/null
 mysql -uroot < /usr/share/lintune/mysql/grants-app.sql
 expect "audit record is append-only for the console account" "! mysql -ulintune_console -p${PW[console]} lintune -e 'DELETE FROM audit_log' 2>/dev/null"
+expect "the portal account cannot read administrators" "! mysql -ulintune_portal -p${PW[portal]} lintune -e 'SELECT * FROM admins' 2>/dev/null"
+expect "the portal account cannot change grants" "! mysql -ulintune_portal -p${PW[portal]} lintune -e 'DELETE FROM grants' 2>/dev/null"
+expect "the portal account cannot read the systems' facts" "! mysql -ulintune_portal -p${PW[portal]} lintune -e 'SELECT hostname FROM systems' 2>/dev/null"
 
 echo "== Apache instances"
 install -d -m 0755 /etc/lintune/tls
 cp tls/server.pem /etc/lintune/tls/agent.pem; cp tls/server.pem /etc/lintune/tls/console.pem
 cp tls/server.key /etc/lintune/tls/agent.key; cp tls/server.key /etc/lintune/tls/console.key; chmod 0600 /etc/lintune/tls/*.key
+cp tls/server.pem /etc/lintune/tls/portal.pem; cp tls/server.key /etc/lintune/tls/portal.key; chmod 0600 /etc/lintune/tls/portal.key
 cp $S/ca.pem /etc/lintune/ca.pem
-LINTUNE_AGENT_PORT=8443 LINTUNE_CONSOLE_PORT=8444 /usr/share/lintune/apache/setup-instances.sh >/dev/null
+LINTUNE_AGENT_PORT=8443 LINTUNE_CONSOLE_PORT=8444 LINTUNE_PORTAL_PORT=8445 /usr/share/lintune/apache/setup-instances.sh >/dev/null
 sed -i 's/ServerName agent.lintune.example.org/ServerName localhost/' /etc/apache2-lintune-agent/sites-available/lintune-agent.conf
 sed -i 's/ServerName lintune.example.org/ServerName localhost/' /etc/apache2-lintune-console/sites-available/lintune-console.conf
-for i in lintune-agent lintune-console; do APACHE_CONFDIR=/etc/apache2-$i apache2ctl start; done; sleep 1
+sed -i 's/ServerName portal.lintune.example.org/ServerName localhost/' /etc/apache2-lintune-portal/sites-available/lintune-portal.conf
+for i in lintune-agent lintune-console lintune-portal; do APACHE_CONFDIR=/etc/apache2-$i apache2ctl start; done; sleep 1
 expect "agent API runs as its own account" "ps -o user:32= -C apache2 | sort -u | grep -qx lintune-agentapi"
 expect "console runs as its own account" "ps -o user:32= -C apache2 | sort -u | grep -qx lintune-console"
+expect "portal runs as its own account" "ps -o user:32= -C apache2 | sort -u | grep -qx lintune-portal"
 expect "repository is served" "curl -sf --cacert /etc/lintune/ca.pem https://localhost:8443/repo/dists/stable/InRelease | grep -q 'Origin: LinTune'"
 expect "PHP is not executed in the repository" "echo '<?php echo 1+1;' > /var/lib/lintune/repo/x.php && ! curl -sf --cacert /etc/lintune/ca.pem https://localhost:8443/repo/x.php | grep -qx 2; rm -f /var/lib/lintune/repo/x.php"
 worker() { runuser -u lintune-worker -- env LINTUNE_CONFIG=/etc/lintune/worker.php php $SRV/bin/lintune-worker --once >/dev/null; }
@@ -140,6 +159,7 @@ worker
 expect "health check reports every dependency, the signer through the worker" "curl -sk https://localhost:8444/api/v1/health | jq -e '.status==\"ok\" and .checks.signer' >/dev/null"
 php $SRV/bin/lintune-admin create-tenant acme "Acme Test Ltd" >/dev/null
 LINTUNE_ADMIN_PASSWORD='correct horse battery staple' php $SRV/bin/lintune-admin create-admin acme peter peter@example.org global_admin "Peter Bassill" >/dev/null
+LINTUNE_ADMIN_PASSWORD='correct horse battery staple' php $SRV/bin/lintune-admin create-admin acme dana dana@example.org global_admin "Dana Reid" >/dev/null
 
 echo "== console"
 drive setup "$W"
@@ -196,6 +216,41 @@ exit($none === null && $a !== null && $again === null && (int) $groups->fetchCol
 PHP
 expect "a registered serial links the system to its asset record and role, once" "php $W/link.php"
 
+echo "== people, grants and privilege"
+drive people "$SID" "$W"
+drive portal "$SID" "$W"
+drive approvals "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once
+GEN=$(ls /var/lib/lintune/results/result-*.json | sort | tail -1)
+expect "the signed manifest carries the identity, and the agent applies it" \
+    "jq -e '.status==\"applied\"' $GEN >/dev/null || { jq -c '.resources[] | select(.outcome != \"unchanged\" and .outcome != \"changed\")' $GEN; getent group sysadmin 64999 bob-adm 60000; getent passwd bob-adm 60000; false; }"
+expect "people's accounts are made with their own IDs" "[ \"\$(getent passwd alice | cut -d: -f3,7)\" = 20001:/bin/bash ] && [ \"\$(getent passwd bob-adm | cut -d: -f3)\" = 60000 ]"
+expect "an everyday account is in its user group and never in sysadmin" "id -nG alice | grep -qw engineers && ! id -nG alice | grep -qw sysadmin"
+expect "the administrative account is in sysadmin, ID 64999" "id -nG bob-adm | grep -qw sysadmin && [ \"\$(getent group sysadmin | cut -d: -f3)\" = 64999 ]"
+expect "the password set in the portal reached the system, as SHA-512 crypt" "getent shadow alice | cut -d: -f2 | grep -q '^\\\$6\\\$rounds='"
+expect "the sudo role is installed and passes visudo" "visudo -cf /etc/sudoers.d/lintune-full >/dev/null && grep -q '^%sysadmin ALL=(ALL:ALL) ALL' /etc/sudoers.d/lintune-full && ! grep -q NOPASSWD /etc/sudoers.d/lintune-full"
+expect "sudo is granted to bob-adm and not to alice" "sudo -l -U bob-adm | grep -q '(ALL : ALL) ALL' && ! sudo -l -U alice 2>/dev/null | grep -q '(ALL'"
+expect "root's password is locked" "passwd -S root | awk '{print \$2}' | grep -qx L"
+expect "su is limited to sysadmin" "grep -Eq '^auth +required +pam_wheel.so group=sysadmin # LinTune$' /etc/pam.d/su"
+expect "nobody else is left in the root-equivalent groups" "[ -z \"\$(getent group sudo | cut -d: -f4)\" ]"
+if [ -f /etc/ssh/sshd_config ]; then
+expect "sshd accepts only certificates for security keys, for sysadmin" "sshd -T 2>/dev/null | grep -qx 'authorizedkeysfile none' && sshd -T | grep -qx 'passwordauthentication no' && sshd -T | grep -qx 'allowgroups sysadmin' && grep -q '^TrustedUserCAKeys /etc/ssh/lintune_user_ca.pub' /etc/ssh/sshd_config.d/10-lintune.conf"
+fi
+drive sshcert "$SID" "$W"
+worker
+drive collect "$SID" "$W"
+expect "the certificate names only bob-adm and requires the key's PIN and touch" \
+    "ssh-keygen -L -f $W/bob-adm-cert.pub | grep -A1 'Principals:' | grep -qx '[[:space:]]*bob-adm' && ssh-keygen -L -f $W/bob-adm-cert.pub | grep -q verify-required && ! ssh-keygen -L -f $W/bob-adm-cert.pub | grep -q port-forwarding"
+expect "the certificate is signed by the authority the systems trust" \
+    "[ \"\$(ssh-keygen -L -f $W/bob-adm-cert.pub | awk '/Signing CA/ {print \$4}')\" = \"\$(runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/trust | jq -r .ssh_user_cas.acme | ssh-keygen -lf - | awk '{print \$2}')\" ]"
+expect "the certificate lasts at most sixteen hours" \
+    "python3 -I -c \"import re,subprocess,datetime as d;o=subprocess.check_output(['ssh-keygen','-L','-f','$W/bob-adm-cert.pub']).decode();a,b=re.search(r'Valid: from (\S+) to (\S+)',o).groups();f=d.datetime.fromisoformat;raise SystemExit(0 if (f(b)-f(a)).total_seconds()<=16*3600+300 else 1)\""
+q "UPDATE users SET status='deleted', deleted_at = UTC_TIMESTAMP() - INTERVAL 40 DAY WHERE username='alice'"
+# The first run removes her from the directory, the second signs the manifest that says so.
+worker; worker; F; /usr/sbin/lintune-agent applier-once
+expect "after the retention period a deleted person's account is removed from the system" "! getent passwd alice >/dev/null && [ \"\$(q \"select status from users where username='alice'\")\" = removed ]"
+expect "their home directory is kept, owned by root" "[ \"\$(stat -c '%U %a' /home/alice)\" = 'root 700' ]"
+
 echo "== adopting an existing system in observe mode"
 drive observe "$SID" "$W"
 OT=$(jq -r .observe_token state.json)
@@ -217,6 +272,8 @@ echo "== alerts and notifications"
 mkdir -p "$W/agent2" "$W/agent3"
 LINTUNE_ROOT=$W/agent2 LINTUNE_TOKEN="$TOKEN" /usr/sbin/lintune-agent enrol >/dev/null
 worker
+# Mail to people, queued while no relay was listening, is held back until the alert tests are done.
+q "UPDATE mail_outbox SET next_at = UTC_TIMESTAMP() + INTERVAL 1 DAY WHERE status = 'queued'"
 python3 -I "$REPO/tests/e2e/smtp_sink.py" $W/mail 2525 & SINK=$!
 sleep 0.5
 drive alerts "$SID" "$W"
@@ -227,6 +284,9 @@ worker
 expect "an unacknowledged alert escalates once" "sleep 1; grep -l 'Unacknowledged after 5 minutes' $W/mail/*.eml | xargs grep -l 'X-Rcpt: <duty-manager@example.org>' >/dev/null"
 N=$(ls $W/mail | wc -l); worker; sleep 1
 expect "nothing is sent twice" "[ \"\$(ls $W/mail | wc -l)\" = $N ]"
+# Mail to people waits while the relay is away and is sent when it is back.
+q "UPDATE mail_outbox SET next_at = NULL"; worker; sleep 1
+expect "a person is told when their password changes" "grep -l 'Subject: Your password was changed' $W/mail/*.eml | xargs grep -l 'X-Rcpt: <alice@example.org>' >/dev/null"
 drive acknowledge "$SID" "$W"
 kill $SINK 2>/dev/null || true
 
@@ -263,15 +323,16 @@ cp /var/lib/lintune/spool/manifest.json good.json
 python3 - /var/lib/lintune/spool/manifest.json <<'PY'
 import base64, json, sys
 sm = json.load(open(sys.argv[1])); m = json.loads(base64.b64decode(sm['manifest']['payload']))
-m['generation'] = 2; m['resources'] = [{'kind': 'package', 'id': 'evil', 'spec': {'name': 'netcat-openbsd'}}]
+m['generation'] += 1; m['resources'] = [{'kind': 'package', 'id': 'evil', 'spec': {'name': 'netcat-openbsd'}}]
+open(sys.argv[1] + '.gen', 'w').write('%020d' % m['generation'])
 sm['manifest']['payload'] = base64.b64encode(json.dumps(m).encode()).decode()
 json.dump(sm, open(sys.argv[1], 'w'))
 PY
 /usr/sbin/lintune-agent applier-once 2>/dev/null || true
 expect "applier refuses a tampered manifest and says so" \
-    "[ ! -f /var/lib/lintune/results/result-00000000000000000002.json ] && jq -e '.last_rejection | test(\"signature\")' /var/lib/lintune/results/applier-status.json >/dev/null"
-cp good.json /var/lib/lintune/spool/manifest.json
-expect "signer refuses a manifest carrying resources" \
+    "[ ! -f /var/lib/lintune/results/result-\$(cat /var/lib/lintune/spool/manifest.json.gen).json ] && jq -e '.last_rejection | test(\"signature\")' /var/lib/lintune/results/applier-status.json >/dev/null"
+cp good.json /var/lib/lintune/spool/manifest.json; rm -f /var/lib/lintune/spool/manifest.json.gen
+expect "signer refuses a resource of a kind it does not know" \
     "runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock -X POST http://s/v1/manifest -d '{\"manifest\":{\"type\":\"lintune.manifest.v1\",\"tenant\":\"acme\",\"system_id\":\"$SID\",\"generation\":9,\"issued_at\":\"$(date -u +%FT%TZ)\",\"not_after\":\"$(date -u -d '+1 day' +%FT%TZ)\",\"resources\":[{\"kind\":\"package\",\"id\":\"x\",\"spec\":{}}]}}' | grep -qi resource"
 expect "spent token is refused" "! LINTUNE_ROOT=$W/agent3 LINTUNE_TOKEN='$TOKEN' /usr/sbin/lintune-agent enrol >/dev/null 2>&1"
 echo "$TOKEN" > $W/loose.token; chmod 0644 $W/loose.token

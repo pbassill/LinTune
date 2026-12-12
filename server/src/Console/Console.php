@@ -29,6 +29,8 @@ use PDO;
 /** The administrator console. */
 final class Console
 {
+    use IdentityPages;
+
     private const PRE_COOKIE = '__Host-lintune_pre';
 
     /** Fixed confirmation messages, chosen by key so nothing from the URL is echoed. */
@@ -117,6 +119,7 @@ final class Console
         $r->add('POST', '/asset-register/import', fn() => $this->importAssets());
         $r->add('POST', '/asset-register/{id}/delete', fn($q, $p) => $this->deleteAsset($p['id']));
         $r->add('POST', '/systems/{id}/labels', fn($q, $p) => $this->systemLabels($p['id']));
+        $this->identityRoutes($r);
         $r->add('GET', '/profile', fn() => $this->profile());
         $r->add('POST', '/profile/theme', fn() => $this->saveTheme());
         $r->add('POST', '/profile/password', fn() => $this->changePassword());
@@ -133,7 +136,8 @@ final class Console
         return new Response(View::render($template, $vars + [
             'alertCounts' => $alerts,
             'title' => $title, 'nav' => $nav, 'auth' => $this->auth, 'admin' => $this->auth->admin,
-            'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? null,
+            'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? self::IDENTITY_MESSAGES[$m] ?? null,
+            'pendingApprovals' => $this->auth->fullyAuthenticated() ? $this->access()->pendingCount() : 0,
         ]));
     }
 

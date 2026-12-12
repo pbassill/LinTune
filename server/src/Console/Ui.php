@@ -67,9 +67,23 @@ final class Ui
 
     public static function action(string $a): string
     {
-        $danger = ['system.retired', 'auth.locked', 'token.revoked', 'group.deleted', 'admin.mfa_reset'];
-        $warn = ['auth.password_failed', 'auth.code_failed'];
+        $danger = ['system.retired', 'auth.locked', 'token.revoked', 'group.deleted', 'admin.mfa_reset', 'user.deleted', 'user.removed',
+                   'user.admin_account_revoked', 'grant.revoked', 'portal.locked', 'approval.rejected'];
+        $warn = ['auth.password_failed', 'auth.code_failed', 'portal.password_failed', 'portal.code_failed', 'portal.enrolment_failed', 'user.disabled',
+                 'user.enrolment_reset', 'approval.requested', 'portal.recovery_code_used'];
         $cls = in_array($a, $danger, true) ? 'text-bg-danger' : (in_array($a, $warn, true) ? 'text-bg-warning' : 'text-bg-secondary');
         return '<span class="badge lt-badge font-monospace ' . $cls . '">' . e($a) . '</span>';
+    }
+
+    public static function userStatus(string $status): string
+    {
+        [$cls, $icon] = match ($status) {
+            'active' => ['text-bg-success', 'fa-check'],
+            'staged' => ['text-bg-info', 'fa-hourglass-half'],
+            'disabled' => ['text-bg-warning', 'fa-ban'],
+            'deleted' => ['text-bg-danger', 'fa-trash'],
+            default => ['text-bg-dark', 'fa-box-archive'],
+        };
+        return '<span class="badge lt-badge ' . $cls . '"><i class="fa-solid ' . $icon . ' me-1" aria-hidden="true"></i>' . e(\LinTune\Domain\Directory::STATUSES[$status] ?? $status) . '</span>';
     }
 }

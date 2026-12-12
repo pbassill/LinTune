@@ -26,6 +26,9 @@ final class Events
         'backup.stale' => 'No recent backup',
         'drill.failed' => 'The latest restore drill failed',
         'drill.stale' => 'No recent successful restore drill',
+        'identity.foreign_privilege' => 'A system has privilege that LinTune did not grant',
+        'identity.unmanaged_accounts' => 'A system has login accounts that LinTune does not manage',
+        'identity.no_admin' => 'Root and SSH are still open on a system, as nobody can administer it yet',
         'test' => 'Test notification',
     ];
     public const SEVERITIES = ['info' => 0, 'warning' => 1, 'critical' => 2];

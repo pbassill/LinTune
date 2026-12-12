@@ -61,7 +61,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring mysql-server valkey-server jq apt-utils gnupg python3-yaml curl
+          sudo apt-get install -y --no-install-recommends apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring mysql-server valkey-server jq apt-utils gnupg python3-yaml curl openssh-client openssh-server
           sudo systemctl stop apache2 valkey-server || true
           sudo systemctl start mysql
       - name: End-to-end test

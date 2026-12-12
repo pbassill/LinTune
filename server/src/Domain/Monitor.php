@@ -35,6 +35,7 @@ final class Monitor
     {
         $tenants = $this->db->query('SELECT id, slug FROM tenants')->fetchAll(PDO::FETCH_KEY_PAIR);
         $m = ['signer' => false, 'keycerts' => []];
+        $cas = [];
 
         // The signing service: reachable, how quickly, and its key certificates.
         $t0 = microtime(true);
@@ -44,6 +45,7 @@ final class Monitor
             $m['signing_log_entries'] = (int) ($head['count'] ?? 0);
             $m['signer_latency_seconds'] = round(microtime(true) - $t0, 4);
             $trust = $this->signer->trust();
+            $cas = (array) ($trust['ssh_user_cas'] ?? []);
             foreach ((array) ($trust['keycerts'] ?? []) as $slug => $env) {
                 $kc = json_decode((string) base64_decode((string) ($env['payload'] ?? ''), true), true);
                 if (is_array($kc) && isset($kc['not_after'])) {
@@ -68,6 +70,14 @@ final class Monitor
             $this->pendingSystems($tid);
             $this->refusals($tid);
             $this->keycert($tid, $slug, $m['keycerts'][$slug] ?? null, $now, $m['signer']);
+            try {
+                $m['identity'][$slug] = (new IdentityMonitor($this->db))->run($tid, isset($cas[$slug]) ? (string) $cas[$slug] : null);
+            } catch (\Throwable $t) {
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                error_log('lintune identity checks for ' . $slug . ' failed: ' . $t->getMessage());
+            }
             // Conditions of the installation are reported to every tenant.
             $this->condition($tid, 'audit.chain_broken', $audit === false, 'critical', 'The audit record no longer verifies: an entry has been changed or removed outside LinTune.');
             $this->condition($tid, 'backup.stale', $m['backup_at'] === null || $now - $m['backup_at'] > self::BACKUP_MAX_HOURS * 3600, 'warning',

@@ -5,8 +5,11 @@ package agent
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
+	"github.com/pbassill/lintune/core/resources"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +32,11 @@ type PrivilegedFacts struct {
 	SSHKeys     []map[string]string `json:"ssh_keys"`
 	Passwords   []map[string]any    `json:"passwords"`
 	SSHD        map[string]string   `json:"sshd,omitempty"`
+	// Members of the sysadmin group and of the groups that amount to root.
+	PrivilegedGroups map[string][]string `json:"privileged_groups"`
+	// The last login of each account in LinTune's ranges, in UTC, so that
+	// the server can find accounts nobody uses.
+	LastLogins map[string]time.Time `json:"last_logins"`
 }
 
 // sudoRules returns the non-comment lines of the sudoers policy, by file.
@@ -188,11 +196,13 @@ func CollectPrivilegedFacts(root string, now time.Time) PrivilegedFacts {
 		root = "/"
 	}
 	return PrivilegedFacts{
-		CollectedAt: now.UTC(),
-		Sudo:        sudoRules(root),
-		SSHKeys:     sshAuthorisedKeys(root),
-		Passwords:   passwordStatus(root),
-		SSHD:        sshdSettings(),
+		CollectedAt:      now.UTC(),
+		Sudo:             sudoRules(root),
+		SSHKeys:          sshAuthorisedKeys(root),
+		Passwords:        passwordStatus(root),
+		SSHD:             sshdSettings(),
+		PrivilegedGroups: privilegedGroups(root),
+		LastLogins:       lastLogins(root),
 	}
 }
 
@@ -204,4 +214,98 @@ func (a *Applier) refreshPrivilegedFacts() {
 		return
 	}
 	_ = a.writeShared(path, CollectPrivilegedFacts(a.p.Root, a.now()))
+}
+
+// privilegedGroups lists the members of sysadmin and the root-equivalent
+// groups, from /etc/group (primary-group members appear in /etc/passwd only
+// and cannot gain privilege by it, since those groups are not anyone's
+// primary group on Ubuntu).
+func privilegedGroups(root string) map[string][]string {
+	out := map[string][]string{}
+	want := map[string]bool{resources.Sysadmin: true}
+	for _, g := range resources.RootEquivalentGroups {
+		want[g] = true
+	}
+	b, err := os.ReadFile(filepath.Join(root, "etc/group"))
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Split(line, ":")
+		if len(f) < 4 || !want[f[0]] {
+			continue
+		}
+		members := []string{}
+		for _, m := range strings.Split(f[3], ",") {
+			if m = strings.TrimSpace(m); m != "" {
+				members = append(members, m)
+			}
+		}
+		out[f[0]] = members
+	}
+	return out
+}
+
+// lastlogRecord is the size of one record of the classic lastlog file:
+// a 32-bit time, a 32-byte line and a 256-byte host.
+const lastlogRecord = 4 + 32 + 256
+
+// lastLogins reads the last login time of the accounts in LinTune's ranges.
+// Ubuntu 24.04 keeps them in /var/log/lastlog, indexed by user ID; 26.04
+// keeps them in lastlog2's database, which its command reads for us.
+func lastLogins(root string) map[string]time.Time {
+	out := map[string]time.Time{}
+	accounts := map[string]int{}
+	for _, a := range readAccounts(filepath.Join(root, "etc/passwd")) {
+		if a.UID >= resources.UserMin && a.UID <= resources.AdminMax {
+			accounts[a.Name] = a.UID
+		}
+	}
+	if len(accounts) == 0 {
+		return out
+	}
+	if f, err := os.Open(filepath.Join(root, "var/log/lastlog")); err == nil {
+		buf := make([]byte, 4)
+		for name, uid := range accounts {
+			if n, err := f.ReadAt(buf, int64(uid)*lastlogRecord); err == nil && n == 4 {
+				if t := binary.LittleEndian.Uint32(buf); t > 0 {
+					out[name] = time.Unix(int64(t), 0).UTC()
+				}
+			}
+		}
+		f.Close()
+	}
+	if root == "/" || root == "" {
+		if path, err := exec.LookPath("lastlog2"); err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, path)
+			cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C", "TZ=UTC"}
+			if b, err := cmd.Output(); err == nil {
+				for name, t := range parseLastlog2(string(b)) {
+					if _, ok := accounts[name]; ok && t.After(out[name]) {
+						out[name] = t
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// parseLastlog2 reads lastlog2's table: a header, then one line per account
+// whose last five fields are the time, as in "Thu Dec 11 09:14:02 +0000 2026".
+func parseLastlog2(s string) map[string]time.Time {
+	out := map[string]time.Time{}
+	for i, line := range strings.Split(s, "\n") {
+		f := strings.Fields(line)
+		if i == 0 || len(f) < 7 || strings.Contains(line, "Never logged in") {
+			continue
+		}
+		stamp := strings.Join(f[len(f)-6:], " ")
+		if t, err := time.Parse("Mon Jan _2 15:04:05 -0700 2006", stamp); err == nil {
+			out[f[0]] = t.UTC()
+		}
+	}
+	return out
 }

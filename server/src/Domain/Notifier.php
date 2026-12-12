@@ -291,13 +291,19 @@ final class Notifier
      */
     private function sendEmail(array $d): void
     {
+        self::smtp($d['target'], $d['subject'], $d['body'], 'lintune-' . $d['id']);
+    }
+
+    /** Sends one plain-text message; also used for mail to people (see Mail). */
+    public static function smtp(string $target, string $subject, string $body, string $messageId): void
+    {
         $from = (string) Config::get('notifications.from', '');
         $host = (string) Config::get('notifications.smtp_host', '127.0.0.1');
         $port = (int) Config::get('notifications.smtp_port', 25);
         if (!filter_var($from, FILTER_VALIDATE_EMAIL)) {
             throw new \RuntimeException('email is not configured: set notifications.from');
         }
-        $to = array_map('trim', explode(',', $d['target']));
+        $to = array_map('trim', explode(',', $target));
         $s = @stream_socket_client('tcp://' . $host . ':' . $port, $errno, $errstr, 15);
         if ($s === false) {
             throw new \RuntimeException('cannot reach the mail relay: ' . $errstr);
@@ -347,10 +353,10 @@ final class Notifier
                 $cmd('RCPT TO:<' . $rcpt . '>', [250, 251]);
             }
             $cmd('DATA', [354]);
-            $msg = "From: LinTune <{$from}>\r\nTo: " . implode(', ', $to) . "\r\nSubject: " . mb_encode_mimeheader($d['subject'], 'UTF-8')
-                . "\r\nDate: " . gmdate('D, d M Y H:i:s') . " +0000\r\nMessage-ID: <lintune-{$d['id']}@" . $me . ">\r\nMIME-Version: 1.0\r\n"
+            $msg = "From: LinTune <{$from}>\r\nTo: " . implode(', ', $to) . "\r\nSubject: " . mb_encode_mimeheader($subject, 'UTF-8')
+                . "\r\nDate: " . gmdate('D, d M Y H:i:s') . " +0000\r\nMessage-ID: <{$messageId}@" . $me . ">\r\nMIME-Version: 1.0\r\n"
                 . "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nAuto-Submitted: auto-generated\r\n\r\n"
-                . preg_replace('/^\./m', '..', str_replace(["\r\n", "\n"], ["\n", "\r\n"], $d['body']));
+                . preg_replace('/^\./m', '..', str_replace(["\r\n", "\n"], ["\n", "\r\n"], $body));
             $cmd($msg . "\r\n.", [250]);
             $cmd('QUIT', [221]);
         } finally {
