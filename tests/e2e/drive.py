@@ -192,7 +192,7 @@ def signin(password, secret, user='peter', key=None):
         s, h, hd = call('/mfa', {'_csrf': field(h, '_csrf'), **key.get(webauthn_options(h, 'get'), BASE)})
     else:
         s, h, hd = call('/mfa', {'_csrf': field(h, '_csrf'), 'code': fresh(secret)})
-    return s == 303
+    return s == 303 and hd.get('Location') == '/'
 
 cmd = sys.argv[1]
 if cmd == 'setup':
