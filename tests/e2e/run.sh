@@ -17,7 +17,7 @@
 #
 # Requires: apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring
 #           mysql-server valkey-server golang-go apt-utils gnupg python3-yaml
-#           jq curl openssl git openssh-client openssh-server sudo libpam-u2f libpam-pwquality
+#           jq curl openssl git openssh-client openssh-server sudo libpam-u2f libpam-pwquality cryptsetup-bin
 #           python3-cryptography perl
 # Usage:    sudo tests/e2e/run.sh
 
@@ -478,6 +478,32 @@ expect "when it ends, the setting is sent again" "[ \"\$(q \"select state from c
 unlimit; drive standardexpired "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once; F
 expect "a withdrawn standard leaves nothing behind" "[ ! -e /etc/security/pwquality.conf.d/60-lintune.conf ] && ! grep -q 'BEGIN LinTune' /etc/security/faillock.conf && ! grep -q pam_faillock /etc/pam.d/common-auth && ! nft list table inet lintune >/dev/null 2>&1"
+
+echo "== disk encryption and recovery keys in escrow"
+truncate -s 64M $W/disk.img; DISK=$(losetup -f --show $W/disk.img)
+printf 'e2e build passphrase' > $W/disk.pw; printf 'not the passphrase' > $W/wrong.pw; chmod 600 $W/disk.pw $W/wrong.pw
+cryptsetup luksFormat -q --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 $DISK $W/disk.pw
+unlimit; drive disks "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "an encrypted volume is found, waiting to be handed over" "[ \"\$(q \"select state from system_volumes where system_id='$SID' and device='$DISK'\")\" = awaiting_handover ]"
+expect "handover with the wrong passphrase is refused" "! /usr/bin/lintune disk handover $DISK --passphrase-file $W/wrong.pw 2>/dev/null"
+expect "handover gives LinTune a key slot of its own" "/usr/bin/lintune disk handover $DISK --passphrase-file $W/disk.pw | grep -q 'now holds key slot 1'"
+/usr/sbin/lintune-agent applier-once; F
+expect "a recovery key is made on the system and deposited, sealed" "[ \"\$(q \"select count(*) from disk_escrow where system_id='$SID'\")\" = 1 ] && ! q \"select sealed from disk_escrow\" | grep -Eq '[cbdefghijklnrtuv]{8}-[cbdefghijklnrtuv]{8}'"
+/usr/sbin/lintune-agent applier-once; F; worker
+expect "once the server holds it, the agent reports it in escrow" "[ \"\$(q \"select concat(state, ':', recovery_in_escrow) from system_volumes where system_id='$SID' and device='$DISK'\")\" = managed:1 ]"
+expect "the passphrase never reached the server" "! q 'select * from disk_escrow, system_volumes, disk_events' | grep -q 'e2e build passphrase'"
+unlimit; drive diskretrieve "$SID" "$W"
+drive keyapprove "$SID" "$W"
+worker
+unlimit; drive diskcollect "$SID" "$W"
+expect "the key shown opens the volume" "cryptsetup open --test-passphrase --key-file $W/recovery.key $DISK"
+q "UPDATE disk_retrievals SET rotate_at = UTC_TIMESTAMP() - INTERVAL 1 SECOND"
+worker; worker; F; /usr/sbin/lintune-agent applier-once; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "after use the key is replaced, and the one read no longer opens the volume" "[ \"\$(q \"select count(*) from disk_escrow where system_id='$SID'\")\" = 2 ] && ! cryptsetup open --test-passphrase --key-file $W/recovery.key $DISK 2>/dev/null"
+expect "the build passphrase still opens it, reported as not LinTune's" "cryptsetup open --test-passphrase --key-file $W/disk.pw $DISK && q \"select slots from system_volumes where device='$DISK'\" | grep -q '\"owner\": \"other\"'"
+unlimit; drive diskcheck "$SID" "$W"
+losetup -d $DISK
 
 echo "== adopting an existing system in observe mode"
 drive observe "$SID" "$W"
