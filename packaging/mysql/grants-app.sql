@@ -243,4 +243,24 @@ GRANT SELECT ON lintune.system_unencrypted TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.disk_events TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.disk_escrow TO 'lintune_worker'@'localhost';
 GRANT SELECT, UPDATE ON lintune.disk_retrievals TO 'lintune_worker'@'localhost';
+
+-- Added by migration 0012: application configuration.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.appcfg_profiles TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT ON lintune.appcfg_revisions TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.appcfg_assignments TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.appcfg_variables TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.system_appcfg TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.appcfg_events TO 'lintune_console'@'localhost';
+-- The agent API records what agents report, and each system's key.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.system_appcfg TO 'lintune_agent'@'localhost';
+GRANT SELECT, INSERT ON lintune.appcfg_events TO 'lintune_agent'@'localhost';
+-- The worker compiles manifests, sealing secrets again for each system, and
+-- raises alerts.
+GRANT SELECT ON lintune.appcfg_profiles TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.appcfg_revisions TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.appcfg_assignments TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.appcfg_variables TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.appcfg_secret_copies TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.system_appcfg TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.appcfg_events TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;

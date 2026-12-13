@@ -9,8 +9,9 @@ $manages = [
     ['fa-rotate', 'Patching', 'built', 'Each day\'s snapshot of the Ubuntu archive goes to pilot machines first, then to the rest in their own maintenance windows.'],
     ['fa-shield-virus', 'Vulnerabilities', 'built', 'Every machine is matched against Ubuntu\'s advisories and the flaws known to be exploited, so you see what to fix first.'],
     ['fa-sliders', 'Configuration and standards', 'built', 'Settings come from a shared catalogue and are checked before they apply. Cyber Essentials and two levels of hardening are ready to assign.'],
-    ['fa-hard-drive', 'Disk encryption', 'next', 'Disks encrypted and unlocked by each machine\'s TPM, with recovery keys held in escrow.'],
-    ['fa-headset', 'Remote support and security controls', 'planned', 'Attended remote support, USB device control, malware protection, and the Wazuh agent deployed and kept in step.'],
+    ['fa-hard-drive', 'Disk encryption', 'built', 'Disks unlocked by each machine\'s TPM, with recovery keys held in escrow that the server itself cannot read.'],
+    ['fa-gears', 'Application configuration', 'built', 'Set keys in an application\'s own configuration file, or place whole files and templates, with secrets sealed to each machine. Every change is checked before it applies.'],
+    ['fa-headset', 'Remote support and security controls', 'next', 'Attended remote support, USB device control, malware protection, and the Wazuh agent deployed and kept in step.'],
 ];
 $tags = ['built' => 'Available now', 'next' => 'Being built', 'planned' => 'Planned']; ?>
 <section class="lt-hero">
@@ -106,15 +107,15 @@ $tags = ['built' => 'Available now', 'next' => 'Being built', 'planned' => 'Plan
   <div class="lt-wrap lt-status-grid">
     <div>
       <h2>Progress</h2>
-      <p class="lt-intro">LinTune is built in ten phases, each published as it is finished. Version 0.10.0 completes most of the fourth.</p>
+      <p class="lt-intro">LinTune is built in ten phases, each published as it is finished. Version 0.12.0 completes the fourth and begins the fifth.</p>
       <p><a href="<?= Site::e($config['github']) ?>/blob/main/docs/STATUS.md">Read exactly what works today</a></p>
     </div>
     <ol class="lt-phases">
       <li class="lt-done">Foundations, signing and enrolling an estate</li>
       <li class="lt-done">People, security keys and privilege</li>
       <li class="lt-done">Applications, daily patching and vulnerabilities</li>
-      <li class="lt-now">Configuration, standards and disk encryption</li>
-      <li>Workstation tooling and remote support</li>
+      <li class="lt-done">Configuration, standards and disk encryption</li>
+      <li class="lt-now">Workstation tooling and remote support</li>
       <li>Security controls and Wazuh</li>
       <li>Assurance reports and approvals</li>
       <li>Servers and sites</li>

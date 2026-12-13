@@ -48,6 +48,7 @@ final class AgentApi
         $r->add('POST', '/agent/v1/disks', fn(Request $q) => $this->disks($q));
         $r->add('POST', '/agent/v1/patching', fn(Request $q) => $this->patching($q));
         $r->add('POST', '/agent/v1/settings', fn(Request $q) => $this->settings($q));
+        $r->add('POST', '/agent/v1/app-config', fn(Request $q) => $this->appConfig($q));
         return $r;
     }
 
@@ -283,6 +284,17 @@ final class AgentApi
             throw new HttpError(413, 'report too large');
         }
         \LinTune\Domain\Configuration::report($this->db, $s, $q->json());
+        return Response::json(['ok' => true]);
+    }
+
+    /** The application configuration report, with the system's key for secrets. */
+    private function appConfig(Request $q): Response
+    {
+        $s = $this->system($q);
+        if (strlen($q->body) > 2 * 1024 * 1024) {
+            throw new HttpError(413, 'report too large');
+        }
+        \LinTune\Domain\AppConfig::report($this->db, $s, $q->json());
         return Response::json(['ok' => true]);
     }
 

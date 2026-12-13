@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.11.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.12.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -134,6 +134,26 @@ A disk encryption policy, assigned one to a target like a patching policy, says 
 
 Each system's disks page shows every volume, its key slots and who made each one, its recovery key and when it was last proved, its TPM binding, the filesystems not on encrypted storage, and what the agent did. Alerts are raised for filesystems that policy says must be encrypted and are not, for volumes awaiting handover or without a recovery key in escrow, for a recovery key that stopped working, for TPM unlocking withdrawn, for a volume that could not be managed, and for every recovery key released.
 
+**Application configuration.** A profile sets the configuration of one application, named by its definition in a catalogue built into LinTune. The first definitions cover Firefox, Chromium, Google Chrome, Apache, nginx, PHP, the MySQL server, the OpenSSH client, Docker Engine, containerd and the Wazuh agent. A definition says how LinTune tells the application is installed, which files a profile may manage and in what form, how a change is checked, and which units are reloaded or restarted to take it up. It is part of LinTune's code, approved as code is: a profile names a definition and its targets, never a path or a command of its own, and a file LinTune places in a directory always carries LinTune's name.
+
+A profile is made of items of three kinds:
+- a key set in a configuration file in INI, JSON, YAML, TOML or XML, leaving the rest of the file, its comments and its layout as they were;
+- a whole file, as given;
+- a whole file rendered from a template.
+
+Templates are logic-less. They put in values and repeat sections, and cannot run anything, read a file or reach the network. Their values come from:
+- variables defined for every system, a group or one system, resolved with the same precedence as assignments;
+- the system's facts, such as its host name and main address;
+- secrets.
+
+A secret is sealed to the signing service's secrets key the moment the console receives it, and is never stored or shown in the clear. When a system needs it, the signing service seals it again to that system's own key, which the agent makes and reports, so that a secret read from one system's manifest is of no use on another. Each sealing is written to the signing log by name. Only targets that a definition marks for secrets may hold one, and those files are never readable by everyone.
+
+Profiles are kept in revisions, and assigned to a system, a group or every system, in enforce or audit mode. Where two profiles set the same file or key, the system's own assignment wins over a group's, a group of higher priority over a lower, and a group's over every system's.
+
+The agent configures an application only once it is installed, after software has been applied. It writes every file a change touches, runs the definition's check (`apache2ctl -t`, `nginx -t`, `mysqld --validate-config` and so on), and reloads or restarts the running units whose files changed, once. If the check or the reload fails, every file is put back and the units are told again. A key LinTune sets is recorded with the value it had, which is put back when no profile sets it any longer, and a whole file LinTune wrote is removed. The files are checked every minute, so that a change made by hand is reported and, in enforce mode, put right.
+
+Each system's application configuration page shows every item in force, where it comes from, what it overrides and what the agent found, with the variables in force and any that a template needs and the system lacks. Alerts are raised for configuration that could not be applied and for changes made by hand.
+
 **Exceptions.** An exception disapplies one setting of a standard for one system or a group, with its reason, the administrator who owns the risk and an expiry no more than a year away. It takes effect only once a second administrator approves it, on the same approvals page and with the same fresh second factor as every other change that needs two people. Exceptions in force appear in the readiness view and on each system's effective configuration. A week before one ends its owner is told by mail and an alert is raised; when it ends the setting is enforced again at the next check-in. An exception can be ended early, or a request withdrawn, without approval.
 
 The console shows each profile with its revisions and assignments, simulates a proposed revision or assignment against the state every agent last reported before anything is saved, and shows the effective configuration of each system: every setting in force, where it comes from, what it overrides, and what the agent found.
@@ -205,7 +225,7 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 
 ## What is deliberately limited in this release
 
-**Manifests carry identity, software and operating system settings, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps, the component policy, the patch policy, the operating system settings in force and the disk encryption policy, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. A standard configuration reaches a system as those settings: the agent neither knows nor needs to know which standard a setting came from beyond its name in the report. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
+**Manifests carry identity, software and operating system settings, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps, the component policy, the patch policy, the operating system settings in force the disk encryption policy and application configuration, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. A standard configuration reaches a system as those settings: the agent neither knows nor needs to know which standard a setting came from beyond its name in the report. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
 
 **The rings are two: pilot and broad.** The specification allows a longer series of groups with delays between them. Pilot systems receive a staged application at once rather than in their window. An assignment made without a staged rollout still takes effect at each system's next check-in. A workstation's users are warned of a coming restart by `wall`, which reaches terminals and not the graphical desktop, and cannot yet put a restart off themselves.
 
@@ -263,6 +283,8 @@ The delivery items of phase 4 are in place, with these pieces left over:
 - converting an unencrypted volume in place, which needs a maintenance boot;
 - creating encrypted data volumes from policy.
 
+**Application configuration in this release.** Profile changes take effect without a second administrator's approval, which arrives with phase 7. The catalogue's structured editors refuse what they cannot edit safely rather than guess: a YAML file holding several documents, and keys inside YAML lists, flow mappings or arrays of TOML tables. A YAML or TOML value LinTune sets is written on one line. JSON files are written back with their keys in order and their indentation kept, since JSON has no comments to keep. A template's facts are those the server knows from inventory. A secret is sealed to a system's key only once the agent has reported it, with its first application configuration report, so the first manifest after an agent is updated configures everything but the items that need a secret; the next one, moments later, carries them. MySQL is restarted to take up a change, so its profiles are best assigned to groups whose maintenance allows it until the change calendar of phase 8 arrives. The PHP definition has no check of its own, as PHP reports a mistake in its settings only as a warning when it starts.
+
 **Disk encryption in this release.** LUKS1 volumes are reported but not managed. The management key is sealed with `systemd-creds --with-key=auto`: to the TPM and the host key where there is a TPM, and to the host key alone where there is not, in which case it is protected at rest only by the encryption of the root filesystem. Key slots LinTune did not make are reported and never removed; removing a known passphrase is left to the administrator, once the recovery key is in escrow. The agent finds volumes with `lsblk`, and with `blkid` where udev is absent, as in a container.
 
 ## What remains of phase 3
@@ -272,10 +294,18 @@ The delivery items of phase 3 are in place. These pieces are left over:
 - rings longer than pilot and broad, and pilot systems taking staged applications in their window;
 - the desktop notice and deferral of restarts, which arrive with the desktop companion of phase 5.
 
+## What remains of phase 5
+
+Application configuration is in place. These pieces of phase 5 are still to come:
+- the support relay, with attended remote support and SSH support sessions;
+- the standard desktop and office tooling, and the desktop settings;
+- typed policy for browsers, Thunderbird and LibreOffice;
+- printers and shares;
+- the desktop companion.
+
 ## Phases not yet started
 
-Phases 5 to 10 of the specification:
-- application configuration, remote support and the standard tooling;
+Phases 6 to 10 of the specification:
 - security controls, including USB control, malware protection and Wazuh;
 - assurance reporting and approvals;
 - servers and sites;

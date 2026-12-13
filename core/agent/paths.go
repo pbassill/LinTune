@@ -84,6 +84,13 @@ func (p Paths) DiskDeposits() string { return filepath.Join(p.ResultsDir(), "esc
 
 // DiskHandover holds, for a system built by LinTune, the build's one-time
 // passphrase for each volume, which the applier uses once and deletes.
+// AppConfigState is the applier's record of the application configuration
+// it manages, and the values keys had before LinTune set them.
+func (p Paths) AppConfigState() string { return filepath.Join(p.ApplierDir(), "appconfig.json") }
+
+// AppConfigReport is the application configuration report for the server.
+func (p Paths) AppConfigReport() string { return filepath.Join(p.ResultsDir(), "appconfig.json") }
+
 func (p Paths) DiskHandover() string  { return p.j("/etc/lintune/disk-handover") }
 func (p Paths) FetcherStatus() string { return filepath.Join(p.StatusDir(), "fetcher.json") }
 func (p Paths) ApplierStatus() string { return filepath.Join(p.ResultsDir(), "applier-status.json") }

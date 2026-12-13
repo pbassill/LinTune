@@ -45,6 +45,10 @@ type fetcherState struct {
 	// which is sent again only when it changes, or hourly.
 	SettingsDigest   string    `json:"settings_digest,omitempty"`
 	SettingsReported time.Time `json:"settings_reported"`
+	// AppsDigest and AppsReported: the last application configuration
+	// report sent.
+	AppsDigest   string    `json:"apps_digest,omitempty"`
+	AppsReported time.Time `json:"apps_reported"`
 	// DisksDeposited is, for each volume, the creation time of the last
 	// recovery key deposited; DisksDigest and DisksReported, the last disks
 	// report sent.
@@ -154,6 +158,9 @@ func (f *Fetcher) Cycle() error {
 	}
 	if err := f.sendSettings(); err != nil {
 		return err
+	}
+	if err := f.sendAppConfig(); err != nil {
+		return fmt.Errorf("application configuration report: %w", err)
 	}
 	if err := f.depositDiskKeys(); err != nil {
 		return fmt.Errorf("recovery key escrow: %w", err)
@@ -434,5 +441,29 @@ func (f *Fetcher) sendSettings() error {
 		return err
 	}
 	f.state.SettingsDigest, f.state.SettingsReported = d, time.Now().UTC()
+	return nil
+}
+
+// sendAppConfig sends the application configuration report when it has
+// changed, and at least hourly while there is one.
+func (f *Fetcher) sendAppConfig() error {
+	rep, err := appConfigSnapshot(f.p)
+	if err != nil {
+		return nil
+	}
+	body, _ := json.Marshal(struct {
+		G uint64
+		K string
+		A []AppState
+		E []ConfigEvent
+	}{rep.Generation, rep.SecretsKey, rep.Apps, rep.Events})
+	d := digest(body)
+	if d == f.state.AppsDigest && time.Since(f.state.AppsReported) < time.Hour {
+		return nil
+	}
+	if err := f.c.do("POST", "/agent/v1/app-config", rep, nil); err != nil {
+		return err
+	}
+	f.state.AppsDigest, f.state.AppsReported = d, time.Now().UTC()
 	return nil
 }

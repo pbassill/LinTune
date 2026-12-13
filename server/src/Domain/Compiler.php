@@ -30,7 +30,7 @@ final class Compiler
     public function run(int $limit = 500): int
     {
         $now = Util::now();
-        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, s.breakglass_rotation, s.disk_rotation, s.agent_version, s.restart_urgent, t.slug AS tenant_slug,
+        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, s.breakglass_rotation, s.disk_rotation, s.agent_version, s.restart_urgent, s.hostname, s.os_version, s.secrets_key, t.slug AS tenant_slug,
                                          (SELECT MAX(m.generation) FROM manifests m WHERE m.system_id = s.id) AS latest,
                                          (SELECT m.not_after FROM manifests m WHERE m.system_id = s.id ORDER BY m.generation DESC LIMIT 1) AS latest_not_after
                                   FROM systems s JOIN tenants t ON t.id = s.tenant_id
@@ -42,6 +42,9 @@ final class Compiler
         $patch = [];
         $config = [];
         $disks = [];
+        $appcfg = [];
+        $refused = [];
+        $seen = [];
         $compiled = [];
         $cas = null;
         $escrow = [];
@@ -58,6 +61,8 @@ final class Compiler
                 continue;
             }
             $resources = [];
+            $seen[$s['tenant_id']] = true;
+            try {
             if ($s['mode'] !== 'observe') {
                 if ($cas === null) {
                     $trust = $this->signer->trust();
@@ -92,10 +97,38 @@ final class Compiler
                     array_push($resources, ...Disks::build($disks[$s['tenant_id']], $s, $groups,
                         isset($escrow[$s['tenant_slug']]) ? (string) $escrow[$s['tenant_slug']] : null));
                 }
+                // Applications are configured by agents that understand it.
+                if (AppConfig::agentSupports($s['agent_version'])) {
+                    $appcfg[$s['tenant_id']] ??= AppConfig::load($this->db, $s['tenant_id']);
+                    if ($appcfg[$s['tenant_id']]['assignments'] !== []) {
+                        $fst = $this->db->prepare('SELECT facts FROM system_facts WHERE system_id = ?');
+                        $fst->execute([$s['id']]);
+                        $facts = AppConfig::facts($s, $s['tenant_slug'], json_decode((string) $fst->fetchColumn(), true) ?: []);
+                        array_push($resources, ...AppConfig::build($appcfg[$s['tenant_id']], $s, $groups, $facts,
+                            AppConfig::sealer($this->db, $this->signer, $s['tenant_slug'], $s)));
+                    }
+                }
             }
             $compiled[$s['tenant_id']] = true;
             $this->signOne($s['id'], $s['tenant_slug'], $gen, $s['mode'], $resources);
             $signed++;
+            } catch (\RuntimeException $e) {
+                // One system's manifest refused must not hold up the rest;
+                // a signing service that cannot be reached holds up all.
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                if (!str_starts_with($e->getMessage(), 'the signing service refused')) {
+                    throw $e;
+                }
+                $refused[$s['tenant_id']][] = $s['id'];
+                error_log('lintune: the manifest for ' . $s['id'] . ' was not signed: ' . $e->getMessage());
+                (new Events($this->db))->raise($s['tenant_id'], 'manifest.refused', 'critical', 'system', $s['id'],
+                    'Generation ' . $gen . ' could not be signed: ' . mb_substr($e->getMessage(), 0, 300));
+            }
+        }
+        foreach (array_keys($seen) as $tenantId) {
+            (new Events($this->db))->clearExcept($tenantId, 'manifest.refused', $refused[$tenantId] ?? []);
         }
         // What people may install for themselves follows what was compiled.
         foreach (array_keys($compiled) as $tenantId) {

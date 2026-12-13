@@ -80,6 +80,16 @@ final class Signer
         return $this->call('POST', '/v1/escrow/open', ['tenant' => $tenant, 'sealed' => $sealed, 'recipient' => $recipient, 'reference' => $reference]);
     }
 
+    /**
+     * Seals a system's secrets again, from the tenant's secrets key to the
+     * system's own. Returns name => sealed.
+     */
+    public function sealSecrets(string $tenant, string $systemId, string $recipient, array $sealed): array
+    {
+        $r = $this->call('POST', '/v1/secrets/seal', ['tenant' => $tenant, 'system_id' => $systemId, 'recipient' => $recipient, 'secrets' => (object) $sealed]);
+        return (array) ($r['secrets'] ?? []);
+    }
+
     public function logHead(): array
     {
         return $this->call('GET', '/v1/log/head');

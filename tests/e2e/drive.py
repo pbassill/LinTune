@@ -749,6 +749,53 @@ else:
         check('a new recovery key replaced the one read', 'Recovery key replaced' in h and 'Recovery key made' in h)
         s, h, _ = call('/disk-encryption'); check('the estate shows the system with its key in escrow', '1 of 1' in h)
         check('the policy is deleted', call('/disk-encryption/policies/' + st['disk_policy'] + '/delete', {'_csrf': field(h, '_csrf')})[0] == 303)
+    elif cmd == 'appcfg':
+        s, h, _ = call('/app-config'); csrf = field(h, '_csrf')
+        check('the application configuration page lists the applications LinTune defines', s == 200 and 'Apache HTTP Server' in h and 'Wazuh agent' in h and 'apache2ctl -t' in h)
+        s, h, hd = call('/app-config', {'_csrf': csrf, 'app': 'php', 'name': 'E2E PHP'})
+        pid = hd.get('Location', '').split('/')[2].split('?')[0]; check('a PHP profile is created', s == 303 and len(pid) == 36)
+        base = {'_csrf': csrf, 'name': 'E2E PHP', 'note': 'Sessions in the cache, and PHP not announced',
+                'item[1][target]': 'cli-ini', 'item[1][kind]': 'set', 'item[1][key]': 'PHP / expose_php', 'item[1][value]': 'Off',
+                'item[2][target]': 'apache2-conf', 'item[2][kind]': 'template', 'item[2][name]': '99-lintune-sessions.ini',
+                'item[2][content]': '; {{fact.hostname}}\nsession.save_handler = redis\nsession.save_path = "tcp://{{var.cache_host}}:6379?auth={{secret.cache_password}}"\n'}
+        s, h, _ = call('/app-config/' + pid, {**base, 'item[2][target]': 'cli-conf'})
+        check('a secret in a file everyone may read is refused', s == 400 and 'may not hold secrets' in h)
+        s, h, _ = call('/app-config/' + pid, {**base, 'item[2][name]': '../../../sudoers.d/x'})
+        check('a file name outside the definition is refused', s == 400 and 'is not a name allowed' in h)
+        s, h, _ = call('/app-config/' + pid, {**base, 'item[2][content]': '{{> /etc/shadow}}'})
+        check('a template tag LinTune does not know is refused', s == 400 and 'not a tag LinTune understands' in h)
+        s, h, hd = call('/app-config/' + pid, base); check('the profile is saved as revision 2', s == 303 and 'appcfg_saved' in hd.get('Location', ''))
+        s, h, _ = call('/variables'); vcsrf = field(h, '_csrf')
+        check('the variables page renders, with the secrets key known', s == 200 and 'Seal and save' in h and 'has no secrets key' not in h)
+        check('a variable is set for every system', call('/variables', {'_csrf': vcsrf, 'kind': 'value', 'name': 'cache_host', 'target_type': 'tenant', 'type': 'text', 'value': 'cache.e2e.internal'})[0] == 303)
+        s, h, _ = call('/variables', {'_csrf': vcsrf, 'kind': 'value', 'name': 'Bad Name', 'target_type': 'tenant', 'type': 'text', 'value': 'x'})
+        check('a badly named variable is refused', s == 400)
+        s, h, hd = call('/variables', {'_csrf': vcsrf, 'kind': 'secret', 'name': 'cache_password', 'target_type': 'tenant', 'secret': 'e2e-secret-value'})
+        check('a secret is sealed and saved', s == 303 and 'secret_saved' in hd.get('Location', ''))
+        s, h, _ = call('/variables'); check('and never shown again', 'secret.cache_password' in h and 'sealed, version 1' in h and 'e2e-secret-value' not in h)
+        check('the profile is enforced on the system', call('/app-config/' + pid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'enforce'})[0] == 303)
+        s, h, hd = call('/app-config', {'_csrf': csrf, 'app': 'apache2', 'name': 'E2E Apache'})
+        aid = hd.get('Location', '').split('/')[2].split('?')[0]
+        form = {'_csrf': csrf, 'name': 'E2E Apache', 'item[1][target]': 'conf', 'item[1][kind]': 'file', 'item[1][name]': 'lintune-e2e.conf', 'item[1][content]': 'ServerSignature Off\n'}
+        check('an Apache snippet is saved', call('/app-config/' + aid, form)[0] == 303)
+        check('and enforced on the system', call('/app-config/' + aid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'enforce'})[0] == 303)
+        st['appcfg_php'], st['appcfg_apache'] = pid, aid
+    elif cmd == 'appcfgbad':
+        aid = st['appcfg_apache']
+        s, h, _ = call('/app-config/' + aid); csrf = field(h, '_csrf')
+        form = {'_csrf': csrf, 'name': 'E2E Apache', 'item[1][target]': 'conf', 'item[1][kind]': 'file', 'item[1][name]': 'lintune-e2e.conf', 'item[1][content]': 'ThisIsNotAnApacheDirective on\n'}
+        check('a snippet Apache will refuse is saved', call('/app-config/' + aid, form)[0] == 303)
+    elif cmd == 'appcfgcheck':
+        s, h, _ = call('/systems/' + sid + '/apps')
+        check('the system shows each item, where it comes from and its state', s == 200 and 'E2E PHP' in h and 'PHP / expose_php' in h and '99-lintune-sessions.ini' in h and '>compliant</span>' in h,
+              re.findall(r'class="badge [^"]*">([^<]*)<', h)[:12])
+        check('the check that refused the Apache snippet, and that it was put back', 'apache2ctl refused the change' in h and '>failed</span>' in h)
+        check('secrets are sealed to the system\'s own key', 'Secrets are sealed to this system' in h and 'e2e-secret-value' not in h)
+        check('and the change made by hand', 'changed by hand; LinTune put it right' in h)
+        s, h, _ = call('/alerts'); check('a refused change is an alert', 'could not be applied' in h and 'apache2' in h)
+        s, h, _ = call('/app-config/' + st['appcfg_php']); csrf = field(h, '_csrf')
+        for p in (st['appcfg_php'], st['appcfg_apache']):
+            check('a profile is deleted', call('/app-config/' + p + '/delete', {'_csrf': csrf})[0] == 303)
     elif cmd == 'vulncheck':
         s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
         check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h

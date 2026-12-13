@@ -19,6 +19,8 @@ $items = [
     ]],
     'software' => [null, 'fa-cubes', 'Applications', 'view', [
         'applications' => ['/applications', 'fa-cubes', 'Catalogue and assignments', 'view'],
+        'app_config' => ['/app-config', 'fa-gears', 'Application configuration', 'view'],
+        'variables' => ['/variables', 'fa-code', 'Variables and secrets', 'view'],
         'repositories' => ['/repositories', 'fa-box-archive', 'Repositories', 'view'],
         'patching' => ['/patching', 'fa-bandage', 'Patching', 'view'],
         'vulnerabilities' => ['/vulnerabilities', 'fa-shield-virus', 'Vulnerabilities', 'view'],

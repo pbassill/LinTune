@@ -421,7 +421,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.11.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.12.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
@@ -576,6 +576,108 @@ foreach ($sysIds as $host => $sysId) {
                       VALUES (?,?,?,?,?,?, 'collected', ?, ?, ?, ?, ?, ?, ?)")
             ->execute([Util::uuid(), $tenant, $sysId, $uuid, $escrowId, 'The laptop asked for its recovery key after a firmware update; the user is at the Duxford desk', $actor['id'],
                        base64_encode(random_bytes(32)), $ago('2 days 3 hours'), $ago('2 days 2 hours'), $ago('2 days 2 hours'), $ago('2 days'), $ago('2 days')]);
+    }
+}
+// Application configuration: PHP and Apache on the web tier, Firefox and the
+// Wazuh agent everywhere, the variables and secrets they use, and what the
+// agents report, with one snippet Apache refused.
+foreach (['appcfg_profiles', 'appcfg_variables'] as $tbl) {
+    $db->prepare("DELETE FROM {$tbl} WHERE tenant_id = ?")->execute([$tenant]);
+}
+foreach ($sysIds as $sysId) {
+    $db->prepare('DELETE FROM system_appcfg WHERE system_id = ?')->execute([$sysId]);
+    $db->prepare('DELETE FROM appcfg_events WHERE system_id = ?')->execute([$sysId]);
+    $db->prepare('UPDATE systems SET secrets_key = ?, apps_reported_at = ? WHERE id = ?')->execute([base64_encode(random_bytes(32)), $ago('9 minutes'), $sysId]);
+}
+$apIns = $db->prepare('INSERT INTO appcfg_profiles (id, tenant_id, app, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)');
+$apRev = $db->prepare('INSERT INTO appcfg_revisions (profile_id, revision, items, note, author_id, author, created_at) VALUES (?,?,?,?,?,?,?)');
+$apAsg = $db->prepare("INSERT INTO appcfg_assignments (id, tenant_id, profile_id, target_type, target_id, mode, exclusions, created_by, created_at) VALUES (?,?,?,?,?,?, '[]', ?, ?)");
+$profile = function (string $app, string $name, string $desc, array $revs) use ($apIns, $apRev, $tenant, $actor, $ago): string {
+    $id = Util::uuid();
+    $apIns->execute([$id, $tenant, $app, $name, $desc, count($revs), $actor['id'], $ago('9 days'), $ago('2 days')]);
+    foreach ($revs as $i => [$note, $items, $when]) {
+        $apRev->execute([$id, $i + 1, json_encode($items, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $note, $actor['id'], $actor['username'], $ago($when)]);
+    }
+    return $id;
+};
+$phpItems = [
+    ['target' => 'cli-ini', 'kind' => 'set', 'key' => ['PHP', 'expose_php'], 'value' => 'Off'],
+    ['target' => 'apache2-ini', 'kind' => 'set', 'key' => ['PHP', 'expose_php'], 'value' => 'Off'],
+    ['target' => 'apache2-ini', 'kind' => 'set', 'key' => ['Session', 'session.cookie_secure'], 'value' => '1'],
+    ['target' => 'apache2-conf', 'kind' => 'template', 'name' => '99-lintune-sessions.ini',
+     'content' => "; Sessions for {{fact.hostname}}, kept in the shared cache\nsession.save_handler = redis\nsession.save_path = \"tcp://{{var.cache_host}}:6379?auth={{secret.cache_password}}\"\n"],
+];
+$php = $profile('php', 'PHP on the web tier', 'Sessions in the shared cache; PHP does not announce itself', [
+    ['Created', [], '9 days'], ['PHP not announced', array_slice($phpItems, 0, 2), '9 days'], ['Secure cookies, and sessions in the shared cache', $phpItems, '2 days']]);
+$apache = $profile('apache2', 'Apache hardening', 'Headers and tokens for every site', [
+    ['Created', [], '8 days'], ['Security headers', [['target' => 'conf', 'kind' => 'file', 'name' => 'lintune-headers.conf',
+        'content' => "ServerTokens Prod\nServerSignature Off\nHeader always set X-Content-Type-Options \"nosniff\"\nHeader always set Referrer-Policy \"strict-origin-when-cross-origin\"\n"]], '8 days']]);
+$firefox = $profile('firefox', 'Firefox for staff', 'The intranet as home page, telemetry off, passwords in Nextcloud', [
+    ['Created', [], '6 days'], ['Staff policy', [
+        ['target' => 'policies', 'kind' => 'set', 'key' => ['policies', 'DisableTelemetry'], 'value' => true],
+        ['target' => 'policies', 'kind' => 'set', 'key' => ['policies', 'Homepage', 'URL'], 'value' => 'https://intranet.{{var.domain}}/'],
+        ['target' => 'policies', 'kind' => 'set', 'key' => ['policies', 'PasswordManagerEnabled'], 'value' => false],
+        ['target' => 'policies', 'kind' => 'set', 'key' => ['policies', 'DNSOverHTTPS'], 'value' => ['Enabled' => true, 'ProviderURL' => 'https://dns.{{var.domain}}/dns-query', 'Locked' => true]]], '6 days']]);
+$wazuh = $profile('wazuh-agent', 'Wazuh agent', 'Every agent reports to the SOC\'s managers and enrols with the shared password', [
+    ['Created', [], '7 days'], ['Managers and enrolment', [
+        ['target' => 'ossec', 'kind' => 'set', 'key' => ['ossec_config', 'client', 'server', 'address'], 'value' => '{{var.wazuh_manager}}'],
+        ['target' => 'ossec', 'kind' => 'set', 'key' => ['ossec_config', 'client', 'enrollment', 'enabled'], 'value' => 'yes'],
+        ['target' => 'enrolment', 'kind' => 'template', 'content' => "{{secret.wazuh_enrolment}}\n"]], '7 days']]);
+if ($web !== '') {
+    $apAsg->execute([Util::uuid(), $tenant, $php, 'group', $web, 'enforce', $actor['id'], $ago('2 days')]);
+    $apAsg->execute([Util::uuid(), $tenant, $apache, 'group', $web, 'enforce', $actor['id'], $ago('8 days')]);
+}
+$apAsg->execute([Util::uuid(), $tenant, $firefox, 'tenant', null, 'enforce', $actor['id'], $ago('6 days')]);
+$apAsg->execute([Util::uuid(), $tenant, $wazuh, 'tenant', null, 'enforce', $actor['id'], $ago('7 days')]);
+$var = $db->prepare('INSERT INTO appcfg_variables (id, tenant_id, scope_type, scope_id, name, kind, value, sealed, version, description, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+$var->execute([Util::uuid(), $tenant, 'tenant', '', 'domain', 'value', json_encode('acme.example'), null, 1, 'The organisation\'s domain', $actor['username'], $ago('6 days')]);
+$var->execute([Util::uuid(), $tenant, 'tenant', '', 'wazuh_manager', 'value', json_encode('xdr.acme.example'), null, 1, 'The load balancer in front of the Wazuh managers', $actor['username'], $ago('7 days')]);
+$var->execute([Util::uuid(), $tenant, 'tenant', '', 'cache_host', 'value', json_encode('cache-slo-01.acme.example'), null, 1, 'The shared Valkey cache', $actor['username'], $ago('2 days')]);
+if ($web !== '') {
+    $var->execute([Util::uuid(), $tenant, 'group', $web, 'cache_host', 'value', json_encode('cache-slo-02.acme.example'), null, 2, 'The web tier\'s own cache', $actor['username'], $ago('2 days')]);
+}
+$var->execute([Util::uuid(), $tenant, 'tenant', '', 'jump_hosts', 'value', json_encode([['name' => 'db-*', 'via' => 'bastion-slo-01'], ['name' => 'siem-*', 'via' => 'bastion-slo-01']]), null, 1, 'Hosts reached through the bastion', $actor['username'], $ago('5 days')]);
+$var->execute([Util::uuid(), $tenant, 'tenant', '', 'cache_password', 'secret', null, base64_encode(random_bytes(72)), 2, 'Password of the shared cache', $actor['username'], $ago('2 days')]);
+$var->execute([Util::uuid(), $tenant, 'tenant', '', 'wazuh_enrolment', 'secret', null, base64_encode(random_bytes(80)), 1, 'Enrolment password of the Wazuh managers', $actor['username'], $ago('7 days')]);
+$sac = $db->prepare('INSERT INTO system_appcfg (system_id, app, installed, state, detail, items, updated_at) VALUES (?,?,?,?,?,?,?)');
+$rItem = fn(string $target, string $item, string $kind, string $profile, array $files, string $state, string $detail = '') =>
+    ['target' => $target, 'item' => $item, 'kind' => $kind, 'mode' => 'enforce', 'profile' => $profile, 'files' => $files, 'state' => $state, 'detail' => $detail];
+$ace = $db->prepare('INSERT INTO appcfg_events (system_id, seq, at, kind, items, detail, received_at) VALUES (?,?,?,?,?,?,?)');
+foreach ($sysIds as $host => $sysId) {
+    $server = str_contains($host, 'slo');
+    $wz = [$rItem('ossec', 'ossec_config / client / server / address', 'set', 'Wazuh agent', ['/var/ossec/etc/ossec.conf'], 'compliant'),
+           $rItem('ossec', 'ossec_config / client / enrollment / enabled', 'set', 'Wazuh agent', ['/var/ossec/etc/ossec.conf'], 'compliant'),
+           $rItem('enrolment', '(the whole file)', 'template', 'Wazuh agent', ['/var/ossec/etc/authd.pass'], 'compliant')];
+    $sac->execute([$sysId, 'wazuh-agent', 1, 'compliant', '3 compliant', json_encode($wz), $ago('9 minutes')]);
+    if (!$server) {
+        $ff = [];
+        foreach (['policies / DisableTelemetry', 'policies / Homepage / URL', 'policies / PasswordManagerEnabled', 'policies / DNSOverHTTPS'] as $k) {
+            $ff[] = $rItem('policies', $k, 'set', 'Firefox for staff', ['/etc/firefox/policies/policies.json'], $host === 'ws-dux-014' && $k === 'policies / DisableTelemetry' ? 'changed' : 'compliant');
+        }
+        $sac->execute([$sysId, 'firefox', 1, $host === 'ws-dux-014' ? 'changed' : 'compliant', ($host === 'ws-dux-014' ? '3 compliant, 1 changed; ' : '4 compliant; ') . 'takes effect when Firefox next starts', json_encode($ff), $ago('9 minutes')]);
+        if ($host === 'ws-dux-014') {
+            $ace->execute([$sysId, 1, $ago('1 hour'), 'corrected', json_encode(['firefox: policies / DisableTelemetry']), 'changed by hand; LinTune put it right', $ago('1 hour')]);
+        }
+    } else {
+        $ni = [];
+        foreach (['policies / DNSOverHTTPS', 'policies / DisableTelemetry', 'policies / Homepage / URL', 'policies / PasswordManagerEnabled'] as $k) {
+            $ni[] = $rItem('policies', $k, 'set', 'Firefox for staff', [], 'not_installed', 'configured once Firefox is installed');
+        }
+        $sac->execute([$sysId, 'firefox', 0, 'not_installed', 'not installed on this system', json_encode($ni), $ago('9 minutes')]);
+    }
+    if (str_starts_with($host, 'web-')) {
+        $phpR = [$rItem('cli-ini', 'PHP / expose_php', 'set', 'PHP on the web tier', ['/etc/php/8.3/cli/php.ini'], 'compliant'),
+                 $rItem('apache2-ini', 'PHP / expose_php', 'set', 'PHP on the web tier', ['/etc/php/8.3/apache2/php.ini'], 'compliant'),
+                 $rItem('apache2-ini', 'Session / session.cookie_secure', 'set', 'PHP on the web tier', ['/etc/php/8.3/apache2/php.ini'], 'compliant'),
+                 $rItem('apache2-conf', '99-lintune-sessions.ini', 'template', 'PHP on the web tier', ['/etc/php/8.3/apache2/conf.d/99-lintune-sessions.ini'], 'compliant')];
+        $sac->execute([$sysId, 'php', 1, 'compliant', '4 compliant', json_encode($phpR), $ago('9 minutes')]);
+        $bad = $host === 'web-slo-02';
+        $sac->execute([$sysId, 'apache2', 1, $bad ? 'failed' : 'compliant', $bad ? 'apache2ctl refused the change: AH00526: Syntax error on line 3 of /etc/apache2/conf-enabled/lintune-headers.conf: Invalid command \'Header\', perhaps misspelled or defined by a module not included in the server configuration' : '1 compliant',
+            json_encode([$rItem('conf', 'lintune-headers.conf', 'file', 'Apache hardening', ['/etc/apache2/conf-enabled/lintune-headers.conf'], $bad ? 'failed' : 'compliant',
+                $bad ? 'put back: apache2ctl refused the change: AH00526: Syntax error on line 3: Invalid command \'Header\'; enable mod_headers' : '')]), $ago('9 minutes')]);
+        if ($bad) {
+            $ace->execute([$sysId, 1, $ago('2 days'), 'failed', json_encode(['apache2: lintune-headers.conf']), 'apache2ctl refused the change: Invalid command \'Header\'', $ago('2 days')]);
+        }
     }
 }
 echo "seeded\n";
