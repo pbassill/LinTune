@@ -1,10 +1,10 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.12.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.13.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
-**Installation.** LinTune is built as four Debian packages: `lintune-agent`, `lintune-server`, `lintune-signer` and `lintune-keytools`. The build is reproducible: the same commit gives byte-identical packages wherever it is built, and the end-to-end test checks this every time. The packages are published as an apt repository signed with an OpenPGP key, which the LinTune server serves to agents.
+**Installation.** LinTune is built as five Debian packages: `lintune-agent`, `lintune-server`, `lintune-signer`, `lintune-relay` and `lintune-keytools`. The build is reproducible: the same commit gives byte-identical packages wherever it is built, and the end-to-end test checks this every time. The packages are published as an apt repository signed with an OpenPGP key, which the LinTune server serves to agents.
 
 **Separation between the parts of the server.** The server runs as three Apache instances under separate accounts. The agent API runs as `lintune-agentapi`, the console as `lintune-console` and the self-service portal as `lintune-portal`. The worker runs as `lintune-worker`, and the signing service as `lintune-signer`. Each part reads its own configuration file, which holds only its own database account, so no part can read another's credentials. Only the agent API and the worker can reach the signing service; neither the console nor the portal can ask it for anything. The console's health check reports the signing service through what the worker last saw.
 
@@ -154,6 +154,16 @@ The agent configures an application only once it is installed, after software ha
 
 Each system's application configuration page shows every item in force, where it comes from, what it overrides and what the agent found, with the variables in force and any that a template needs and the system lacks. Alerts are raised for configuration that could not be applied and for changes made by hand.
 
+**Remote support at the command line.** No managed system listens on the network for support. An administrator opens a session from the system's page, with the reason, whom it is for, and a length of up to four hours, confirmed with a fresh second factor. The worker has the signing service sign a grant for it, naming the system, the session, the relay and the SHA-256 of two tokens. The system's agent takes the grant up at its next check-in, verifies it, and connects out to the support relay with its own certificate.
+
+The console shows the sysadmin a code once, made of the session and the other token. The sysadmin connects with ssh, using `lintune support connect` as its proxy command. The relay checks the agent's grant against the roots and the agent's certificate against the system the grant names, checks each side's token against the grant, and joins the two connections, once. What passes is the sysadmin's own SSH connection to the system's SSH server, made with their security key and LinTune certificate and encrypted from end to end; the relay cannot read it.
+
+The relay holds the roots, the transport authority's certificate and its own TLS key, and nothing that can open a session. It runs as its own account, in its own package, `lintune-relay`.
+
+A session ends when either side closes, when it is ended in the console, or when its time is up. On a workstation the SSH server listens on the loopback address alone. Where it is not running, the agent starts it while a grant is in force and stops it again afterwards.
+
+Every session is recorded on the system's page, on the remote support page and in the audit record: who opened it, on which system, for whom, why, when it was joined and ended, and how much passed.
+
 **Exceptions.** An exception disapplies one setting of a standard for one system or a group, with its reason, the administrator who owns the risk and an expiry no more than a year away. It takes effect only once a second administrator approves it, on the same approvals page and with the same fresh second factor as every other change that needs two people. Exceptions in force appear in the readiness view and on each system's effective configuration. A week before one ends its owner is told by mail and an alert is raised; when it ends the setting is enforced again at the next check-in. An exception can be ended early, or a request withdrawn, without approval.
 
 The console shows each profile with its revisions and assignments, simulates a proposed revision or assignment against the state every agent last reported before anything is saved, and shows the effective configuration of each system: every setting in force, where it comes from, what it overrides, and what the agent found.
@@ -283,6 +293,8 @@ The delivery items of phase 4 are in place, with these pieces left over:
 - converting an unencrypted volume in place, which needs a maintenance boot;
 - creating encrypted data volumes from policy.
 
+**Remote support in this release.** Sessions at the command line are built; attended sessions at a workstation's desktop, through GNOME's remote desktop and the user's consent, arrive with the desktop companion, which asks the user. Opening a session takes effect without a second administrator; the record is the control until the approvals of phase 7. The relay does not consult the list of revoked certificates; it trusts an agent's certificate for the system a grant names, and a grant is made only for an active system. Recording of sessions on chosen groups of servers is still to come.
+
 **Application configuration in this release.** Profile changes take effect without a second administrator's approval, which arrives with phase 7. The catalogue's structured editors refuse what they cannot edit safely rather than guess: a YAML file holding several documents, and keys inside YAML lists, flow mappings or arrays of TOML tables. A YAML or TOML value LinTune sets is written on one line. JSON files are written back with their keys in order and their indentation kept, since JSON has no comments to keep. A template's facts are those the server knows from inventory. A secret is sealed to a system's key only once the agent has reported it, with its first application configuration report, so the first manifest after an agent is updated configures everything but the items that need a secret; the next one, moments later, carries them. MySQL is restarted to take up a change, so its profiles are best assigned to groups whose maintenance allows it until the change calendar of phase 8 arrives. The PHP definition has no check of its own, as PHP reports a mistake in its settings only as a warning when it starts.
 
 **Disk encryption in this release.** LUKS1 volumes are reported but not managed. The management key is sealed with `systemd-creds --with-key=auto`: to the TPM and the host key where there is a TPM, and to the host key alone where there is not, in which case it is protected at rest only by the encryption of the root filesystem. Key slots LinTune did not make are reported and never removed; removing a known passphrase is left to the administrator, once the recovery key is in escrow. The agent finds volumes with `lsblk`, and with `blkid` where udev is absent, as in a container.
@@ -296,8 +308,8 @@ The delivery items of phase 3 are in place. These pieces are left over:
 
 ## What remains of phase 5
 
-Application configuration is in place. These pieces of phase 5 are still to come:
-- the support relay, with attended remote support and SSH support sessions;
+Application configuration and remote support at the command line are in place. These pieces of phase 5 are still to come:
+- attended remote support at a workstation's desktop, and the recording of server sessions;
 - the standard desktop and office tooling, and the desktop settings;
 - typed policy for browsers, Thunderbird and LibreOffice;
 - printers and shares;

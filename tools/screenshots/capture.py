@@ -90,6 +90,7 @@ with sync_playwright() as p:
     page.goto(CONSOLE + '/app-config/' + phpp); shot(page, 'console-app-profile', full=True)
     page.goto(CONSOLE + '/variables'); shot(page, 'console-variables')
     page.goto(CONSOLE + '/systems/' + web + '/apps'); shot(page, 'console-system-apps', full=True)
+    page.goto(CONSOLE + '/systems/' + web + '/support'); shot(page, 'console-system-support')
     page.goto(CONSOLE + '/systems/' + ws + '/vulnerabilities'); shot(page, 'console-system-vulnerabilities', full=True)
     page.goto(CONSOLE + '/approvals'); shot(page, 'console-approvals')
     page.goto(CONSOLE + '/alerts'); shot(page, 'console-alerts')

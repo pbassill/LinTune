@@ -365,3 +365,15 @@ Under **Applications, Application configuration**, create a profile for an appli
 Under **Applications, Variables and secrets**, set the values templates use, for every system, a group or one system. Set secrets there too: a secret cannot be shown again, by anyone, and is changed by setting it again.
 
 Assign the profile in audit mode first. Each system's **Application configuration** page then shows what would be set and what is there now. When it is right, assign it in enforce mode. A change the application's own check refuses is put back, and appears on the system's page and as an alert. The applications LinTune can configure, and what each allows, are listed on the application configuration page. A new application is added by contributing its definition to `core/catalogue/applications.json`.
+
+## 19. Remote support
+
+Install `lintune-relay` on the server whose name agents already reach, or on another host they can reach. Give the relay its configuration in `/etc/lintune/relay/`, readable by root and the `lintune-relay` group only. It needs four things:
+- the server's TLS certificate and key, for the agent address's name;
+- LinTune's certificate authority, `ca.pem`;
+- the roots, `roots.json`, from the key ceremony;
+- `relay.json`, from `/usr/share/doc/lintune-relay/relay.json.example`.
+
+It needs no signing key, and must be given none. Open its port, 8446 by default, to managed systems and to sysadmins, and start it with `systemctl enable --now lintune-relay`. Then set `support_relay` in `common.php` to the name and port that agents and sysadmins use.
+
+To help someone, open the system's page, choose **Remote support**, and give the reason, whom it is for and how long it may last. The console shows a command once. From a machine with the `lintune` command and LinTune's `ca.pem`, run it, putting your administrative account in place of `you-adm`. SSH then asks for your security key as always. End the session in the console when you are done, or let it expire.
