@@ -94,6 +94,7 @@ expect "endorsement refused with too few shares" \
 $RK ca-init -out $S >/dev/null
 expect "the SSH user authority is created" "$RK ssh-ca-init -out $S/ssh-user-ca-acme.key | grep -q 'SSH user certificate authority: ssh-ed25519 '"
 expect "the break-glass escrow key is created" "$RK escrow-init -out $S/escrow-acme.key | grep -q '^Escrow key: '"
+expect "the secrets key is created" "$RK secrets-init -out $S/secrets-acme.key | grep -q '^Secrets key: '"
 $RK server-cert -ca-cert $S/ca.pem -ca-key $S/ca.key -name localhost -out tls >/dev/null
 $RK trust-statement -roots ceremony/roots.json -ca-cert $S/ca.pem -name localhost \
     -share ceremony/shares/active-bob.share -share ceremony/shares/active-alice.share -out $S/trust.json >/dev/null
@@ -106,7 +107,7 @@ cat > $S/signer.json <<JSON
  "trust_statement": "$S/trust.json", "ca_cert": "$S/ca.pem", "ca_key": "$S/ca.key",
  "log": "/var/lib/lintune-signer/signing.log", "client_cert_days": 30,
  "tenants": {"acme": {"online_key": "$S/online-acme.key", "keycert": "$S/keycert-acme.json", "ssh_user_ca": "$S/ssh-user-ca-acme.key", "escrow_key": "$S/escrow-acme.key",
-            "repository_keys": ["$KEYID"]}}}
+            "secrets_key": "$S/secrets-acme.key", "repository_keys": ["$KEYID"]}}}
 JSON
 chown -R lintune-signer:lintune-signclients $S; chmod 0600 $S/*.key
 install -d -m 0750 -o lintune-signer -g lintune-signclients /run/lintune
@@ -115,6 +116,7 @@ sleep 1; expect "signer listening, socket only for its clients" "[ \"\$(stat -c 
 expect "console account cannot reach the signer" "! runuser -u lintune-console -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/log/head >/dev/null 2>&1"
 expect "portal account cannot reach the signer" "! runuser -u lintune-portal -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/log/head >/dev/null 2>&1"
 expect "the signer publishes the escrow key's public half" "runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/trust | jq -e '.escrow_keys.acme | length == 44' >/dev/null"
+expect "the signer publishes the secrets key's public half, apart from the escrow key" "runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/trust | jq -e '(.secrets_keys.acme | length == 44) and .secrets_keys.acme != .escrow_keys.acme' >/dev/null"
 expect "the signer publishes the SSH user authority" "runuser -u lintune-worker -- curl -s --unix-socket /run/lintune/signer.sock http://s/v1/trust | jq -e '.ssh_user_cas.acme | startswith(\"ssh-ed25519 \")' >/dev/null"
 
 echo "== database and configuration"
@@ -505,6 +507,31 @@ expect "after use the key is replaced, and the one read no longer opens the volu
 expect "the build passphrase still opens it, reported as not LinTune's" "cryptsetup open --test-passphrase --key-file $W/disk.pw $DISK && q \"select slots from system_volumes where device='$DISK'\" | grep -q '\"owner\": \"other\"'"
 unlimit; drive diskcheck "$SID" "$W"
 losetup -d $DISK
+
+echo "== application configuration, with variables and secrets"
+PHPV=$(ls /etc/php | sort -V | tail -1)
+cp /etc/php/$PHPV/cli/php.ini $W/php.ini.orig
+unlimit; drive appcfg "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "the agent reports its key for secrets, and the server seals them to it" "[ \"\$(q \"select length(secrets_key) from systems where id='$SID'\")\" = 44 ] && [ \"\$(q \"select count(*) from appcfg_secret_copies where system_id='$SID'\")\" = 1 ]"
+F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "a key in php.ini is set, the rest of the file as it was" "grep -qx 'expose_php = Off' /etc/php/$PHPV/cli/php.ini && [ \"\$(diff /etc/php/$PHPV/cli/php.ini $W/php.ini.orig | grep -c '^[<>]')\" = 2 ]"
+expect "a template is rendered with a variable, a fact and a secret" "grep -q 'auth=e2e-secret-value' /etc/php/$PHPV/apache2/conf.d/99-lintune-sessions.ini && grep -q 'tcp://cache.e2e.internal:6379' /etc/php/$PHPV/apache2/conf.d/99-lintune-sessions.ini && grep -qx \"; \$(hostname)\" /etc/php/$PHPV/apache2/conf.d/99-lintune-sessions.ini"
+expect "a file holding a secret is readable only by root and the web server's group" "[ \"\$(stat -c '%a %U %G' /etc/php/$PHPV/apache2/conf.d/99-lintune-sessions.ini)\" = '640 root www-data' ]"
+expect "an Apache snippet passed apache2ctl and is in place" "grep -qx 'ServerSignature Off' /etc/apache2/conf-enabled/lintune-e2e.conf"
+expect "the secret is nowhere on the server, in the manifest or in the signing log" "! q 'select * from appcfg_variables, appcfg_secret_copies' | grep -q e2e-secret-value && ! jq -r .manifest.payload /var/lib/lintune/spool/manifest.json | base64 -d | grep -q e2e-secret-value && grep -q '\"secrets-seal\"' /var/lib/lintune-signer/signing.log && ! grep -q e2e-secret-value /var/lib/lintune-signer/signing.log"
+expect "nor in the agent's own state and report" "! grep -q e2e-secret-value /var/lib/lintune/applier/appconfig.json /var/lib/lintune/results/appconfig.json"
+expect "the agent reports both applications configured, none failed" "[ \"\$(q \"select group_concat(app order by app) from system_appcfg where system_id='$SID' and state in ('compliant','changed')\")\" = apache2,php ]"
+# A change made by hand is found within a minute and put right.
+sed -i 's/^expose_php = Off/expose_php = On/' /etc/php/$PHPV/cli/php.ini; sleep 61; /usr/sbin/lintune-agent applier-once
+expect "a key changed by hand is put right" "grep -qx 'expose_php = Off' /etc/php/$PHPV/cli/php.ini"
+F; worker
+unlimit; drive appcfgbad "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "a snippet apache2ctl refuses is put back, and reported" "grep -qx 'ServerSignature Off' /etc/apache2/conf-enabled/lintune-e2e.conf && [ \"\$(q \"select state from system_appcfg where system_id='$SID' and app='apache2'\")\" = failed ]"
+unlimit; drive appcfgcheck "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "withdrawn profiles leave nothing behind, and php.ini is as it was" "[ ! -e /etc/apache2/conf-enabled/lintune-e2e.conf ] && [ ! -e /etc/php/$PHPV/apache2/conf.d/99-lintune-sessions.ini ] && cmp -s /etc/php/$PHPV/cli/php.ini $W/php.ini.orig"
 
 echo "== adopting an existing system in observe mode"
 drive observe "$SID" "$W"
