@@ -11,6 +11,8 @@ $items = [
         'assets' => ['/asset-register', 'fa-barcode', 'Asset register', 'view'],
         'builds' => ['/builds', 'fa-compact-disc', 'Builds', 'tokens.manage'],
         'tokens' => ['/tokens', 'fa-key', 'Enrolment tokens', 'view'],
+        'configuration' => ['/configuration', 'fa-sliders', 'Configuration profiles', 'view'],
+        'catalogue' => ['/configuration/catalogue', 'fa-book', 'Settings catalogue', 'view'],
     ]],
     'software' => [null, 'fa-cubes', 'Applications', 'view', [
         'applications' => ['/applications', 'fa-cubes', 'Catalogue and assignments', 'view'],

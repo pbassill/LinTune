@@ -65,10 +65,11 @@ stage lintune-agent "$ARCH" "LinTune agent: managed configuration for Ubuntu sys
  The LinTune agent enrols a system with a LinTune server, reports its
  inventory, and applies the signed manifests it is given. Its network-facing
  half runs without privilege; its privileged half has no network access." "adduser, openssl, ca-certificates"
+echo "Recommends: nftables, needrestart, fwupd" >> "$WORK/lintune-agent/DEBIAN/control"
 R=$WORK/lintune-agent
 install -D -m 0755 "$WORK/bin/lintune-agent" "$R/usr/sbin/lintune-agent"
 install -D -m 0755 "$WORK/bin/lintune" "$R/usr/bin/lintune"
-for u in lintune-fetcher lintune-applier lintune-enrol; do install -D -m 0644 "$REPO/packaging/systemd/$u.service" "$R/usr/lib/systemd/system/$u.service"; done
+for u in lintune-fetcher lintune-applier lintune-enrol lintune-firewall; do install -D -m 0644 "$REPO/packaging/systemd/$u.service" "$R/usr/lib/systemd/system/$u.service"; done
 install -D -m 0755 "$REPO/server/resources/lintune-bootstrap" "$R/usr/sbin/lintune-bootstrap"
 cp "$REPO/LICENSES/Apache-2.0.txt" "$R/usr/share/doc/lintune-agent/"
 finish lintune-agent
@@ -104,6 +105,8 @@ mkdir -p "$R/usr/share/lintune"
     | grep -zv -e '^server/tests/' -e '^server/phpunit.xml$' -e '^server/composer\.' -e '^server/.gitignore$' \
     | sort -z | xargs -0 -I{} install -D -m 0644 {} "$R/usr/share/lintune/{}")
 chmod 0755 "$R"/usr/share/lintune/server/bin/* "$R/usr/share/lintune/server/resources/lintune-bootstrap"
+# The settings catalogue the agent and signer are built with, for the console's forms.
+install -D -m 0644 "$REPO/core/catalogue/settings.json" "$R/usr/share/lintune/server/data/settings.json"
 for f in lintune-common.conf lintune-agent.conf lintune-console.conf lintune-portal.conf setup-instances.sh; do install -D -m 0644 "$REPO/packaging/apache/$f" "$R/usr/share/lintune/apache/$f"; done
 chmod 0755 "$R/usr/share/lintune/apache/setup-instances.sh"
 for f in grants.sql.in grants-app.sql; do install -D -m 0644 "$REPO/packaging/mysql/$f" "$R/usr/share/lintune/mysql/$f"; done

@@ -40,6 +40,7 @@ final class Compiler
         $tenants = [];
         $apps = [];
         $patch = [];
+        $config = [];
         $compiled = [];
         $cas = null;
         $escrow = [];
@@ -80,6 +81,10 @@ final class Compiler
                 if (Patching::agentSupports($s['agent_version'])) {
                     $patch[$s['tenant_id']] ??= Patching::load($this->db, $s['tenant_id']);
                     array_push($resources, ...Patching::build($patch[$s['tenant_id']], $s, $groups));
+                }
+                if (Configuration::agentSupports($s['agent_version'])) {
+                    $config[$s['tenant_id']] ??= Configuration::load($this->db, $s['tenant_id']);
+                    array_push($resources, ...Configuration::build($config[$s['tenant_id']], $s['id'], $groups));
                 }
             }
             $compiled[$s['tenant_id']] = true;

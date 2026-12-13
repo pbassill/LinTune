@@ -122,6 +122,11 @@ final class Monitor
                 error_log('lintune staged rollouts for ' . $slug . ' failed: ' . $t->getMessage());
             }
             try {
+                Configuration::watch($this->db, $tid);
+            } catch (\Throwable $t) {
+                error_log('lintune configuration checks for ' . $slug . ' failed: ' . $t->getMessage());
+            }
+            try {
                 Vulnerabilities::watch($this->db, $tid);
             } catch (\Throwable $t) {
                 if ($this->db->inTransaction()) {

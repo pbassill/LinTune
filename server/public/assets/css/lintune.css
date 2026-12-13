@@ -101,3 +101,6 @@
 .lt-summary { max-width: 28rem; }
 .lt-summary-narrow { max-width: 18rem; }
 .lt-label-6 { width: 6rem; }
+.lt-check { width: 2.5rem; }
+.lt-value { width: 18rem; }
+details.card > summary { cursor: pointer; list-style-position: inside; }
