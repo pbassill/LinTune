@@ -246,6 +246,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/ssh-certificate", s.handleSSHCertificate)
 	mux.HandleFunc("POST /v1/escrow/open", s.handleEscrowOpen)
 	mux.HandleFunc("POST /v1/secrets/seal", s.handleSecretsSeal)
+	mux.HandleFunc("POST /v1/support-grant", s.handleSupportGrant)
 	mux.HandleFunc("GET /v1/log/head", s.handleLogHead)
 	return mux
 }
@@ -629,6 +630,54 @@ func (s *Service) handleSecretsSeal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"secrets": out})
+}
+
+// SupportGrantRequest asks for a support session to be authorised.
+type SupportGrantRequest struct {
+	Grant protocol.SupportGrant `json:"grant"`
+}
+
+// handleSupportGrant signs a support grant with the tenant's online key. It
+// checks the grant's structure and that its times are current, and writes it
+// to the signing log with the administrator, the session and its length.
+func (s *Service) handleSupportGrant(w http.ResponseWriter, r *http.Request) {
+	var req SupportGrantRequest
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	g := req.Grant
+	g.Type = protocol.TypeSupportGrant
+	if err := g.Validate(); err != nil {
+		fail(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	tk, ok := s.tenants[g.Tenant]
+	if !ok {
+		fail(w, http.StatusUnprocessableEntity, errors.New("no signing key for this tenant"))
+		return
+	}
+	now := s.now()
+	if g.NotBefore.After(now.Add(5*time.Minute)) || g.NotBefore.Before(now.Add(-5*time.Minute)) {
+		fail(w, http.StatusUnprocessableEntity, errors.New("a support session starts now"))
+		return
+	}
+	if g.NotAfter.After(tk.kc.NotAfter) {
+		fail(w, http.StatusUnprocessableEntity, errors.New("the session would outlast the signing key's certificate"))
+		return
+	}
+	env, err := protocol.Sign(protocol.TypeSupportGrant, g, tk.key)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.log.append(logEntry{Kind: "support-grant", Tenant: g.Tenant, Subject: g.SystemID,
+		Detail: fmt.Sprintf("session=%s kind=%s admin=%s minutes=%d", g.SessionID, g.Kind, g.Admin, int(g.NotAfter.Sub(g.NotBefore).Minutes())),
+		KeyID:  env.KeyID, Digest: env.PayloadDigest()}); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, protocol.SignedSupportGrant{KeyCert: tk.keycert, Grant: env})
 }
 
 func sha256Sum(b []byte) []byte {

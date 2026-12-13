@@ -95,6 +95,7 @@ func (a *Applier) Step() (*Result, error) {
 	_ = readJSON(a.p.ApplierState(), &a.state)
 
 	a.refreshPrivilegedFacts()
+	a.supportTick()
 	var sm protocol.SignedManifest
 	if err := readJSON(a.p.SpoolManifest(), &sm); err != nil {
 		if errors.Is(err, os.ErrNotExist) {

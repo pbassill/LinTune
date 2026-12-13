@@ -26,7 +26,10 @@ func main() {
 	if os.Args[1] == "disk" {
 		os.Exit(disk(os.Args[2:]))
 	}
-	fmt.Fprintln(os.Stderr, "usage: lintune status|version|disk")
+	if os.Args[1] == "support" {
+		os.Exit(supportCmd(os.Args[2:]))
+	}
+	fmt.Fprintln(os.Stderr, "usage: lintune status|version|disk|support")
 	os.Exit(2)
 }
 
