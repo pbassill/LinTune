@@ -1,0 +1,1207 @@
+{
+ "version": 1,
+ "note": "The standard configurations. Each is built only from the settings catalogue; the console and the tests check every value against it.",
+ "standards": [
+  {
+   "id": "ce",
+   "name": "Cyber Essentials",
+   "order": 1,
+   "description": "Brings a managed Linux system to the device-level requirements of the UK's Cyber Essentials scheme under its five technical controls, and records the evidence an assessor asks for. An organisation is assessed across its whole scope, which this does not cover by itself.",
+   "versions": [
+    {
+     "version": "1.0",
+     "released": "2026-12-13",
+     "follows": "NCSC Cyber Essentials: Requirements for IT Infrastructure v3.3, in force from 27 April 2026",
+     "controls": [
+      {
+       "id": "firewalls",
+       "title": "Firewalls"
+      },
+      {
+       "id": "secure_configuration",
+       "title": "Secure configuration"
+      },
+      {
+       "id": "updates",
+       "title": "Security update management"
+      },
+      {
+       "id": "access",
+       "title": "User access control"
+      },
+      {
+       "id": "malware",
+       "title": "Malware protection"
+      }
+     ],
+     "settings": [
+      {
+       "id": "firewall.enabled",
+       "value": true,
+       "control": "firewalls",
+       "ref": "A software firewall is turned on for every device that can reach the internet."
+      },
+      {
+       "id": "firewall.inbound",
+       "value": "drop",
+       "control": "firewalls",
+       "ref": "Unapproved inbound connections are blocked by default.",
+       "affects": "Connections from other systems are refused unless a rule allows them. Make sure the ports this system serves are opened, by this configuration's rules or by a profile."
+      },
+      {
+       "id": "firewall.rules",
+       "value": [
+        {
+         "proto": "tcp",
+         "port": 22,
+         "reason": "SSH administration"
+        }
+       ],
+       "control": "firewalls",
+       "ref": "Every rule that admits inbound traffic is approved and carries its business reason.",
+       "variants": [
+        "server"
+       ],
+       "variable": {}
+      },
+      {
+       "id": "desktop.autorun",
+       "value": false,
+       "control": "secure_configuration",
+       "ref": "Automatic running of content from removable media and downloads is switched off.",
+       "variants": [
+        "workstation"
+       ]
+      },
+      {
+       "id": "desktop.lock",
+       "value": true,
+       "control": "secure_configuration",
+       "ref": "Devices lock and need the user's credentials to unlock.",
+       "variants": [
+        "workstation"
+       ]
+      },
+      {
+       "id": "desktop.idle_delay",
+       "value": 900,
+       "control": "secure_configuration",
+       "ref": "An unattended device locks after a set time.",
+       "variants": [
+        "workstation"
+       ],
+       "variable": {
+        "min": 60,
+        "max": 900
+       }
+      },
+      {
+       "id": "services.rpcbind",
+       "value": "disabled",
+       "control": "secure_configuration",
+       "ref": "Software that is not needed is removed or disabled.",
+       "affects": "NFS file shares served from or mounted on this system stop working."
+      },
+      {
+       "id": "services.nfs_server",
+       "value": "disabled",
+       "control": "secure_configuration",
+       "ref": "Software that is not needed is removed or disabled.",
+       "affects": "This system stops serving NFS file shares."
+      },
+      {
+       "id": "services.snmpd",
+       "value": "disabled",
+       "control": "secure_configuration",
+       "ref": "Software that is not needed is removed or disabled.",
+       "affects": "Monitoring that polls this system over SNMP stops receiving answers."
+      },
+      {
+       "id": "services.vsftpd",
+       "value": "disabled",
+       "control": "secure_configuration",
+       "ref": "Software that is not needed is removed or disabled.",
+       "affects": "This system stops serving FTP."
+      },
+      {
+       "id": "services.rsync",
+       "value": "disabled",
+       "control": "secure_configuration",
+       "ref": "Software that is not needed is removed or disabled.",
+       "affects": "The rsync daemon stops; rsync over SSH is unaffected."
+      },
+      {
+       "id": "services.avahi",
+       "value": "disabled",
+       "control": "secure_configuration",
+       "ref": "Software that is not needed is removed or disabled.",
+       "affects": "Printers and shares are no longer discovered automatically on the local network."
+      },
+      {
+       "id": "services.cups",
+       "value": "disabled",
+       "control": "secure_configuration",
+       "ref": "Software that is not needed is removed or disabled.",
+       "variants": [
+        "server"
+       ],
+       "affects": "This system can no longer print or share printers."
+      },
+      {
+       "id": "updates.unattended",
+       "value": "lintune",
+       "control": "updates",
+       "ref": "Security updates are installed automatically, under LinTune's daily patching."
+      },
+      {
+       "id": "accounts.quality.minlen",
+       "value": 12,
+       "control": "access",
+       "ref": "Passwords are at least 12 characters long where no other technical control applies.",
+       "variable": {
+        "min": 12,
+        "max": 64
+       }
+      },
+      {
+       "id": "accounts.quality.dictcheck",
+       "value": true,
+       "control": "access",
+       "ref": "Common and easily guessed passwords are refused."
+      },
+      {
+       "id": "accounts.quality.usercheck",
+       "value": true,
+       "control": "access",
+       "ref": "A password that contains the account name is refused."
+      },
+      {
+       "id": "accounts.quality.enforce_for_root",
+       "value": true,
+       "control": "access",
+       "ref": "The password rules apply to administrative accounts as well."
+      },
+      {
+       "id": "accounts.lockout.enabled",
+       "value": true,
+       "control": "access",
+       "ref": "Guessing passwords is throttled or the account is locked after repeated failures."
+      },
+      {
+       "id": "accounts.lockout.deny",
+       "value": 10,
+       "control": "access",
+       "ref": "An account locks after no more than ten failed attempts.",
+       "variable": {
+        "min": 3,
+        "max": 10
+       }
+      },
+      {
+       "id": "accounts.lockout.fail_interval",
+       "value": 900,
+       "control": "access",
+       "ref": "Failed attempts are counted over a period long enough to stop guessing."
+      },
+      {
+       "id": "accounts.lockout.unlock_time",
+       "value": 900,
+       "control": "access",
+       "ref": "A locked account stays locked long enough to stop guessing."
+      },
+      {
+       "id": "mac.apparmor",
+       "value": true,
+       "control": "malware",
+       "ref": "Mandatory access control is loaded, the basis of LinTune's application allow-listing."
+      }
+     ],
+     "manual": [
+      {
+       "control": "firewalls",
+       "title": "Boundary firewalls and routers",
+       "how": "Outside LinTune's scope. The assessor examines the firewalls and routers at the edge of the organisation's network."
+      },
+      {
+       "control": "secure_configuration",
+       "title": "Default and guessable passwords on devices and software",
+       "how": "Evidenced by LinTune's identity management: system accounts have no password, people's accounts are created by LinTune and the break-glass password is unique to each system and held in escrow."
+      },
+      {
+       "control": "updates",
+       "title": "A supported operating system and supported software",
+       "how": "Evidenced by the inventory, which records each system's Ubuntu release. LinTune supports only releases that Canonical still supports."
+      },
+      {
+       "control": "updates",
+       "title": "Fixes rated critical or high applied within 14 days",
+       "how": "A matter of operation, not of setting. The readiness view counts, for each system, the fixes rated critical or high that have been available for more than 14 days, and the vulnerability policy refuses a deadline longer than 14 days."
+      },
+      {
+       "control": "access",
+       "title": "Named individual accounts, and administrative privilege only for those who need it",
+       "how": "Evidenced by LinTune's identity management: every account belongs to a person, and only the administrative accounts of the sysadmin group may use sudo."
+      },
+      {
+       "control": "access",
+       "title": "Multi-factor authentication",
+       "how": "Evidenced by LinTune's identity management: sign-in to systems and to the console needs a second factor."
+      },
+      {
+       "control": "malware",
+       "title": "Anti-malware software or application allow-listing",
+       "how": "Provided by LinTune's malware protection, a later phase. Until then, assess it by hand."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "level1",
+   "name": "Level 1 hardening",
+   "order": 2,
+   "description": "The practical baseline: settings that reduce the attack surface with little effect on how a system is used.",
+   "notice": "Level 1 and Level 2 are written independently, as the sysctl values, service states and file settings that they are. They follow the two profile levels of the published hardening benchmarks for Ubuntu, but they are not a benchmark, carry no benchmark's recommendation numbers and are not certified by any benchmark's publisher.",
+   "versions": [
+    {
+     "version": "1.0",
+     "released": "2026-12-13",
+     "follows": "Level 1 of the hardening benchmarks for Ubuntu 24.04 LTS (2.0.0) and Ubuntu 26.04 LTS (1.0.0), written independently",
+     "controls": [
+      {
+       "id": "kernel",
+       "title": "Kernel and memory"
+      },
+      {
+       "id": "network",
+       "title": "Network parameters"
+      },
+      {
+       "id": "firewall",
+       "title": "Host firewall"
+      },
+      {
+       "id": "filesystems",
+       "title": "Filesystems and kernel modules"
+      },
+      {
+       "id": "services",
+       "title": "Services"
+      },
+      {
+       "id": "ssh",
+       "title": "Remote access over SSH"
+      },
+      {
+       "id": "accounts",
+       "title": "Accounts and passwords"
+      },
+      {
+       "id": "privilege",
+       "title": "Privilege"
+      },
+      {
+       "id": "logging",
+       "title": "Logging and auditing"
+      },
+      {
+       "id": "updates",
+       "title": "Updates"
+      },
+      {
+       "id": "desktop",
+       "title": "Desktop session"
+      },
+      {
+       "id": "banners",
+       "title": "Warning banners"
+      },
+      {
+       "id": "boot",
+       "title": "Boot and mandatory access control"
+      }
+     ],
+     "settings": [
+      {
+       "id": "kernel.aslr",
+       "value": 2,
+       "control": "kernel",
+       "ref": "Memory layout is fully randomised."
+      },
+      {
+       "id": "kernel.dmesg_restrict",
+       "value": true,
+       "control": "kernel",
+       "ref": "Only administrators can read the kernel's message buffer."
+      },
+      {
+       "id": "kernel.kptr_restrict",
+       "value": 1,
+       "control": "kernel",
+       "ref": "Kernel addresses are hidden from unprivileged users."
+      },
+      {
+       "id": "kernel.ptrace_scope",
+       "value": 1,
+       "control": "kernel",
+       "ref": "A process can be traced only by its parent or by an administrator."
+      },
+      {
+       "id": "kernel.suid_dumpable",
+       "value": 0,
+       "control": "kernel",
+       "ref": "Programs that change privilege do not leave core dumps."
+      },
+      {
+       "id": "kernel.core_dumps",
+       "value": false,
+       "control": "kernel",
+       "ref": "Core dumps are not kept."
+      },
+      {
+       "id": "kernel.protected_links",
+       "value": true,
+       "control": "kernel",
+       "ref": "Links in shared directories cannot be used to redirect privileged programs."
+      },
+      {
+       "id": "kernel.protected_fifos",
+       "value": 2,
+       "control": "kernel",
+       "ref": "Named pipes in shared directories are protected from other users."
+      },
+      {
+       "id": "kernel.unprivileged_bpf",
+       "value": "2",
+       "control": "kernel",
+       "ref": "Unprivileged users cannot load programs into the kernel."
+      },
+      {
+       "id": "kernel.ip_forward",
+       "value": false,
+       "control": "network",
+       "ref": "The system does not route traffic between networks.",
+       "affects": "The system stops forwarding traffic, which container hosts, virtual machine hosts and VPN gateways need."
+      },
+      {
+       "id": "kernel.send_redirects",
+       "value": false,
+       "control": "network",
+       "ref": "The system does not send ICMP redirects."
+      },
+      {
+       "id": "kernel.accept_redirects",
+       "value": false,
+       "control": "network",
+       "ref": "ICMP redirects are ignored."
+      },
+      {
+       "id": "kernel.secure_redirects",
+       "value": false,
+       "control": "network",
+       "ref": "ICMP redirects from gateways are ignored too."
+      },
+      {
+       "id": "kernel.accept_source_route",
+       "value": false,
+       "control": "network",
+       "ref": "Source-routed packets are refused."
+      },
+      {
+       "id": "kernel.log_martians",
+       "value": true,
+       "control": "network",
+       "ref": "Packets with impossible addresses are logged."
+      },
+      {
+       "id": "kernel.icmp_broadcasts",
+       "value": true,
+       "control": "network",
+       "ref": "Broadcast ICMP requests are ignored."
+      },
+      {
+       "id": "kernel.icmp_bogus",
+       "value": true,
+       "control": "network",
+       "ref": "Bogus ICMP error responses are ignored."
+      },
+      {
+       "id": "kernel.rp_filter",
+       "value": "1",
+       "control": "network",
+       "ref": "Packets are checked against the route back to their source.",
+       "affects": "Replies arriving on a different interface from the one used to send are dropped, which breaks systems with more than one uplink or with asymmetric routes."
+      },
+      {
+       "id": "kernel.syncookies",
+       "value": true,
+       "control": "network",
+       "ref": "SYN cookies protect against connection floods."
+      },
+      {
+       "id": "kernel.accept_ra",
+       "value": false,
+       "control": "network",
+       "ref": "IPv6 router advertisements are not accepted.",
+       "affects": "Addresses and routes learnt from IPv6 router advertisements are no longer configured, so systems that rely on them lose IPv6."
+      },
+      {
+       "id": "firewall.enabled",
+       "value": true,
+       "control": "firewall",
+       "ref": "A host firewall is active."
+      },
+      {
+       "id": "firewall.inbound",
+       "value": "drop",
+       "control": "firewall",
+       "ref": "Inbound connections are refused by default.",
+       "affects": "Connections from other systems are refused unless a rule allows them. Make sure the ports this system serves are opened, by this configuration's rules or by a profile."
+      },
+      {
+       "id": "firewall.rules",
+       "value": [
+        {
+         "proto": "tcp",
+         "port": 22,
+         "reason": "SSH administration"
+        }
+       ],
+       "control": "firewall",
+       "ref": "Every open port is listed with its reason.",
+       "variants": [
+        "server"
+       ],
+       "variable": {}
+      },
+      {
+       "id": "firewall.log_refused",
+       "value": true,
+       "control": "firewall",
+       "ref": "Refused connections are logged, at a limited rate."
+      },
+      {
+       "id": "modules.cramfs",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Filesystem types that are not needed cannot be loaded."
+      },
+      {
+       "id": "modules.freevxfs",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Filesystem types that are not needed cannot be loaded."
+      },
+      {
+       "id": "modules.hfs",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Filesystem types that are not needed cannot be loaded."
+      },
+      {
+       "id": "modules.hfsplus",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Filesystem types that are not needed cannot be loaded.",
+       "affects": "Disks formatted on a Mac with HFS+ can no longer be read."
+      },
+      {
+       "id": "modules.jffs2",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Filesystem types that are not needed cannot be loaded."
+      },
+      {
+       "id": "modules.usb_storage",
+       "value": true,
+       "control": "filesystems",
+       "ref": "USB storage cannot be used on a server.",
+       "variants": [
+        "server"
+       ],
+       "affects": "USB drives connected to this server are not recognised."
+      },
+      {
+       "id": "filesystems.dev_shm",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Shared memory is mounted without devices, set-user programs or execution."
+      },
+      {
+       "id": "filesystems.tmp",
+       "value": true,
+       "control": "filesystems",
+       "ref": "/tmp is a separate filesystem without devices, set-user programs or execution.",
+       "affects": "After the next restart, programs can no longer be run from /tmp, which some installers do."
+      },
+      {
+       "id": "services.rpcbind",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "affects": "NFS file shares served from or mounted on this system stop working."
+      },
+      {
+       "id": "services.nfs_server",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "affects": "This system stops serving NFS file shares."
+      },
+      {
+       "id": "services.samba",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "affects": "This system stops serving Windows file shares."
+      },
+      {
+       "id": "services.snmpd",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "affects": "Monitoring that polls this system over SNMP stops receiving answers."
+      },
+      {
+       "id": "services.rsync",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "affects": "The rsync daemon stops; rsync over SSH is unaffected."
+      },
+      {
+       "id": "services.vsftpd",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "affects": "This system stops serving FTP."
+      },
+      {
+       "id": "services.apport",
+       "value": "disabled",
+       "control": "services",
+       "ref": "Crash reports are not collected, since they can contain sensitive memory."
+      },
+      {
+       "id": "services.avahi",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "variants": [
+        "server"
+       ]
+      },
+      {
+       "id": "services.cups",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "variants": [
+        "server"
+       ],
+       "affects": "This system can no longer print or share printers."
+      },
+      {
+       "id": "services.bluetooth",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "variants": [
+        "server"
+       ]
+      },
+      {
+       "id": "services.autofs",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "variants": [
+        "server"
+       ],
+       "affects": "Filesystems are no longer mounted automatically when used."
+      },
+      {
+       "id": "ssh.log_level",
+       "value": "VERBOSE",
+       "control": "ssh",
+       "ref": "SSH logs enough to show which key each person used."
+      },
+      {
+       "id": "ssh.max_sessions",
+       "value": 10,
+       "control": "ssh",
+       "ref": "A connection carries a limited number of sessions."
+      },
+      {
+       "id": "ssh.login_grace_time",
+       "value": 60,
+       "control": "ssh",
+       "ref": "An unfinished sign-in is dropped after a minute."
+      },
+      {
+       "id": "ssh.client_alive_interval",
+       "value": 300,
+       "control": "ssh",
+       "ref": "Idle sessions are checked, and dropped when the client has gone.",
+       "variable": {
+        "min": 15,
+        "max": 900
+       }
+      },
+      {
+       "id": "ssh.client_alive_count",
+       "value": 3,
+       "control": "ssh",
+       "ref": "Idle sessions are checked, and dropped when the client has gone."
+      },
+      {
+       "id": "ssh.max_startups",
+       "value": "10:30:60",
+       "control": "ssh",
+       "ref": "Unauthenticated connections are limited."
+      },
+      {
+       "id": "ssh.banner",
+       "value": "/etc/issue.net",
+       "control": "ssh",
+       "ref": "A warning is shown before sign-in."
+      },
+      {
+       "id": "ssh.disable_forwarding",
+       "value": true,
+       "control": "ssh",
+       "ref": "Port, agent and X11 forwarding are turned off.",
+       "affects": "SSH tunnels and port forwarding through this system stop working."
+      },
+      {
+       "id": "ssh.gssapi",
+       "value": false,
+       "control": "ssh",
+       "ref": "Kerberos sign-in is off, being unused."
+      },
+      {
+       "id": "ssh.hostbased",
+       "value": false,
+       "control": "ssh",
+       "ref": "Trust between hosts is not accepted for sign-in."
+      },
+      {
+       "id": "ssh.ignore_rhosts",
+       "value": true,
+       "control": "ssh",
+       "ref": "Legacy .rhosts files are ignored."
+      },
+      {
+       "id": "ssh.user_environment",
+       "value": false,
+       "control": "ssh",
+       "ref": "Users cannot set the environment of their sessions."
+      },
+      {
+       "id": "ssh.ciphers",
+       "value": "modern",
+       "control": "ssh",
+       "ref": "Only strong ciphers are offered.",
+       "affects": "Very old SSH clients and libraries can no longer connect."
+      },
+      {
+       "id": "ssh.macs",
+       "value": "modern",
+       "control": "ssh",
+       "ref": "Only strong message authentication is offered.",
+       "affects": "Very old SSH clients and libraries can no longer connect."
+      },
+      {
+       "id": "ssh.kex",
+       "value": "modern",
+       "control": "ssh",
+       "ref": "Only strong key exchange is offered.",
+       "affects": "Very old SSH clients and libraries can no longer connect."
+      },
+      {
+       "id": "accounts.pass_max_days",
+       "value": 365,
+       "control": "accounts",
+       "ref": "Passwords have a maximum age.",
+       "variable": {
+        "min": 1,
+        "max": 365
+       }
+      },
+      {
+       "id": "accounts.pass_min_days",
+       "value": 1,
+       "control": "accounts",
+       "ref": "A password cannot be changed again at once to cycle back to an old one."
+      },
+      {
+       "id": "accounts.pass_warn_age",
+       "value": 7,
+       "control": "accounts",
+       "ref": "Users are warned before their password expires."
+      },
+      {
+       "id": "accounts.umask",
+       "value": "027",
+       "control": "accounts",
+       "ref": "New files are not readable by everyone."
+      },
+      {
+       "id": "accounts.hash",
+       "value": "YESCRYPT",
+       "control": "accounts",
+       "ref": "Passwords are stored with a strong hash."
+      },
+      {
+       "id": "accounts.quality.minlen",
+       "value": 14,
+       "control": "accounts",
+       "ref": "Passwords are at least 14 characters long.",
+       "variable": {
+        "min": 14,
+        "max": 64
+       }
+      },
+      {
+       "id": "accounts.quality.dictcheck",
+       "value": true,
+       "control": "accounts",
+       "ref": "Dictionary words are refused as passwords."
+      },
+      {
+       "id": "accounts.quality.usercheck",
+       "value": true,
+       "control": "accounts",
+       "ref": "A password containing the account name is refused."
+      },
+      {
+       "id": "accounts.quality.enforce_for_root",
+       "value": true,
+       "control": "accounts",
+       "ref": "The password rules apply to the root account too."
+      },
+      {
+       "id": "accounts.lockout.enabled",
+       "value": true,
+       "control": "accounts",
+       "ref": "Accounts lock after repeated failed sign-ins."
+      },
+      {
+       "id": "accounts.lockout.deny",
+       "value": 5,
+       "control": "accounts",
+       "ref": "An account locks after five failed attempts.",
+       "variable": {
+        "min": 3,
+        "max": 5
+       }
+      },
+      {
+       "id": "accounts.lockout.fail_interval",
+       "value": 900,
+       "control": "accounts",
+       "ref": "Failed attempts are counted over fifteen minutes."
+      },
+      {
+       "id": "accounts.lockout.unlock_time",
+       "value": 900,
+       "control": "accounts",
+       "ref": "A locked account stays locked for fifteen minutes."
+      },
+      {
+       "id": "sudo.use_pty",
+       "value": true,
+       "control": "privilege",
+       "ref": "Commands run with sudo have their own terminal."
+      },
+      {
+       "id": "sudo.logfile",
+       "value": "/var/log/sudo.log",
+       "control": "privilege",
+       "ref": "Commands run with sudo are logged to their own file."
+      },
+      {
+       "id": "sudo.timestamp_timeout",
+       "value": 15,
+       "control": "privilege",
+       "ref": "Sudo asks for credentials again after a short time.",
+       "variable": {
+        "min": 0,
+        "max": 15
+       }
+      },
+      {
+       "id": "logging.storage",
+       "value": "persistent",
+       "control": "logging",
+       "ref": "The journal is kept across restarts."
+      },
+      {
+       "id": "logging.compress",
+       "value": true,
+       "control": "logging",
+       "ref": "Large journal entries are compressed."
+      },
+      {
+       "id": "updates.unattended",
+       "value": "lintune",
+       "control": "updates",
+       "ref": "Security updates are installed automatically."
+      },
+      {
+       "id": "desktop.lock",
+       "value": true,
+       "control": "desktop",
+       "ref": "The screen locks.",
+       "variants": [
+        "workstation"
+       ]
+      },
+      {
+       "id": "desktop.idle_delay",
+       "value": 900,
+       "control": "desktop",
+       "ref": "The screen locks after no more than fifteen minutes idle.",
+       "variants": [
+        "workstation"
+       ],
+       "variable": {
+        "min": 60,
+        "max": 900
+       }
+      },
+      {
+       "id": "desktop.lock_delay",
+       "value": 5,
+       "control": "desktop",
+       "ref": "Once the screen blanks, it locks within five seconds.",
+       "variants": [
+        "workstation"
+       ],
+       "variable": {
+        "min": 0,
+        "max": 5
+       }
+      },
+      {
+       "id": "desktop.automount",
+       "value": false,
+       "control": "desktop",
+       "ref": "Removable media are not mounted automatically.",
+       "variants": [
+        "workstation"
+       ],
+       "affects": "People open a USB drive from the file manager themselves; it no longer opens when connected."
+      },
+      {
+       "id": "desktop.autorun",
+       "value": false,
+       "control": "desktop",
+       "ref": "Software on removable media is never run automatically.",
+       "variants": [
+        "workstation"
+       ]
+      },
+      {
+       "id": "banners.issue",
+       "value": "Authorised use only. Activity on this system is monitored and recorded.\n",
+       "control": "banners",
+       "ref": "A warning is shown before local sign-in.",
+       "variable": {}
+      },
+      {
+       "id": "banners.issue_net",
+       "value": "Authorised use only. Activity on this system is monitored and recorded.\n",
+       "control": "banners",
+       "ref": "A warning is shown before remote sign-in.",
+       "variable": {}
+      },
+      {
+       "id": "banners.motd",
+       "value": "Authorised use only. Activity on this system is monitored and recorded.\n",
+       "control": "banners",
+       "ref": "A warning is shown after sign-in.",
+       "variable": {}
+      },
+      {
+       "id": "mac.apparmor",
+       "value": true,
+       "control": "boot",
+       "ref": "AppArmor is loaded and enforcing its profiles."
+      }
+     ],
+     "manual": [
+      {
+       "control": "filesystems",
+       "title": "Separate partitions for /var, /var/tmp, /var/log, /var/log/audit and /home, with restrictive mount options",
+       "how": "Decided when the system is built. LinTune's unattended build lays out these partitions; an existing system is assessed by hand."
+      },
+      {
+       "control": "boot",
+       "title": "A password on the bootloader",
+       "how": "Not yet in the settings catalogue. Assess by hand."
+      },
+      {
+       "control": "filesystems",
+       "title": "Permissions on sensitive files, such as /etc/shadow, /etc/gshadow and the cron directories",
+       "how": "Not yet in the settings catalogue. Assess by hand."
+      },
+      {
+       "control": "filesystems",
+       "title": "No world-writable files, and no files without an owner",
+       "how": "Found by a scan of the filesystem. Assess by hand."
+      },
+      {
+       "control": "accounts",
+       "title": "Only root has user ID 0, and every account has a unique ID",
+       "how": "Evidenced by LinTune's identity management, which owns the accounts of people and leaves system accounts as Ubuntu creates them."
+      },
+      {
+       "control": "logging",
+       "title": "File integrity checking",
+       "how": "Not yet provided. Wazuh's file integrity monitoring, a later phase, will cover it."
+      },
+      {
+       "control": "network",
+       "title": "Time synchronisation is configured and working",
+       "how": "Set by the time settings in a profile. The inventory records whether the clock is synchronised."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "level2",
+   "name": "Level 2 hardening",
+   "order": 3,
+   "description": "For systems where security matters more than convenience. It contains Level 1 and adds settings that remove function some estates rely on.",
+   "notice": "Level 1 and Level 2 are written independently, as the sysctl values, service states and file settings that they are. They follow the two profile levels of the published hardening benchmarks for Ubuntu, but they are not a benchmark, carry no benchmark's recommendation numbers and are not certified by any benchmark's publisher.",
+   "versions": [
+    {
+     "version": "1.0",
+     "released": "2026-12-13",
+     "follows": "Level 2 of the hardening benchmarks for Ubuntu 24.04 LTS (2.0.0) and Ubuntu 26.04 LTS (1.0.0), written independently",
+     "includes": {
+      "standard": "level1",
+      "version": "1.0"
+     },
+     "controls": [
+      {
+       "id": "kernel",
+       "title": "Kernel and memory"
+      },
+      {
+       "id": "network",
+       "title": "Network parameters"
+      },
+      {
+       "id": "firewall",
+       "title": "Host firewall"
+      },
+      {
+       "id": "filesystems",
+       "title": "Filesystems and kernel modules"
+      },
+      {
+       "id": "services",
+       "title": "Services"
+      },
+      {
+       "id": "ssh",
+       "title": "Remote access over SSH"
+      },
+      {
+       "id": "accounts",
+       "title": "Accounts and passwords"
+      },
+      {
+       "id": "privilege",
+       "title": "Privilege"
+      },
+      {
+       "id": "logging",
+       "title": "Logging and auditing"
+      },
+      {
+       "id": "updates",
+       "title": "Updates"
+      },
+      {
+       "id": "desktop",
+       "title": "Desktop session"
+      },
+      {
+       "id": "banners",
+       "title": "Warning banners"
+      },
+      {
+       "id": "boot",
+       "title": "Boot and mandatory access control"
+      }
+     ],
+     "settings": [
+      {
+       "id": "kernel.ptrace_scope",
+       "value": 2,
+       "control": "kernel",
+       "ref": "Only administrators can trace processes.",
+       "affects": "Debuggers such as gdb and strace can attach to running programs only when run as root."
+      },
+      {
+       "id": "modules.udf",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Filesystem types that are not needed cannot be loaded.",
+       "affects": "DVDs and some disk images can no longer be mounted."
+      },
+      {
+       "id": "modules.squashfs",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Filesystem types that are not needed cannot be loaded.",
+       "affects": "Snap packages stop working, including those Ubuntu installs by default, such as Firefox on a workstation."
+      },
+      {
+       "id": "modules.usb_storage",
+       "value": true,
+       "control": "filesystems",
+       "ref": "USB storage cannot be used.",
+       "affects": "USB drives are not recognised. Device control, a later phase, can permit the encrypted drives an organisation issues."
+      },
+      {
+       "id": "modules.dccp",
+       "value": true,
+       "control": "network",
+       "ref": "Network protocols that are not needed cannot be loaded."
+      },
+      {
+       "id": "modules.sctp",
+       "value": true,
+       "control": "network",
+       "ref": "Network protocols that are not needed cannot be loaded.",
+       "affects": "Telephony and signalling software that uses SCTP stops working."
+      },
+      {
+       "id": "modules.rds",
+       "value": true,
+       "control": "network",
+       "ref": "Network protocols that are not needed cannot be loaded."
+      },
+      {
+       "id": "modules.tipc",
+       "value": true,
+       "control": "network",
+       "ref": "Network protocols that are not needed cannot be loaded."
+      },
+      {
+       "id": "modules.firewire_core",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Ports that give devices direct access to memory are switched off.",
+       "affects": "FireWire devices stop working."
+      },
+      {
+       "id": "modules.thunderbolt",
+       "value": true,
+       "control": "filesystems",
+       "ref": "Ports that give devices direct access to memory are switched off.",
+       "affects": "Thunderbolt docks, and displays and network adapters connected through them, stop working."
+      },
+      {
+       "id": "services.avahi",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "variants": [
+        "workstation"
+       ],
+       "affects": "Printers and shares are no longer discovered automatically on the local network."
+      },
+      {
+       "id": "services.cups",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "variants": [
+        "workstation"
+       ],
+       "affects": "This workstation can no longer print."
+      },
+      {
+       "id": "services.bluetooth",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "variants": [
+        "workstation"
+       ],
+       "affects": "Bluetooth headsets, keyboards and mice stop working."
+      },
+      {
+       "id": "services.autofs",
+       "value": "disabled",
+       "control": "services",
+       "ref": "A service that is not needed is not running.",
+       "variants": [
+        "workstation"
+       ],
+       "affects": "Filesystems are no longer mounted automatically when used."
+      },
+      {
+       "id": "accounts.lockout.even_deny_root",
+       "value": true,
+       "control": "accounts",
+       "ref": "The root account locks after repeated failures too.",
+       "affects": "Repeated failed attempts at root's password lock it, including at the console."
+      },
+      {
+       "id": "logging.audit_rules",
+       "value": [
+        "time-change",
+        "identity",
+        "network",
+        "mac-policy",
+        "logins",
+        "session",
+        "permissions",
+        "access",
+        "mounts",
+        "deletion",
+        "sudoers",
+        "sudo-log",
+        "modules"
+       ],
+       "control": "logging",
+       "ref": "The audit system records changes to time, identity, network, policy, sign-ins, permissions, mounts, deletions, sudo and kernel modules."
+      },
+      {
+       "id": "logging.audit_immutable",
+       "value": true,
+       "control": "logging",
+       "ref": "Audit rules cannot be changed without a restart.",
+       "affects": "Changes to the audit rules take effect only after the system restarts."
+      },
+      {
+       "id": "boot.secure_boot",
+       "value": true,
+       "control": "boot",
+       "ref": "The system boots with Secure Boot on."
+      }
+     ],
+     "manual": [
+      {
+       "control": "logging",
+       "title": "Audit log retention and the action taken when the audit log fills",
+       "how": "Not yet in the settings catalogue. Assess by hand."
+      },
+      {
+       "control": "logging",
+       "title": "Logs sent to a central collector",
+       "how": "Provided by the Wazuh agent, a later phase. Until then, assess by hand."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
