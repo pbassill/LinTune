@@ -64,7 +64,8 @@ final class Configuration
 
     public const DOMAINS = ['kernel' => 'Kernel', 'ssh' => 'SSH server', 'accounts' => 'Accounts and authentication', 'privilege' => 'Privilege', 'time' => 'Time',
         'dns' => 'Name resolution', 'firewall' => 'Host firewall', 'logging' => 'Logging and audit', 'filesystems' => 'Filesystems', 'updates' => 'Updates',
-        'services' => 'Services', 'banners' => 'Banners', 'desktop' => 'Desktop session', 'mac' => 'Mandatory access control', 'boot' => 'Boot'];
+        'services' => 'Services', 'banners' => 'Banners', 'desktop' => 'Desktop session', 'language' => 'Language and keyboard', 'browser' => 'Web browsers',
+        'mail' => 'Mail client', 'office' => 'Office suite', 'mac' => 'Mandatory access control', 'boot' => 'Boot'];
 
     /** The catalogue grouped by domain. */
     public static function byDomain(): array
@@ -576,10 +577,17 @@ final class Configuration
     }
 
     /** The os_settings resource for one system's manifest. */
-    public static function build(array $t, string $systemId, array $groupIds, string $class): array
+    public static function build(array $t, string $systemId, array $groupIds, string $class, ?string $agentVersion = null): array
     {
         $settings = [];
+        $catalogue = self::catalogue();
         foreach (self::resolve($t, $systemId, $groupIds, $class) as $sid => $r) {
+            // A setting newer than the system's agent waits until it is updated:
+            // the agent would refuse a manifest naming a setting it does not know.
+            $since = $catalogue[$sid]['since'] ?? null;
+            if ($since !== null && $agentVersion !== null && version_compare($agentVersion, $since, '<')) {
+                continue;
+            }
             $settings[$sid] = ['value' => $r['winner']['value'], 'mode' => $r['winner']['mode'], 'profile' => mb_substr($r['winner']['profile'], 0, 80)];
         }
         if ($settings === []) {

@@ -105,5 +105,12 @@ final class ConfigurationTest extends TestCase
         $this->assertSame('os_settings', $res[0]['kind']);
         $this->assertSame(['value' => true, 'mode' => 'enforce', 'profile' => 'Baseline'], $res[0]['spec']['settings']['kernel.dmesg_restrict']);
         $this->assertSame([], Configuration::build(['profiles' => [], 'assignments' => [], 'priority' => []], 's', [], 'server'));
+
+        // A setting newer than a system's agent is held back until the agent
+        // is updated, since the agent would refuse a manifest naming it.
+        $t = $this->tenant();
+        $t['profiles']['base']['settings']['office.macros'] = false;
+        $this->assertArrayNotHasKey('office.macros', Configuration::build($t, 's2', [], 'workstation', '0.13.0')[0]['spec']['settings']);
+        $this->assertFalse(Configuration::build($t, 's2', [], 'workstation', '0.14.0')[0]['spec']['settings']['office.macros']['value']);
     }
 }
