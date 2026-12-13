@@ -49,7 +49,7 @@ mysqldump --defaults-extra-file="$WORK/my.cnf" --single-transaction --routines -
     "$(cat "$WORK/dbname")" > "$B/database.sql"
 
 # Configuration and public records, without private keys.
-tar -C / --exclude='etc/lintune/signer/*.key' --exclude='etc/lintune/tls/*.key' -cf "$B/etc-lintune.tar" etc/lintune
+tar -C / --exclude='etc/lintune/signer/*.key' --exclude='etc/lintune/tls/*.key' --exclude='etc/lintune/relay/*.key' -cf "$B/etc-lintune.tar" etc/lintune
 [ -d /var/lib/lintune-signer ] && tar -C / -cf "$B/signer-records.tar" var/lib/lintune-signer
 [ -d /var/lib/lintune/repo ] && tar -C / -cf "$B/repository.tar" var/lib/lintune/repo
 (cd "$B" && sha256sum -- * > SHA256SUMS)

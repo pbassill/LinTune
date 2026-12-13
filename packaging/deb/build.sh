@@ -83,6 +83,17 @@ install -D -m 0755 "$WORK/bin/lintune-signer" "$R/usr/sbin/lintune-signer"
 install -D -m 0644 "$REPO/packaging/systemd/lintune-signer.service" "$R/usr/lib/systemd/system/lintune-signer.service"
 finish lintune-signer
 
+# lintune-relay
+stage lintune-relay "$ARCH" "LinTune support relay
+ Joins a managed system's outbound connection to a sysadmin's for a remote
+ support session the signing service has granted. It holds no credential
+ that can open a session, and cannot read what passes." "adduser"
+R=$WORK/lintune-relay
+install -D -m 0755 "$WORK/bin/lintune-relay" "$R/usr/sbin/lintune-relay"
+install -D -m 0644 "$REPO/packaging/systemd/lintune-relay.service" "$R/usr/lib/systemd/system/lintune-relay.service"
+install -D -m 0644 "$REPO/packaging/config/relay.json.example" "$R/usr/share/doc/lintune-relay/relay.json.example"
+finish lintune-relay
+
 # lintune-keytools
 stage lintune-keytools "$ARCH" "LinTune offline key ceremony tool
  Creates and splits the LinTune root keys, endorses online keys, and issues

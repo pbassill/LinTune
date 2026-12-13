@@ -20,6 +20,10 @@ return [
 
     'valkey' => ['socket' => '/run/valkey/valkey-server.sock', 'prefix' => 'lt:'],
     'signer_socket' => '/run/lintune/signer.sock',
+    // The support relay's public name and port, which agents and sysadmins
+    // connect to. Use the agent address's name, whose certificate the relay
+    // presents.
+    'support_relay' => 'agent.lintune.example.org:8446',
 
     // Email notifications are sent by SMTP to this relay. A relay other than
     // this machine must offer STARTTLS.

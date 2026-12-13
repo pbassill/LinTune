@@ -90,6 +90,12 @@ final class Signer
         return (array) ($r['secrets'] ?? []);
     }
 
+    /** Signs a support grant; returns the signed grant with its key certificate. */
+    public function supportGrant(array $grant): array
+    {
+        return $this->call('POST', '/v1/support-grant', ['grant' => $grant]);
+    }
+
     public function logHead(): array
     {
         return $this->call('GET', '/v1/log/head');

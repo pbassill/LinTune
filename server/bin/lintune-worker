@@ -39,6 +39,8 @@ do {
         $certs = SshKeys::issueQueued($db, $signer);
         // Then approved break-glass retrievals: an administrator is waiting.
         $opened = Breakglass::process($db, $signer) + \LinTune\Domain\Disks::process($db, $signer);
+        // Then support sessions: a sysadmin is waiting to connect.
+        \LinTune\Domain\Support::process($db, $signer);
         if ($opened > 0) {
             fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " released {$opened} break-glass password(s) for retrieval\n");
         }
