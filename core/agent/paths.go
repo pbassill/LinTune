@@ -48,6 +48,13 @@ func (p Paths) SpoolManifest() string { return filepath.Join(p.SpoolDir(), "mani
 func (p Paths) PatchState() string { return filepath.Join(p.ApplierDir(), "patch.json") }
 
 // PatchReports holds the latest patching runs, for the fetcher to send.
+// SettingsState is the applier's record of the settings in force and the
+// files it wrote.
+func (p Paths) SettingsState() string { return filepath.Join(p.ApplierDir(), "settings.json") }
+
+// SettingsReport is the settings report the fetcher sends.
+func (p Paths) SettingsReport() string { return filepath.Join(p.ResultsDir(), "settings.json") }
+
 func (p Paths) PatchReports() string { return filepath.Join(p.ResultsDir(), "patch-reports.json") }
 
 // SoftwareHolds lists the packages LinTune itself has held.

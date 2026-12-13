@@ -1,0 +1,2052 @@
+{
+ "version": 1,
+ "note": "The settings catalogue. Each setting is data: the console builds its forms from it, and the signing service and the agent check every value against it.",
+ "settings": [
+  {
+   "id": "kernel.aslr",
+   "domain": "kernel",
+   "title": "Address space layout randomisation",
+   "description": "Randomises where programs, libraries and the stack are placed in memory, so that an exploit cannot rely on fixed addresses. 2 is full randomisation.",
+   "type": "int",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "kernel.randomize_va_space"
+   ],
+   "stricter": "higher",
+   "min": 0,
+   "max": 2,
+   "default": 2
+  },
+  {
+   "id": "kernel.dmesg_restrict",
+   "domain": "kernel",
+   "title": "Restrict the kernel log",
+   "description": "Only administrators may read the kernel's message buffer, which can reveal addresses useful to an exploit.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "kernel.dmesg_restrict"
+   ],
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "kernel.kptr_restrict",
+   "domain": "kernel",
+   "title": "Hide kernel addresses",
+   "description": "Hides kernel pointer values from unprivileged users. 2 hides them from everyone.",
+   "type": "int",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "kernel.kptr_restrict"
+   ],
+   "stricter": "higher",
+   "min": 0,
+   "max": 2,
+   "default": 1
+  },
+  {
+   "id": "kernel.ptrace_scope",
+   "domain": "kernel",
+   "title": "Restrict process tracing",
+   "description": "Limits which processes may trace or read the memory of others. 1 allows only a parent to trace its children; 2 only administrators; 3 nobody.",
+   "type": "int",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "kernel.yama.ptrace_scope"
+   ],
+   "stricter": "higher",
+   "min": 0,
+   "max": 3,
+   "default": 1
+  },
+  {
+   "id": "kernel.unprivileged_bpf",
+   "domain": "kernel",
+   "title": "Unprivileged BPF",
+   "description": "Whether unprivileged users may load BPF programs. 2 refuses them and can be changed back; 1 refuses them until the next start.",
+   "type": "enum",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "kernel.unprivileged_bpf_disabled"
+   ],
+   "stricter": [
+    "1",
+    "2",
+    "0"
+   ],
+   "values": [
+    "1",
+    "2",
+    "0"
+   ],
+   "default": "2"
+  },
+  {
+   "id": "kernel.suid_dumpable",
+   "domain": "kernel",
+   "title": "Core dumps of privileged programs",
+   "description": "0 means a program that changed its privileges never writes a core dump, which could contain secrets.",
+   "type": "int",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "fs.suid_dumpable"
+   ],
+   "stricter": "lower",
+   "min": 0,
+   "max": 2,
+   "default": 0
+  },
+  {
+   "id": "kernel.protected_links",
+   "domain": "kernel",
+   "title": "Protected links",
+   "description": "Refuses to follow links planted by another user in shared directories, a common way to trick a privileged program.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "fs.protected_hardlinks",
+    "fs.protected_symlinks"
+   ],
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "kernel.protected_fifos",
+   "domain": "kernel",
+   "title": "Protected FIFOs and files in shared directories",
+   "description": "Refuses to open FIFOs and regular files owned by others in world-writable sticky directories. 2 applies it to group-writable directories too.",
+   "type": "int",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "fs.protected_fifos",
+    "fs.protected_regular"
+   ],
+   "stricter": "higher",
+   "min": 0,
+   "max": 2,
+   "default": 2
+  },
+  {
+   "id": "kernel.ip_forward",
+   "domain": "kernel",
+   "title": "Packet forwarding",
+   "description": "Whether the system forwards packets between interfaces, as a router does. Off unless the system is a router or hosts containers that need it.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.ip_forward",
+    "net.ipv6.conf.all.forwarding"
+   ],
+   "stricter": "false",
+   "default": false,
+   "function": "Containers and virtual machines with routed networking need forwarding."
+  },
+  {
+   "id": "kernel.send_redirects",
+   "domain": "kernel",
+   "title": "Send ICMP redirects",
+   "description": "Only a router should tell other hosts to use a different route.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.conf.all.send_redirects",
+    "net.ipv4.conf.default.send_redirects"
+   ],
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "kernel.accept_redirects",
+   "domain": "kernel",
+   "title": "Accept ICMP redirects",
+   "description": "Accepting redirects lets anyone on the network change this system's routes.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.conf.all.accept_redirects",
+    "net.ipv4.conf.default.accept_redirects",
+    "net.ipv6.conf.all.accept_redirects",
+    "net.ipv6.conf.default.accept_redirects"
+   ],
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "kernel.secure_redirects",
+   "domain": "kernel",
+   "title": "Accept redirects from gateways",
+   "description": "Even redirects that claim to come from a listed gateway can be forged.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.conf.all.secure_redirects",
+    "net.ipv4.conf.default.secure_redirects"
+   ],
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "kernel.accept_source_route",
+   "domain": "kernel",
+   "title": "Accept source-routed packets",
+   "description": "Source routing lets a sender choose the path a packet takes, and so pass filters.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.conf.all.accept_source_route",
+    "net.ipv4.conf.default.accept_source_route",
+    "net.ipv6.conf.all.accept_source_route",
+    "net.ipv6.conf.default.accept_source_route"
+   ],
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "kernel.log_martians",
+   "domain": "kernel",
+   "title": "Log impossible addresses",
+   "description": "Logs packets whose source address could not be valid, which usually means spoofing or a misconfigured network.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.conf.all.log_martians",
+    "net.ipv4.conf.default.log_martians"
+   ],
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "kernel.icmp_broadcasts",
+   "domain": "kernel",
+   "title": "Ignore broadcast pings",
+   "description": "Stops the system taking part in amplification attacks that use broadcast pings.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.icmp_echo_ignore_broadcasts"
+   ],
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "kernel.icmp_bogus",
+   "domain": "kernel",
+   "title": "Ignore bogus ICMP errors",
+   "description": "Ignores malformed ICMP error replies rather than filling the log with them.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.icmp_ignore_bogus_error_responses"
+   ],
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "kernel.rp_filter",
+   "domain": "kernel",
+   "title": "Reverse path filtering",
+   "description": "Drops packets whose source address would not be routed back through the interface they arrived on. 1 is strict; 2 is loose, for systems with several routes.",
+   "type": "enum",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.conf.all.rp_filter",
+    "net.ipv4.conf.default.rp_filter"
+   ],
+   "stricter": [
+    "1",
+    "2",
+    "0"
+   ],
+   "values": [
+    "1",
+    "2",
+    "0"
+   ],
+   "default": "1",
+   "connectivity": true
+  },
+  {
+   "id": "kernel.syncookies",
+   "domain": "kernel",
+   "title": "SYN cookies",
+   "description": "Keeps the system answering when it is flooded with half-open connections.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv4.tcp_syncookies"
+   ],
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "kernel.accept_ra",
+   "domain": "kernel",
+   "title": "Accept IPv6 router advertisements",
+   "description": "A router advertisement can set this system's address and route. Servers with fixed addresses should not accept them.",
+   "type": "bool",
+   "provider": "sysctl",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "net.ipv6.conf.all.accept_ra",
+    "net.ipv6.conf.default.accept_ra"
+   ],
+   "stricter": "false",
+   "default": false,
+   "connectivity": true,
+   "function": "Systems that take their IPv6 address automatically need router advertisements."
+  },
+  {
+   "id": "modules.cramfs",
+   "domain": "kernel",
+   "title": "Disable cramfs filesystem",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "cramfs",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "modules.freevxfs",
+   "domain": "kernel",
+   "title": "Disable freevxfs filesystem",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "freevxfs",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "modules.hfs",
+   "domain": "kernel",
+   "title": "Disable HFS filesystem",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "hfs",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "modules.hfsplus",
+   "domain": "kernel",
+   "title": "Disable HFS+ filesystem",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "hfsplus",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "modules.jffs2",
+   "domain": "kernel",
+   "title": "Disable JFFS2 filesystem",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "jffs2",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "modules.udf",
+   "domain": "kernel",
+   "title": "Disable UDF filesystem",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "udf",
+   "stricter": "true",
+   "default": true,
+   "function": "Some optical discs and some removable media use UDF."
+  },
+  {
+   "id": "modules.squashfs",
+   "domain": "kernel",
+   "title": "Disable SquashFS filesystem",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "squashfs",
+   "stricter": "true",
+   "default": true,
+   "function": "Snaps are SquashFS images: disabling it stops every snap, Firefox included."
+  },
+  {
+   "id": "modules.usb_storage",
+   "domain": "kernel",
+   "title": "Disable USB mass storage",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "usb_storage",
+   "stricter": "true",
+   "default": true,
+   "function": "USB drives cannot be used at all. Removable device control offers finer choices."
+  },
+  {
+   "id": "modules.dccp",
+   "domain": "kernel",
+   "title": "Disable DCCP network protocol",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "dccp",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "modules.sctp",
+   "domain": "kernel",
+   "title": "Disable SCTP network protocol",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "sctp",
+   "stricter": "true",
+   "default": true,
+   "function": "Some telephony software uses SCTP."
+  },
+  {
+   "id": "modules.rds",
+   "domain": "kernel",
+   "title": "Disable RDS network protocol",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "rds",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "modules.tipc",
+   "domain": "kernel",
+   "title": "Disable TIPC network protocol",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "tipc",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "modules.firewire_core",
+   "domain": "kernel",
+   "title": "Disable FireWire",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "firewire_core",
+   "stricter": "true",
+   "default": true,
+   "function": "FireWire devices can read memory directly."
+  },
+  {
+   "id": "modules.thunderbolt",
+   "domain": "kernel",
+   "title": "Disable Thunderbolt",
+   "description": "The module is never loaded: an attempt to load it fails, and it is not loaded automatically. A module already loaded stays until the next start.",
+   "type": "bool",
+   "provider": "modprobe",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "thunderbolt",
+   "stricter": "true",
+   "default": true,
+   "function": "Thunderbolt docks and displays stop working; Thunderbolt devices can read memory directly."
+  },
+  {
+   "id": "ssh.log_level",
+   "domain": "ssh",
+   "title": "Logging level",
+   "description": "VERBOSE also logs the key used for each login, which an investigation needs.",
+   "type": "enum",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "LogLevel",
+   "connectivity": true,
+   "values": [
+    "VERBOSE",
+    "INFO"
+   ],
+   "stricter": [
+    "VERBOSE",
+    "INFO"
+   ],
+   "default": "VERBOSE"
+  },
+  {
+   "id": "ssh.max_sessions",
+   "domain": "ssh",
+   "title": "Sessions per connection",
+   "description": "How many sessions one connection may open.",
+   "type": "int",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "MaxSessions",
+   "connectivity": true,
+   "min": 1,
+   "max": 64,
+   "stricter": "lower",
+   "default": 10
+  },
+  {
+   "id": "ssh.login_grace_time",
+   "domain": "ssh",
+   "title": "Time to log in",
+   "description": "Seconds allowed to complete a login before the connection is closed.",
+   "type": "int",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "LoginGraceTime",
+   "connectivity": true,
+   "min": 10,
+   "max": 600,
+   "stricter": "lower",
+   "default": 60
+  },
+  {
+   "id": "ssh.client_alive_interval",
+   "domain": "ssh",
+   "title": "Idle check interval",
+   "description": "Seconds of silence after which the server checks the client is still there.",
+   "type": "int",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "ClientAliveInterval",
+   "connectivity": true,
+   "min": 15,
+   "max": 3600,
+   "stricter": "lower",
+   "default": 300
+  },
+  {
+   "id": "ssh.client_alive_count",
+   "domain": "ssh",
+   "title": "Idle checks before closing",
+   "description": "Unanswered checks after which an idle connection is closed.",
+   "type": "int",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "ClientAliveCountMax",
+   "connectivity": true,
+   "min": 0,
+   "max": 10,
+   "stricter": "lower",
+   "default": 3
+  },
+  {
+   "id": "ssh.max_startups",
+   "domain": "ssh",
+   "title": "Unauthenticated connections",
+   "description": "start:rate:full: beyond start unauthenticated connections, refuse rate per cent of new ones, and all beyond full.",
+   "type": "string",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "MaxStartups",
+   "connectivity": true,
+   "pattern": "^[0-9]{1,3}:[0-9]{1,3}:[0-9]{1,3}$",
+   "stricter": "none",
+   "default": "10:30:60"
+  },
+  {
+   "id": "ssh.banner",
+   "domain": "ssh",
+   "title": "Pre-login banner",
+   "description": "Shows the text of /etc/issue.net before login.",
+   "type": "enum",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "Banner",
+   "connectivity": true,
+   "values": [
+    "/etc/issue.net",
+    "none"
+   ],
+   "stricter": "none",
+   "default": "/etc/issue.net"
+  },
+  {
+   "id": "ssh.disable_forwarding",
+   "domain": "ssh",
+   "title": "Disable all forwarding",
+   "description": "No port, socket, agent or X11 forwarding at all.",
+   "type": "bool",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "DisableForwarding",
+   "connectivity": true,
+   "stricter": "true",
+   "default": true,
+   "function": "SSH tunnels and port forwarding stop working."
+  },
+  {
+   "id": "ssh.gssapi",
+   "domain": "ssh",
+   "title": "Kerberos (GSSAPI) authentication",
+   "description": "Off unless the estate uses Kerberos.",
+   "type": "bool",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "GSSAPIAuthentication",
+   "connectivity": true,
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "ssh.hostbased",
+   "domain": "ssh",
+   "title": "Host-based authentication",
+   "description": "Trusting a host rather than a person is never needed with LinTune's SSH authority.",
+   "type": "bool",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "HostbasedAuthentication",
+   "connectivity": true,
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "ssh.ignore_rhosts",
+   "domain": "ssh",
+   "title": "Ignore .rhosts files",
+   "description": "",
+   "type": "bool",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "IgnoreRhosts",
+   "connectivity": true,
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "ssh.user_environment",
+   "domain": "ssh",
+   "title": "Let users set the environment",
+   "description": "Letting users pass environment variables can bypass restrictions.",
+   "type": "bool",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "PermitUserEnvironment",
+   "connectivity": true,
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "ssh.ciphers",
+   "domain": "ssh",
+   "title": "Ciphers",
+   "description": "Modern: authenticated encryption and counter modes only.",
+   "type": "enum",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "Ciphers",
+   "connectivity": true,
+   "values": [
+    "modern"
+   ],
+   "map": {
+    "modern": "chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr"
+   },
+   "stricter": "none",
+   "default": "modern"
+  },
+  {
+   "id": "ssh.macs",
+   "domain": "ssh",
+   "title": "Message authentication",
+   "description": "Modern: encrypt-then-MAC with SHA-2 only.",
+   "type": "enum",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "MACs",
+   "connectivity": true,
+   "values": [
+    "modern"
+   ],
+   "map": {
+    "modern": "hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com"
+   },
+   "stricter": "none",
+   "default": "modern"
+  },
+  {
+   "id": "ssh.kex",
+   "domain": "ssh",
+   "title": "Key exchange",
+   "description": "Modern: post-quantum hybrid and Curve25519 first, then strong Diffie-Hellman groups.",
+   "type": "enum",
+   "provider": "sshd",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "KexAlgorithms",
+   "connectivity": true,
+   "values": [
+    "modern"
+   ],
+   "map": {
+    "modern": "sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group-exchange-sha256"
+   },
+   "stricter": "none",
+   "default": "modern"
+  },
+  {
+   "id": "accounts.pass_max_days",
+   "domain": "accounts",
+   "title": "Password maximum age",
+   "description": "Days before a local password must be changed. The NCSC advises against forced expiry; set it high unless a policy requires otherwise.",
+   "type": "int",
+   "provider": "logindefs",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "PASS_MAX_DAYS",
+   "min": 1,
+   "max": 99999,
+   "stricter": "lower",
+   "default": 365
+  },
+  {
+   "id": "accounts.pass_min_days",
+   "domain": "accounts",
+   "title": "Password minimum age",
+   "description": "Days before a changed password may be changed again.",
+   "type": "int",
+   "provider": "logindefs",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "PASS_MIN_DAYS",
+   "min": 0,
+   "max": 30,
+   "stricter": "higher",
+   "default": 1
+  },
+  {
+   "id": "accounts.pass_warn_age",
+   "domain": "accounts",
+   "title": "Password expiry warning",
+   "description": "Days of warning before a password expires.",
+   "type": "int",
+   "provider": "logindefs",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "PASS_WARN_AGE",
+   "min": 0,
+   "max": 30,
+   "stricter": "higher",
+   "default": 7
+  },
+  {
+   "id": "accounts.umask",
+   "domain": "accounts",
+   "title": "Default file permissions",
+   "description": "The permissions new files are created without. 027 keeps them from other users.",
+   "type": "enum",
+   "provider": "logindefs",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "UMASK",
+   "values": [
+    "077",
+    "027",
+    "022"
+   ],
+   "stricter": [
+    "077",
+    "027",
+    "022"
+   ],
+   "default": "027"
+  },
+  {
+   "id": "accounts.hash",
+   "domain": "accounts",
+   "title": "Password hashing",
+   "description": "The method for hashing local passwords.",
+   "type": "enum",
+   "provider": "logindefs",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "ENCRYPT_METHOD",
+   "values": [
+    "YESCRYPT",
+    "SHA512"
+   ],
+   "stricter": [
+    "YESCRYPT",
+    "SHA512"
+   ],
+   "default": "YESCRYPT"
+  },
+  {
+   "id": "accounts.quality.minlen",
+   "domain": "accounts",
+   "title": "Minimum password length",
+   "description": "Cyber Essentials requires at least 12 characters, or 8 with multi-factor authentication.",
+   "type": "int",
+   "provider": "pwquality",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "minlen",
+   "min": 8,
+   "max": 64,
+   "stricter": "higher",
+   "default": 12
+  },
+  {
+   "id": "accounts.quality.minclass",
+   "domain": "accounts",
+   "title": "Character classes required",
+   "description": "How many of lower case, upper case, digits and others a password must use. Length matters more.",
+   "type": "int",
+   "provider": "pwquality",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "minclass",
+   "min": 0,
+   "max": 4,
+   "stricter": "higher",
+   "default": 0
+  },
+  {
+   "id": "accounts.quality.dictcheck",
+   "domain": "accounts",
+   "title": "Refuse dictionary words",
+   "description": "",
+   "type": "bool",
+   "provider": "pwquality",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "dictcheck",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "accounts.quality.usercheck",
+   "domain": "accounts",
+   "title": "Refuse the account name",
+   "description": "",
+   "type": "bool",
+   "provider": "pwquality",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "usercheck",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "accounts.quality.enforce_for_root",
+   "domain": "accounts",
+   "title": "Apply to root",
+   "description": "The rules apply even when root sets a password.",
+   "type": "bool",
+   "provider": "pwquality",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "enforce_for_root",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "accounts.lockout.enabled",
+   "domain": "accounts",
+   "title": "Lock out after failed sign-ins",
+   "description": "Counts failed sign-ins with pam_faillock and locks the account for a time once the limit is reached. Cyber Essentials requires throttling or lockout after no more than ten attempts.",
+   "type": "bool",
+   "provider": "faillock",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "enabled",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "accounts.lockout.deny",
+   "domain": "accounts",
+   "title": "Failed attempts allowed",
+   "description": "Failed sign-ins within the interval that lock the account.",
+   "type": "int",
+   "provider": "faillock",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "deny",
+   "min": 3,
+   "max": 10,
+   "stricter": "lower",
+   "default": 10
+  },
+  {
+   "id": "accounts.lockout.unlock_time",
+   "domain": "accounts",
+   "title": "Lockout time",
+   "description": "Seconds the account stays locked.",
+   "type": "int",
+   "provider": "faillock",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "unlock_time",
+   "min": 60,
+   "max": 86400,
+   "stricter": "higher",
+   "default": 900
+  },
+  {
+   "id": "accounts.lockout.fail_interval",
+   "domain": "accounts",
+   "title": "Counting interval",
+   "description": "Seconds within which failures are counted together.",
+   "type": "int",
+   "provider": "faillock",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "fail_interval",
+   "min": 60,
+   "max": 86400,
+   "stricter": "higher",
+   "default": 900
+  },
+  {
+   "id": "accounts.lockout.even_deny_root",
+   "domain": "accounts",
+   "title": "Lock root out too",
+   "description": "",
+   "type": "bool",
+   "provider": "faillock",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "even_deny_root",
+   "stricter": "true",
+   "default": false,
+   "function": "Root can then be locked out at the console; the break-glass account is the way back in."
+  },
+  {
+   "id": "sudo.use_pty",
+   "domain": "privilege",
+   "title": "Run commands in a pseudo-terminal",
+   "description": "Stops a command run with sudo from staying behind in the background with privileges.",
+   "type": "bool",
+   "provider": "sudoers",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "use_pty",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "sudo.logfile",
+   "domain": "privilege",
+   "title": "Log file",
+   "description": "Records every sudo command in its own file, beside the journal.",
+   "type": "enum",
+   "provider": "sudoers",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "logfile",
+   "values": [
+    "/var/log/sudo.log",
+    "none"
+   ],
+   "stricter": [
+    "/var/log/sudo.log",
+    "none"
+   ],
+   "default": "/var/log/sudo.log"
+  },
+  {
+   "id": "sudo.timestamp_timeout",
+   "domain": "privilege",
+   "title": "Re-authentication interval",
+   "description": "Minutes before sudo asks again. 0 asks every time.",
+   "type": "int",
+   "provider": "sudoers",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "timestamp_timeout",
+   "min": 0,
+   "max": 60,
+   "stricter": "lower",
+   "default": 5
+  },
+  {
+   "id": "time.servers",
+   "domain": "time",
+   "title": "Time servers",
+   "description": "The NTP servers the system synchronises with, by name or address. Written for systemd-timesyncd, or for chrony where it is installed.",
+   "type": "list",
+   "provider": "ntp",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "servers",
+   "pattern": "^[A-Za-z0-9.:-]{1,253}$",
+   "max_items": 8,
+   "stricter": "none",
+   "default": [
+    "ntp.ubuntu.com"
+   ]
+  },
+  {
+   "id": "time.timezone",
+   "domain": "time",
+   "title": "Time zone",
+   "description": "The system's time zone, as an IANA name. LinTune works in UTC.",
+   "type": "string",
+   "provider": "timezone",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "timezone",
+   "pattern": "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$",
+   "stricter": "none",
+   "default": "Etc/UTC"
+  },
+  {
+   "id": "dns.servers",
+   "domain": "dns",
+   "title": "Name servers",
+   "description": "The resolvers systemd-resolved uses, in place of those the network supplies. Optionally address#name for DNS over TLS.",
+   "type": "list",
+   "provider": "resolved",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "Resolve/DNS",
+   "connectivity": true,
+   "pattern": "^[0-9A-Fa-f:.]{2,45}(#[A-Za-z0-9.-]{1,253})?$",
+   "max_items": 6,
+   "stricter": "none",
+   "default": []
+  },
+  {
+   "id": "dns.dnssec",
+   "domain": "dns",
+   "title": "DNSSEC validation",
+   "description": "yes refuses unsigned answers for signed zones and fails when the resolvers do not support DNSSEC.",
+   "type": "enum",
+   "provider": "resolved",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "Resolve/DNSSEC",
+   "connectivity": true,
+   "values": [
+    "yes",
+    "allow-downgrade",
+    "no"
+   ],
+   "stricter": [
+    "yes",
+    "allow-downgrade",
+    "no"
+   ],
+   "default": "allow-downgrade"
+  },
+  {
+   "id": "dns.over_tls",
+   "domain": "dns",
+   "title": "DNS over TLS",
+   "description": "yes requires an encrypted connection to the resolvers.",
+   "type": "enum",
+   "provider": "resolved",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "Resolve/DNSOverTLS",
+   "connectivity": true,
+   "values": [
+    "yes",
+    "opportunistic",
+    "no"
+   ],
+   "stricter": [
+    "yes",
+    "opportunistic",
+    "no"
+   ],
+   "default": "opportunistic"
+  },
+  {
+   "id": "firewall.enabled",
+   "domain": "firewall",
+   "title": "Host firewall",
+   "description": "LinTune's own nftables table, loaded at start by lintune-firewall.service. Traffic out, traffic already established, the loopback interface and the ICMP the network needs are always allowed.",
+   "type": "bool",
+   "provider": "firewall",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "enabled",
+   "connectivity": true,
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "firewall.inbound",
+   "domain": "firewall",
+   "title": "Other inbound connections",
+   "description": "What happens to an inbound connection no rule allows. Cyber Essentials requires them refused.",
+   "type": "enum",
+   "provider": "firewall",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "inbound",
+   "values": [
+    "drop",
+    "accept"
+   ],
+   "connectivity": true,
+   "stricter": [
+    "drop",
+    "accept"
+   ],
+   "default": "drop"
+  },
+  {
+   "id": "firewall.rules",
+   "domain": "firewall",
+   "title": "Inbound rules",
+   "description": "One rule per line: protocol, port or range, optionally from an address or network, and the reason, which Cyber Essentials requires. For example: tcp 22 from 10.20.0.0/16 # administration over SSH",
+   "type": "rules",
+   "provider": "firewall",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "rules",
+   "max_items": 100,
+   "connectivity": true,
+   "stricter": "none",
+   "default": []
+  },
+  {
+   "id": "firewall.log_refused",
+   "domain": "firewall",
+   "title": "Log refused connections",
+   "description": "Logs inbound connections that were refused, at most ten a minute.",
+   "type": "bool",
+   "provider": "firewall",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "log",
+   "connectivity": true,
+   "stricter": "true",
+   "default": false
+  },
+  {
+   "id": "logging.storage",
+   "domain": "logging",
+   "title": "Journal storage",
+   "description": "persistent keeps the journal across restarts.",
+   "type": "enum",
+   "provider": "journald",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "Journal/Storage",
+   "values": [
+    "persistent",
+    "auto",
+    "volatile"
+   ],
+   "stricter": [
+    "persistent",
+    "auto",
+    "volatile"
+   ],
+   "default": "persistent"
+  },
+  {
+   "id": "logging.compress",
+   "domain": "logging",
+   "title": "Compress the journal",
+   "description": "",
+   "type": "bool",
+   "provider": "journald",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "Journal/Compress",
+   "stricter": "none",
+   "default": true
+  },
+  {
+   "id": "logging.max_use",
+   "domain": "logging",
+   "title": "Journal size limit",
+   "description": "The most disk space the journal may use, such as 2G.",
+   "type": "string",
+   "provider": "journald",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "Journal/SystemMaxUse",
+   "pattern": "^[0-9]{1,6}[KMG]$",
+   "stricter": "none",
+   "default": "2G"
+  },
+  {
+   "id": "logging.forward_syslog",
+   "domain": "logging",
+   "title": "Forward to syslog",
+   "description": "Passes journal entries to rsyslog, for forwarding.",
+   "type": "bool",
+   "provider": "journald",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "Journal/ForwardToSyslog",
+   "stricter": "none",
+   "default": false
+  },
+  {
+   "id": "logging.audit_rules",
+   "domain": "logging",
+   "title": "Audit rules",
+   "description": "Sets of audit rules, from LinTune's fixed library, loaded with augenrules. Needs the auditd package.",
+   "type": "list",
+   "provider": "audit",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "rulesets",
+   "values": [
+    "time-change",
+    "identity",
+    "network",
+    "mac-policy",
+    "logins",
+    "session",
+    "permissions",
+    "access",
+    "mounts",
+    "deletion",
+    "sudoers",
+    "sudo-log",
+    "modules"
+   ],
+   "max_items": 13,
+   "stricter": "none",
+   "default": [
+    "time-change",
+    "identity",
+    "network",
+    "mac-policy",
+    "logins",
+    "session",
+    "permissions",
+    "access",
+    "mounts",
+    "deletion",
+    "sudoers",
+    "sudo-log",
+    "modules"
+   ]
+  },
+  {
+   "id": "logging.audit_immutable",
+   "domain": "logging",
+   "title": "Lock the audit rules",
+   "description": "Once loaded, the audit rules cannot be changed until the next start.",
+   "type": "bool",
+   "provider": "audit",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "immutable",
+   "stricter": "true",
+   "default": false,
+   "function": "A change to the audit rules then needs a restart to take effect."
+  },
+  {
+   "id": "kernel.core_dumps",
+   "domain": "kernel",
+   "title": "Core dumps",
+   "description": "Off: no program writes a core dump, which can hold passwords and keys.",
+   "type": "bool",
+   "provider": "coredump",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "enabled",
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "filesystems.dev_shm",
+   "domain": "filesystems",
+   "title": "Harden shared memory",
+   "description": "Mounts /dev/shm with nodev, nosuid and noexec, so that nothing can be run from it.",
+   "type": "bool",
+   "provider": "fstab",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "/dev/shm",
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "filesystems.tmp",
+   "domain": "filesystems",
+   "title": "/tmp in memory, hardened",
+   "description": "Mounts /tmp as a tmpfs with nodev, nosuid and noexec. Takes effect at the next start.",
+   "type": "bool",
+   "provider": "tmpmount",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "/tmp",
+   "stricter": "true",
+   "default": false,
+   "function": "Programs that run scripts from /tmp, some installers among them, fail."
+  },
+  {
+   "id": "updates.unattended",
+   "domain": "updates",
+   "title": "Automatic updates",
+   "description": "lintune: updates come only through LinTune's daily patching, from the snapshot it names; unattended: Ubuntu's unattended-upgrades also runs. Two mechanisms side by side make updates harder to reason about.",
+   "type": "enum",
+   "provider": "apt",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "unattended",
+   "values": [
+    "lintune",
+    "unattended"
+   ],
+   "stricter": "none",
+   "default": "lintune"
+  },
+  {
+   "id": "services.avahi",
+   "domain": "services",
+   "title": "Avahi (mDNS discovery)",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "avahi-daemon.service",
+    "avahi-daemon.socket"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled",
+   "function": "Printers and shares are no longer found automatically on the local network."
+  },
+  {
+   "id": "services.cups",
+   "domain": "services",
+   "title": "Printing (CUPS)",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "cups.service",
+    "cups.socket",
+    "cups-browsed.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled",
+   "function": "Printing stops."
+  },
+  {
+   "id": "services.bluetooth",
+   "domain": "services",
+   "title": "Bluetooth",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "bluetooth.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled",
+   "function": "Bluetooth devices stop working."
+  },
+  {
+   "id": "services.modemmanager",
+   "domain": "services",
+   "title": "ModemManager",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "ModemManager.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled",
+   "function": "Mobile broadband modems stop working."
+  },
+  {
+   "id": "services.rpcbind",
+   "domain": "services",
+   "title": "RPC bind",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "rpcbind.service",
+    "rpcbind.socket"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled",
+   "function": "NFS version 3 needs it."
+  },
+  {
+   "id": "services.nfs_server",
+   "domain": "services",
+   "title": "NFS server",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "nfs-server.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled"
+  },
+  {
+   "id": "services.samba",
+   "domain": "services",
+   "title": "Samba file sharing",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "smbd.service",
+    "nmbd.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled"
+  },
+  {
+   "id": "services.snmpd",
+   "domain": "services",
+   "title": "SNMP agent",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "snmpd.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled",
+   "function": "Monitoring by SNMP stops."
+  },
+  {
+   "id": "services.rsync",
+   "domain": "services",
+   "title": "rsync daemon",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "rsync.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled"
+  },
+  {
+   "id": "services.autofs",
+   "domain": "services",
+   "title": "Automounter",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "autofs.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled"
+  },
+  {
+   "id": "services.apport",
+   "domain": "services",
+   "title": "Crash reporting (Apport)",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "apport.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled"
+  },
+  {
+   "id": "services.vsftpd",
+   "domain": "services",
+   "title": "FTP server (vsftpd)",
+   "description": "Whether the service may run. Disabled stops it and does not start it again; masked also prevents anything else starting it. A service that is not installed is reported as such.",
+   "type": "enum",
+   "provider": "service",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "units": [
+    "vsftpd.service"
+   ],
+   "values": [
+    "enabled",
+    "disabled",
+    "masked"
+   ],
+   "stricter": [
+    "masked",
+    "disabled",
+    "enabled"
+   ],
+   "default": "disabled"
+  },
+  {
+   "id": "banners.issue",
+   "domain": "banners",
+   "title": "Console login banner",
+   "description": "The text of /etc/issue. It may not contain backslashes, which the login prompt would interpret.",
+   "type": "text",
+   "provider": "banner",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "/etc/issue",
+   "max_length": 2000,
+   "pattern": "^[^\\\\\\x00]*$",
+   "stricter": "none",
+   "default": "Authorised use only. Activity on this system is monitored and recorded.\n"
+  },
+  {
+   "id": "banners.issue_net",
+   "domain": "banners",
+   "title": "Network login banner",
+   "description": "The text of /etc/issue.net. It may not contain backslashes, which the login prompt would interpret.",
+   "type": "text",
+   "provider": "banner",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "/etc/issue.net",
+   "max_length": 2000,
+   "pattern": "^[^\\\\\\x00]*$",
+   "stricter": "none",
+   "default": "Authorised use only. Activity on this system is monitored and recorded.\n"
+  },
+  {
+   "id": "banners.motd",
+   "domain": "banners",
+   "title": "Message after login",
+   "description": "The text of /etc/motd. It may not contain backslashes, which the login prompt would interpret.",
+   "type": "text",
+   "provider": "banner",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "/etc/motd",
+   "max_length": 2000,
+   "pattern": "^[^\\\\\\x00]*$",
+   "stricter": "none",
+   "default": "Authorised use only. Activity on this system is monitored and recorded.\n"
+  },
+  {
+   "id": "desktop.idle_delay",
+   "domain": "desktop",
+   "title": "Screen blank after",
+   "description": "Seconds of inactivity before the screen blanks and, with locking on, locks. Cyber Essentials expects devices to lock when unattended.",
+   "type": "int",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/session/idle-delay"
+   ],
+   "min": 60,
+   "max": 3600,
+   "stricter": "lower",
+   "default": 900,
+   "dconf_type": "uint32"
+  },
+  {
+   "id": "desktop.lock",
+   "domain": "desktop",
+   "title": "Lock the screen",
+   "description": "The screen locks when it blanks.",
+   "type": "bool",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/screensaver/lock-enabled"
+   ],
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "desktop.lock_delay",
+   "domain": "desktop",
+   "title": "Grace before locking",
+   "description": "Seconds after blanking before the lock needs a password.",
+   "type": "int",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/screensaver/lock-delay"
+   ],
+   "min": 0,
+   "max": 300,
+   "stricter": "lower",
+   "default": 0,
+   "dconf_type": "uint32"
+  },
+  {
+   "id": "desktop.automount",
+   "domain": "desktop",
+   "title": "Mount removable media automatically",
+   "description": "",
+   "type": "bool",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/media-handling/automount",
+    "org/gnome/desktop/media-handling/automount-open"
+   ],
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "desktop.autorun",
+   "domain": "desktop",
+   "title": "Run content from removable media",
+   "description": "Cyber Essentials requires that content from removable media is never run automatically.",
+   "type": "bool",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/media-handling/autorun-never"
+   ],
+   "invert": true,
+   "stricter": "false",
+   "default": false
+  },
+  {
+   "id": "mac.apparmor",
+   "domain": "mac",
+   "title": "AppArmor enabled",
+   "description": "Confirms that AppArmor is enabled in the kernel. It is checked and reported; turning it on needs a change to the boot loader and a restart.",
+   "type": "bool",
+   "provider": "check",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "apparmor",
+   "check_only": true,
+   "stricter": "true",
+   "default": true
+  },
+  {
+   "id": "boot.secure_boot",
+   "domain": "boot",
+   "title": "Secure Boot",
+   "description": "Confirms that the system started with Secure Boot on. It is checked and reported, and is set in the firmware.",
+   "type": "bool",
+   "provider": "check",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "key": "secure_boot",
+   "check_only": true,
+   "stricter": "true",
+   "default": true
+  }
+ ]
+}

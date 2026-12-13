@@ -23,6 +23,7 @@ var SupportedKinds = map[string]bool{
 	resources.KindGroup: true, resources.KindAccount: true, resources.KindSudoRole: true,
 	resources.KindRootPolicy: true, resources.KindSSHPolicy: true,
 	resources.KindLoginPolicy: true, resources.KindBreakglass: true, resources.KindPatchPolicy: true,
+	resources.KindOSSettings: true,
 }
 
 type applierState struct {
@@ -54,6 +55,8 @@ type Applier struct {
 	softwareRun Runner
 	// rebootCheck replaces the check for a pending restart, in tests.
 	rebootCheck func() bool
+	// settingsTestRun runs the settings providers' commands under a test root.
+	settingsTestRun bool
 }
 
 // NewApplier loads the root-owned configuration and trust store.
@@ -117,6 +120,7 @@ func (a *Applier) Step() (*Result, error) {
 			// The manifest in force: keep its account leases moving on as
 			// the system keeps checking in, and patch when patching is due.
 			a.renewLeases(current.Resources)
+			a.settingsTick(0, nil, false)
 			a.patchTick(current.Resources)
 		}
 		return nil, nil
@@ -323,6 +327,8 @@ func (a *Applier) apply(gen uint64, list []protocol.Resource) []ResourceResult {
 		out = append(out, ResourceResult{Kind: resources.KindAccount, ID: "(no longer granted)", Outcome: "changed",
 			Detail: "disabled: " + strings.Join(disabled, ", ")})
 	}
-	// Software last, once the accounts and privilege are in place.
+	// Operating system settings, then software, once the accounts and
+	// privilege are in place.
+	out = append(out, a.settingsTick(gen, list, true)...)
 	return append(out, a.applySoftware(gen, softwareList)...)
 }

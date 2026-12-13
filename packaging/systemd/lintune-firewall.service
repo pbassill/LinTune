@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Loads LinTune's host firewall table at start, from the rule set the applier
+# wrote and checked. The applier enables it when a profile turns the firewall
+# on, and disables it when the firewall is turned off.
+
+[Unit]
+Description=LinTune host firewall
+Documentation=https://github.com/pbassill/LinTune
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+After=local-fs.target
+ConditionPathExists=/etc/lintune/firewall.nft
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/lintune/firewall.nft
+ExecStop=-/usr/sbin/nft delete table inet lintune
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=sysinit.target
