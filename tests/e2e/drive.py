@@ -245,7 +245,8 @@ else:
                      '/user-groups/' + st['sysadmin'], '/sudo-roles', '/approvals', '/alerts', '/health', '/security-keys', '/security-keys?status=lost',
                      '/breakglass/' + st['bg_id'], '/groups/' + st['all_systems'], '/applications', '/repositories', '/applications/' + st['apps']['e2e-hello'],
                      '/systems/' + sid + '/applications', '/patching', '/patching/policies/' + st['patch_policies'][0], '/systems/' + sid + '/patching',
-                     '/vulnerabilities', '/vulnerabilities?priority=high&kev=1', '/vulnerabilities/CVE-2099-0001', '/systems/' + sid + '/vulnerabilities']:
+                     '/vulnerabilities', '/vulnerabilities?priority=high&kev=1', '/vulnerabilities/CVE-2099-0001', '/systems/' + sid + '/vulnerabilities',
+                     '/configuration', '/configuration/catalogue', '/systems/' + sid + '/configuration']:
             s, h, _ = call(path); check('page ' + path, s == 200 and '<b>Warning</b>' not in h and '<b>Deprecated</b>' not in h, s)
         s, h, _ = call('/audit?verify=1'); check('audit chain verifies in the console', 'chain is intact' in h)
         s, h, _ = call('/systems/' + sid); check('inventory shown', 'Installed packages' in h and 'Ubuntu' in h)
@@ -605,6 +606,54 @@ else:
         s, h, hd = call('/patching/expedite', {'_csrf': csrf, 'packages': 'e2e-hello', 'target_type': 'system', 'system_id': sid, 'reason': 'Fixes a flaw found in testing'})
         check('an expedited update is asked for', s == 303)
         s, h, _ = call('/approvals'); check('and waits for a second administrator', 'Expedite e2e-hello' in h)
+    elif cmd == 'config':
+        s, h, _ = call('/configuration'); csrf = field(h, '_csrf'); check('the configuration page renders', s == 200 and 'New profile' in h)
+        s, h, _ = call('/configuration/catalogue'); check('the settings catalogue lists every domain', s == 200 and 'Host firewall' in h and 'kernel.dmesg_restrict' in h)
+        s, h, hd = call('/configuration/profiles', {'_csrf': csrf, 'name': 'E2E baseline', 'description': 'Settings the end-to-end test applies'})
+        pid = hd.get('Location', '').split('/')[3].split('?')[0]; check('a profile is created', s == 303 and len(pid) == 36)
+        settings = {'kernel.dmesg_restrict': 'true', 'modules.cramfs': 'true', 'accounts.pass_warn_age': '14', 'sudo.timestamp_timeout': '5',
+                    'banners.issue_net': 'Authorised use only. LinTune end-to-end test.\n', 'services.apport': 'disabled'}
+        form = {'_csrf': csrf, 'name': 'E2E baseline', 'note': 'First settings'}
+        for k, v in settings.items():
+            form['inc[' + k + ']'] = '1'; form['val[' + k + ']'] = v
+        s, h, _ = call('/configuration/profiles/' + pid, {**form, 'inc[firewall.rules]': '1', 'val[firewall.rules]': 'tcp 22 from everywhere'})
+        check('a firewall rule without a reason or a real source is refused', s == 400 and 'is not a rule' in h)
+        s, h, _ = call('/configuration/profiles/' + pid, {**form, 'inc[accounts.quality.minlen]': '1', 'val[accounts.quality.minlen]': '6'})
+        check('a value outside its range is refused', s == 400 and 'Minimum password length: must be from 8 to 64' in h)
+        s, h, hd = call('/configuration/profiles/' + pid, {**form, 'action': 'save'}); check('the settings are saved as revision 2', s == 303 and 'config_saved' in hd.get('Location', ''))
+        s, h, _ = call('/configuration/profiles/' + pid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'audit', 'action': 'simulate'})
+        check('simulating the assignment shows what would be checked, and sends nothing', s == 200 and 'nothing has been sent' in h and 'would be checked' in h)
+        s, h, _ = call('/configuration/profiles/' + pid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'audit', 'action': 'assign'})
+        check('the profile is assigned to the system in audit mode', s == 303)
+        st['config_profile'] = pid
+    elif cmd == 'configenforce':
+        pid = st['config_profile']
+        s, h, _ = call('/configuration/profiles/' + pid); csrf = field(h, '_csrf')
+        aid = re.search(r'/config-assignments/([0-9a-f-]{36})/delete', h).group(1)
+        check('the audit assignment is removed', call('/config-assignments/' + aid + '/delete', {'_csrf': csrf})[0] == 303)
+        s, h, _ = call('/configuration/profiles/' + pid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'enforce', 'action': 'simulate'})
+        check('simulating enforcement shows what would change', s == 200 and 'would change' in h)
+        check('the profile is enforced on the system', call('/configuration/profiles/' + pid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'enforce', 'action': 'assign'})[0] == 303)
+    elif cmd == 'configfirewall':
+        s, h, _ = call('/configuration'); csrf = field(h, '_csrf')
+        s, h, hd = call('/configuration/profiles', {'_csrf': csrf, 'name': 'E2E firewall'})
+        fid = hd.get('Location', '').split('/')[3].split('?')[0]
+        form = {'_csrf': csrf, 'name': 'E2E firewall', 'action': 'save', 'inc[firewall.enabled]': '1', 'val[firewall.enabled]': 'true', 'inc[firewall.inbound]': '1',
+                'val[firewall.inbound]': 'accept', 'inc[firewall.rules]': '1', 'val[firewall.rules]': 'tcp 8443 # the agent API\ntcp 22 from 10.0.0.0/8 # administration over SSH'}
+        check('a firewall profile is saved', call('/configuration/profiles/' + fid, form)[0] == 303)
+        check('and enforced on the system', call('/configuration/profiles/' + fid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'enforce', 'action': 'assign'})[0] == 303)
+        st['config_firewall'] = fid
+    elif cmd == 'configcheck':
+        pid = st['config_profile']
+        s, h, _ = call('/systems/' + sid + '/configuration')
+        check('the effective configuration shows each setting, where it comes from and its state', s == 200 and 'E2E baseline' in h and 'kernel.dmesg_restrict' in h and 'in effect' in h)
+        check('and what the agent noticed', 'Changed by hand' in h and 'Put right' in h and 'Reversed' in h and 'Confirmed' in h)
+        s, h, _ = call('/configuration/profiles/' + pid); csrf = field(h, '_csrf')
+        s, h, hd = call('/configuration/profiles/' + pid + '/revert/1', {'_csrf': csrf}); check('a profile returns to an earlier revision', s == 303)
+        s, h, _ = call('/configuration/profiles/' + pid); check('as a new revision, with history kept', 'revision 3' in h and 'Reverted to revision 1' in h)
+        s, h, _ = call('/alerts'); check('changes by hand and reversals are alerts', 'changed by hand in the last day' in h and 'had a change reversed' in h)
+        for p in (pid, st['config_firewall']):
+            check('a profile is deleted', call('/configuration/profiles/' + p + '/delete', {'_csrf': csrf})[0] == 303)
     elif cmd == 'vulncheck':
         s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
         check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h

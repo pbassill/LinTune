@@ -46,6 +46,7 @@ final class AgentApi
         $r->add('POST', '/agent/v1/certificate/renew', fn(Request $q) => $this->renew($q));
         $r->add('POST', '/agent/v1/escrow', fn(Request $q) => $this->escrow($q));
         $r->add('POST', '/agent/v1/patching', fn(Request $q) => $this->patching($q));
+        $r->add('POST', '/agent/v1/settings', fn(Request $q) => $this->settings($q));
         return $r;
     }
 
@@ -274,6 +275,16 @@ final class AgentApi
     }
 
     /** A sealed break-glass password from the system; nobody here can open it. */
+    private function settings(Request $q): Response
+    {
+        $s = $this->system($q);
+        if (strlen($q->body) > 2 * 1024 * 1024) {
+            throw new HttpError(413, 'report too large');
+        }
+        \LinTune\Domain\Configuration::report($this->db, $s, $q->json());
+        return Response::json(['ok' => true]);
+    }
+
     private function patching(Request $q): Response
     {
         $s = $this->system($q);

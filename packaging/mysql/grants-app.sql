@@ -198,4 +198,20 @@ GRANT SELECT ON lintune.advisory_notices TO 'lintune_console'@'localhost';
 GRANT SELECT ON lintune.advisory_feeds TO 'lintune_console'@'localhost';
 GRANT SELECT ON lintune.system_vulnerabilities TO 'lintune_console'@'localhost';
 GRANT SELECT ON lintune.lifecycle TO 'lintune_console'@'localhost';
+
+-- Added by migration 0009: operating system configuration.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.config_profiles TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT ON lintune.config_revisions TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.config_assignments TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.system_settings TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.config_events TO 'lintune_console'@'localhost';
+-- The agent API records what each agent reports.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.system_settings TO 'lintune_agent'@'localhost';
+GRANT SELECT, INSERT ON lintune.config_events TO 'lintune_agent'@'localhost';
+-- The worker compiles manifests from the profiles and raises the alerts.
+GRANT SELECT ON lintune.config_profiles TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.config_revisions TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.config_assignments TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.system_settings TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.config_events TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;

@@ -327,3 +327,9 @@ The import keeps the releases 22.04, 24.04 and 26.04, and any other release the 
 
 To roll a required application out in stages, choose **Staged** when assigning it. Systems patching under a pilot policy receive it first; the rest install it in their windows once the pilots have it.
 
+## 15. Operating system configuration
+
+Under **Configuration**, create a profile, tick the settings it should set and give their values, and save it. Assign it in audit mode first: each agent then reports, on the system's **Configuration** page, which settings already hold and which differ, and changes nothing. Use **Simulate** before saving a revision or making an assignment, to see what would change on each system. When the differences are understood, remove the audit assignment and assign the profile in enforce mode.
+
+Agents must be 0.9.0 or later. Install `nftables` for the host firewall (it is on Ubuntu servers by default), `auditd` for audit rules, and `libpam-pwquality` for the password quality rules to apply. Try lockout after failed sign-ins on a pilot group first: it changes the PAM stack through `pam-auth-update`. A firewall profile must include the rules for any inbound access you rely on, SSH administration among them; the connectivity guard protects only the system's connection to LinTune.
+

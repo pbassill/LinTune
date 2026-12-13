@@ -2,6 +2,27 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.9.0 (2026-12-13): operating system configuration
+
+The first part of phase 4 of the specification.
+
+### Added
+
+The settings catalogue: 107 settings across the kernel and its modules, the SSH server, accounts and authentication, sudo, time, name resolution, the host firewall, logging and audit rules, core dumps, filesystems, automatic updates, services, banners and the desktop session, with AppArmor and Secure Boot checked. It is data, `core/catalogue/settings.json`, from which the console builds its forms and against which the signing service and each agent check every value.
+
+Profiles, in revisions that are never changed; reverting to an earlier revision as a new one. Assignment to a system, a group or every system in enforce or audit mode, resolved by precedence and, between equals, by the stricter value.
+
+A new signed resource, `os_settings`, and twenty providers in the agent that write drop-ins or delimited blocks and leave the distribution's files as shipped, check each change with the subsystem's own validator, and reverse it if it fails. The connectivity guard: firewall, SSH and name-resolution changes are provisional until the system checks in again, and reversed if it cannot. Drift: LinTune's files are checked every thirty seconds and everything else every fifteen minutes; in enforce mode changes made by hand are put right, and in either mode reported.
+
+LinTune's own nftables table, loaded at start by `lintune-firewall.service`, in which every rule that opens a port carries its reason.
+
+Simulation of a proposed revision or assignment against what every agent last reported; the effective configuration of each system; alerts for settings that could not be applied, changes made by hand, and changes reversed by the guard.
+
+### Changed
+
+- The agent package recommends `nftables`, `needrestart` and `fwupd`.
+- A new permission, `config.manage`, held by the global and systems administrators.
+
 ## 0.8.0 (2026-12-12): advisory data, vulnerabilities, end of support, firmware and staged rollout
 
 The third and last part of phase 3 of the specification.

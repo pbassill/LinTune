@@ -240,6 +240,8 @@ func validateSoftware(kind, id string, spec []byte) (any, error) {
 		return s, nil
 	case KindPatchPolicy:
 		return validatePatchPolicy(id, spec)
+	case KindOSSettings:
+		return validateOSSettings(id, spec)
 	}
 	return nil, fmt.Errorf("unknown resource kind %q", kind)
 }

@@ -35,6 +35,7 @@ final class Console
     use AppPages;
     use PatchPages;
     use VulnPages;
+    use ConfigPages;
 
     private const PRE_COOKIE = '__Host-lintune_pre';
 
@@ -129,6 +130,7 @@ final class Console
         $this->appRoutes($r);
         $this->patchRoutes($r);
         $this->vulnRoutes($r);
+        $this->configRoutes($r);
         $r->add('GET', '/profile', fn() => $this->profile());
         $r->add('POST', '/profile/theme', fn() => $this->saveTheme());
         $r->add('POST', '/profile/password', fn() => $this->changePassword());
@@ -152,7 +154,7 @@ final class Console
         return new Response(View::render($template, $vars + [
             'alertCounts' => $alerts,
             'title' => $title, 'nav' => $nav, 'auth' => $this->auth, 'admin' => $this->auth->admin,
-            'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? self::IDENTITY_MESSAGES[$m] ?? self::KEY_MESSAGES[$m] ?? self::APP_MESSAGES[$m] ?? self::PATCH_MESSAGES[$m] ?? self::VULN_MESSAGES[$m] ?? null,
+            'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? self::IDENTITY_MESSAGES[$m] ?? self::KEY_MESSAGES[$m] ?? self::APP_MESSAGES[$m] ?? self::PATCH_MESSAGES[$m] ?? self::VULN_MESSAGES[$m] ?? self::CONFIG_MESSAGES[$m] ?? null,
             'pendingApprovals' => $this->auth->fullyAuthenticated() ? $this->access()->pendingCount() : 0,
         ]));
     }

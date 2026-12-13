@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -40,6 +41,10 @@ type fetcherState struct {
 	Deposited time.Time `json:"deposited"`
 	// PatchReported is the finish time of the last patching report sent.
 	PatchReported time.Time `json:"patch_reported"`
+	// SettingsDigest and SettingsReported: the last settings report sent,
+	// which is sent again only when it changes, or hourly.
+	SettingsDigest   string    `json:"settings_digest,omitempty"`
+	SettingsReported time.Time `json:"settings_reported"`
 }
 
 // FetcherStatus is published for the lintune command.
@@ -137,6 +142,9 @@ func (f *Fetcher) Cycle() error {
 	}
 	if err := f.depositEscrow(); err != nil {
 		return fmt.Errorf("escrow: %w", err)
+	}
+	if err := f.sendSettings(); err != nil {
+		return err
 	}
 	if err := f.sendPatchReports(); err != nil {
 		return fmt.Errorf("patching report: %w", err)
@@ -341,5 +349,28 @@ func (f *Fetcher) sendPatchReports() error {
 		}
 		f.state.PatchReported = r.Finished
 	}
+	return nil
+}
+
+// sendSettings sends the applier's settings report when it has changed, and
+// at least hourly while there is one.
+func (f *Fetcher) sendSettings() error {
+	rep, err := settingsSnapshot(f.p)
+	if err != nil {
+		return nil
+	}
+	body, _ := json.Marshal(struct {
+		G uint64
+		S []SettingState
+		E []ConfigEvent
+	}{rep.Generation, rep.Settings, rep.Events})
+	d := digest(body)
+	if d == f.state.SettingsDigest && time.Since(f.state.SettingsReported) < time.Hour {
+		return nil
+	}
+	if err := f.c.do("POST", "/agent/v1/settings", rep, nil); err != nil {
+		return err
+	}
+	f.state.SettingsDigest, f.state.SettingsReported = d, time.Now().UTC()
 	return nil
 }
