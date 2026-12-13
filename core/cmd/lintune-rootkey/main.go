@@ -40,7 +40,7 @@ Commands:
   server-cert     issue the server's TLS certificate from the authority
   trust-statement sign the statement telling agents which authority to trust (needs a quorum)
   ssh-ca-init     create a tenant's SSH user certificate authority key
-  escrow-init     create a tenant's escrow key for break-glass passwords
+  escrow-init     create a tenant's escrow key, for break-glass passwords and disk recovery keys
 
 Run "lintune-rootkey COMMAND -h" for the options of a command.
 `

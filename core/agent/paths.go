@@ -66,6 +66,25 @@ func (p Paths) BreakglassState() string { return filepath.Join(p.ApplierDir(), "
 
 // EscrowDeposit is a sealed break-glass password waiting for the fetcher.
 func (p Paths) EscrowDeposit() string { return filepath.Join(p.ResultsDir(), "escrow-breakglass.json") }
+
+// DisksState is the applier's record of the LUKS2 volumes it manages.
+func (p Paths) DisksState() string { return filepath.Join(p.ApplierDir(), "disks.json") }
+
+// DiskKeyDir holds each volume's management key, sealed with systemd-creds.
+func (p Paths) DiskKeyDir() string { return filepath.Join(p.ApplierDir(), "disk-keys") }
+
+// DisksPoke asks the applier to look at the disks now, not at its next round.
+func (p Paths) DisksPoke() string { return filepath.Join(p.ApplierDir(), "disks-poke") }
+
+// DisksReport is the disks report, for the fetcher to send.
+func (p Paths) DisksReport() string { return filepath.Join(p.ResultsDir(), "disks.json") }
+
+// DiskDeposits are sealed recovery keys waiting for the fetcher to deposit.
+func (p Paths) DiskDeposits() string { return filepath.Join(p.ResultsDir(), "escrow-disks.json") }
+
+// DiskHandover holds, for a system built by LinTune, the build's one-time
+// passphrase for each volume, which the applier uses once and deletes.
+func (p Paths) DiskHandover() string  { return p.j("/etc/lintune/disk-handover") }
 func (p Paths) FetcherStatus() string { return filepath.Join(p.StatusDir(), "fetcher.json") }
 func (p Paths) ApplierStatus() string { return filepath.Join(p.ResultsDir(), "applier-status.json") }
 func (p Paths) PrivilegedFacts() string {
