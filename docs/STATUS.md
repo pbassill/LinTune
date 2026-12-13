@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.13.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.14.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -112,7 +112,7 @@ Console administrators and portal users may register security keys by WebAuthn a
 
 **Staged rollout of applications.** A required application may be assigned with a staged rollout. Systems patching under a pilot policy receive it at once; once every pilot system it reaches has it installed, it is released, and the rest install it in their maintenance windows. A pilot that fails to install it halts the rollout and raises an alert; after a day the share of pilots that have it decides. A new version goes through the rollout again. An administrator can release or halt a rollout by hand.
 
-**Operating system configuration.** Settings are chosen from a catalogue of 107, across the kernel and its modules, the SSH server, accounts and authentication (password age and quality, lockout after failed sign-ins), sudo, time and the time zone, name resolution, the host firewall, the journal and audit rules, core dumps, filesystems, automatic updates, services, banners, the desktop session (screen locking and removable media), and two settings checked but not set (AppArmor and Secure Boot). The catalogue is data: the console builds its forms from it, and the signing service and each agent check every value against it, so that a value outside a setting's type and range is never signed or applied, and no setting can carry a second line into a configuration file.
+**Operating system configuration.** Settings are chosen from a catalogue of 147, across the kernel and its modules, the SSH server, accounts and authentication (password age and quality, lockout after failed sign-ins), sudo, time and the time zone, name resolution, the host firewall, the journal and audit rules, core dumps, filesystems, automatic updates, services, banners, the desktop session, the system's language and keyboard, the web browsers, the mail client, the office suite, and two settings checked but not set (AppArmor and Secure Boot). The catalogue is data: the console builds its forms from it, and the signing service and each agent check every value against it, so that a value outside a setting's type and range is never signed or applied, and no setting can carry a second line into a configuration file.
 
 Settings are gathered into profiles, kept in revisions that are never changed. Saving makes a new revision, which reaches the systems the profile is assigned to at their next check-in; reverting makes a new revision with an earlier one's settings, so that history is kept. Profiles are assigned to a system, a group or every system, in enforce or audit mode, and resolved like everything else: system before group before tenant, a group's priority, an exclusion always winning, and between equals the stricter value, as the catalogue defines it.
 
@@ -133,6 +133,44 @@ With its own key, the agent keeps a recovery key for every managed volume in a k
 A disk encryption policy, assigned one to a target like a patching policy, says how volumes unlock at boot: bound to the TPM and sealed to the PCRs given (7, the Secure Boot state, by default), or left as each volume is set up now. A volume bound to the TPM has `tpm2-device=auto` added to its line in `/etc/crypttab`. The root volume is bound only where the initial filesystem is built by dracut, as on Ubuntu 26.04, which is then rebuilt; on 24.04, whose initramfs-tools cannot use the TPM, the root volume is reported as not unlockable by the TPM at boot and is not bound. The policy can withdraw TPM unlocking from a system that has not checked in for a set number of days, so that a machine kept offline needs its recovery key to start; it is bound again when the system checks in. The policy also says which mounted filesystems must be encrypted: all, the root, or none.
 
 Each system's disks page shows every volume, its key slots and who made each one, its recovery key and when it was last proved, its TPM binding, the filesystems not on encrypted storage, and what the agent did. Alerts are raised for filesystems that policy says must be encrypted and are not, for volumes awaiting handover or without a recovery key in escrow, for a recovery key that stopped working, for TPM unlocking withdrawn, for a volume that could not be managed, and for every recovery key released.
+
+**Desktop settings.** The catalogue holds the settings that shape a workstation's desktop session:
+- the favourite applications in the dock, the wallpaper, and the interface, document and monospace fonts;
+- the keyboard layouts offered;
+- suspend on mains and on battery, and the power button;
+- whether shell extensions people install for themselves may run;
+- whether the login screen lists the people who use the machine, and its logo;
+- the default application for each type of file;
+- the applications that start at login;
+- the system's locale and its keyboard layout for the login screen and the console.
+
+GNOME's settings go into the dconf system databases, the login screen's into GDM's own. Settings that protect the machine, such as the screen lock, are always locked. The desktop preferences (wallpaper, fonts, keyboard layouts, favourites and power) are where every desktop starts, and each person may change them, unless the policy locks them too.
+
+The default applications are written to `/etc/xdg/mimeapps.list`, ahead of the distribution's list; GNOME offers no way to fix them, so a person may still choose otherwise. An application set to start at login is added from its own desktop file once it is installed. A locale must be installed before it is set, and LinTune says so rather than generate one.
+
+**Typed policy for the browsers, mail client and office suite.** The applications through which most hostile content arrives are governed through typed settings, chosen like any other setting from the catalogue and checked against it by the signing service and the agent.
+
+For Firefox, Chromium and Google Chrome alike, the settings cover:
+- the home page;
+- the browser's own password manager;
+- telemetry;
+- secure DNS, either off so that the system's resolver is used, or to a named resolver with no fall back;
+- extensions, either only those listed or any, with lists of those people may add and those always installed.
+
+Firefox can also be given certificate authorities to trust, taken from `/usr/local/share/ca-certificates`.
+
+For Thunderbird the settings cover remote content in messages, telemetry, its password manager and its add-ons.
+
+For LibreOffice they cover:
+- whether macros run at all, the macro security level and the trusted locations;
+- whether Writer and Calc update links when a document opens;
+- content from untrusted remote locations;
+- the removal of personal information when saving;
+- the default file format.
+
+Each is written to the application's own system-wide policy: `policies.json` for Firefox and Thunderbird, a managed policy file for Chromium and Chrome, and a configuration layer for LibreOffice in which every value is marked final. A person cannot change any of them from within the application. The files are written whether or not the application is installed yet, so a browser installed later is governed from its first start.
+
+A policies file that was there before LinTune is kept aside and put back when the settings are withdrawn. LinTune removes only a file that is still as it wrote it. While typed settings manage Firefox's policies on a system, an application configuration profile for the same file reports that it must defer to them rather than undo their work.
 
 **Application configuration.** A profile sets the configuration of one application, named by its definition in a catalogue built into LinTune. The first definitions cover Firefox, Chromium, Google Chrome, Apache, nginx, PHP, the MySQL server, the OpenSSH client, Docker Engine, containerd and the Wazuh agent. A definition says how LinTune tells the application is installed, which files a profile may manage and in what form, how a change is checked, and which units are reloaded or restarted to take it up. It is part of LinTune's code, approved as code is: a profile names a definition and its targets, never a path or a command of its own, and a file LinTune places in a directory always carries LinTune's name.
 
@@ -295,6 +333,12 @@ The delivery items of phase 4 are in place, with these pieces left over:
 
 **Remote support in this release.** Sessions at the command line are built; attended sessions at a workstation's desktop, through GNOME's remote desktop and the user's consent, arrive with the desktop companion, which asks the user. Opening a session takes effect without a second administrator; the record is the control until the approvals of phase 7. The relay does not consult the list of revoked certificates; it trusts an agent's certificate for the system a grant names, and a grant is made only for an active system. Recording of sessions on chosen groups of servers is still to come.
 
+**Desktop settings and typed policy in this release.** These limits apply:
+- **Older agents.** Settings new in 0.14.0 are held back from agents older than 0.14.0, which would refuse them, until those agents are updated.
+- **Certificates in Chromium and Chrome.** Certificate authorities are given to Firefox alone: on Linux, Chromium and Chrome keep certificates in each person's own store, which typed settings do not reach.
+- **Thunderbird accounts.** Account settings from each person's directory entry need a helper that runs as the person. They arrive with the desktop companion, as do login and logout scripts.
+- **The office suite.** Only the LibreOffice package from the Ubuntu archive is covered. A LibreOffice snap or Flatpak keeps its configuration inside its own package.
+
 **Application configuration in this release.** Profile changes take effect without a second administrator's approval, which arrives with phase 7. The catalogue's structured editors refuse what they cannot edit safely rather than guess: a YAML file holding several documents, and keys inside YAML lists, flow mappings or arrays of TOML tables. A YAML or TOML value LinTune sets is written on one line. JSON files are written back with their keys in order and their indentation kept, since JSON has no comments to keep. A template's facts are those the server knows from inventory. A secret is sealed to a system's key only once the agent has reported it, with its first application configuration report, so the first manifest after an agent is updated configures everything but the items that need a secret; the next one, moments later, carries them. MySQL is restarted to take up a change, so its profiles are best assigned to groups whose maintenance allows it until the change calendar of phase 8 arrives. The PHP definition has no check of its own, as PHP reports a mistake in its settings only as a warning when it starts.
 
 **Disk encryption in this release.** LUKS1 volumes are reported but not managed. The management key is sealed with `systemd-creds --with-key=auto`: to the TPM and the host key where there is a TPM, and to the host key alone where there is not, in which case it is protected at rest only by the encryption of the root filesystem. Key slots LinTune did not make are reported and never removed; removing a known passphrase is left to the administrator, once the recovery key is in escrow. The agent finds volumes with `lsblk`, and with `blkid` where udev is absent, as in a container.
@@ -308,12 +352,11 @@ The delivery items of phase 3 are in place. These pieces are left over:
 
 ## What remains of phase 5
 
-Application configuration and remote support at the command line are in place. These pieces of phase 5 are still to come:
+Application configuration, remote support at the command line, the desktop settings and typed policy for the browsers, mail client and office suite are in place. These pieces of phase 5 are still to come:
 - attended remote support at a workstation's desktop, and the recording of server sessions;
-- the standard desktop and office tooling, and the desktop settings;
-- typed policy for browsers, Thunderbird and LibreOffice;
+- the standard tooling for office, penetration testing and SOC workstations, as catalogued applications and profiles ready to assign;
 - printers and shares;
-- the desktop companion.
+- the desktop companion, with its helper that applies per-person settings at login.
 
 ## Phases not yet started
 

@@ -421,7 +421,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.13.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.14.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
@@ -463,6 +463,33 @@ foreach (array_merge($base, $srv) as $sid => $v) {
         default => ['compliant', null],
     };
     $ss->execute([$webId, $sid, $mode, $prof, is_string($v) ? $v : json_encode($v), null, $state, $detail, $ago('20 minutes')]);
+}
+// The workstations' desktop, browsers, mail client and office suite, and what ws-dux-014 reported.
+$wsApps = ['browser.home_page' => 'https://intranet.acme.example/', 'browser.password_manager' => false, 'browser.telemetry' => false,
+           'browser.secure_dns' => 'off', 'browser.block_other_extensions' => true,
+           'browser.firefox_extensions_required' => ['passwords@nextcloud https://addons.mozilla.org/firefox/downloads/latest/nextcloud-passwords/latest.xpi'],
+           'browser.chromium_extensions_allowed' => ['cjpalhdlnbpafiamejdnhcphjbkeiagm'], 'browser.certificates' => ['acme-root-ca.crt'],
+           'mail.remote_content' => false, 'mail.telemetry' => false, 'mail.block_other_add_ons' => true,
+           'office.macros' => false, 'office.macro_security' => 'very_high', 'office.update_links' => 'never', 'office.remote_content' => false,
+           'office.remove_personal_info' => true, 'office.default_format' => 'odf',
+           'desktop.lock_preferences' => false, 'desktop.favourite_apps' => ['firefox_firefox.desktop', 'thunderbird_thunderbird.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-writer.desktop', 'im.riot.Riot.desktop'],
+           'desktop.wallpaper' => '/usr/share/backgrounds/acme/acme-2027.png', 'desktop.keyboard_layouts' => ['gb'], 'desktop.user_extensions' => false, 'desktop.login_user_list' => false,
+           'desktop.default_apps' => ['application/pdf=org.gnome.Papers.desktop', 'text/html=firefox_firefox.desktop', 'x-scheme-handler/mailto=thunderbird_thunderbird.desktop'],
+           'desktop.autostart' => ['com.nextcloud.desktopclient.nextcloud.desktop', 'im.riot.Riot.desktop'], 'language.locale' => 'en_GB.UTF-8', 'language.keyboard' => 'gb'];
+$pWsApps = $profile('Workstation desktop and applications', 'The desktop, browsers, Thunderbird and LibreOffice on every workstation', [
+    [array_diff_key($wsApps, ['browser.certificates' => 1, 'desktop.autostart' => 1]), 'First desktop policy', '12 days'],
+    [$wsApps, 'Trust the Acme root in Firefox; start Nextcloud and Element at login', '2 days']]);
+$ca->execute([Util::uuid(), $tenant, $pWsApps, 'group', $dux, 'enforce', '[]', $actor['id'], $ago('12 days')]);
+$db->prepare('DELETE FROM system_settings WHERE system_id = ?')->execute([$wsId]);
+foreach (array_merge($base, $wsApps) as $sid => $v) {
+    $prof = array_key_exists($sid, $wsApps) ? 'Workstation desktop and applications' : 'Estate baseline';
+    $mode = $sid === 'mac.apparmor' ? 'audit' : 'enforce';
+    [$state, $detail] = match ($sid) {
+        'browser.certificates' => ['changed', null],
+        'desktop.autostart' => ['changed', null],
+        default => ['compliant', null],
+    };
+    $ss->execute([$wsId, $sid, $mode, $prof, is_string($v) ? $v : json_encode($v, JSON_UNESCAPED_SLASHES), null, $state, $detail, $ago('12 minutes')]);
 }
 $ce = $db->prepare('INSERT INTO config_events (system_id, seq, at, kind, settings, detail, received_at) VALUES (?,?,?,?,?,?,?)');
 $ce->execute([$webId, 41, $ago('9 days'), 'confirmed', '["firewall.enabled","firewall.inbound","firewall.log_refused","firewall.rules"]', 'the system checked in with the server after the change, which is now permanent', $ago('9 days')]);
