@@ -104,6 +104,7 @@ Identity and software reach systems as signed resources of eleven kinds (groups,
 | `packaging` | Apache, MySQL and systemd configuration | AGPL-3.0-or-later |
 | `docs` | Specification, protocol, threat model, installation, status and screenshots | Apache-2.0 |
 | `tests/e2e`, `tools/screenshots` | The end-to-end test, and the scripts that make the screenshots from it | AGPL-3.0-or-later |
+| `website` | www.lintune.com: the project's page and its release mailing list | AGPL-3.0-or-later; typefaces under the SIL Open Font Licence |
 
 The agent and protocol are under the Apache licence so that anyone may build compatible agents and tools; the server and signing service are under the AGPL so that improvements to a hosted LinTune are shared. See [LICENSE](LICENSE).
 

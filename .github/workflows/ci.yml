@@ -47,6 +47,22 @@ jobs:
       - name: Unit tests
         run: composer install --no-interaction --no-progress && vendor/bin/phpunit
 
+  website:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Lint
+        run: find website -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: Smoke test
+        env:
+          LINTUNE_SQL: mysql -uroot -proot
+        run: |
+          sudo systemctl start mysql
+          website/build.sh
+          website/tests/smoke.sh
+
   e2e:
     runs-on: ubuntu-24.04
     needs: [go, php]

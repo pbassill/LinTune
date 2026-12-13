@@ -178,6 +178,7 @@ sed -i 's/ServerName lintune.example.org/ServerName localhost/' /etc/apache2-lin
 sed -i 's/ServerName portal.lintune.example.org/ServerName localhost/' /etc/apache2-lintune-portal/sites-available/lintune-portal.conf
 for i in lintune-agent lintune-console lintune-portal; do APACHE_CONFDIR=/etc/apache2-$i apache2ctl start; done; sleep 1
 expect "agent API runs as its own account" "ps -o user:32= -C apache2 | sort -u | grep -qx lintune-agentapi"
+expect "the console serves its own Bootstrap and Font Awesome, from the package" "curl -sfk -o /dev/null https://localhost:8444/assets/vendor/bootstrap/css/bootstrap.min.css && curl -sfk -o /dev/null https://localhost:8444/assets/vendor/fontawesome/webfonts/fa-solid-900.woff2"
 expect "console runs as its own account" "ps -o user:32= -C apache2 | sort -u | grep -qx lintune-console"
 expect "portal runs as its own account" "ps -o user:32= -C apache2 | sort -u | grep -qx lintune-portal"
 expect "repository is served" "curl -sf --cacert /etc/lintune/ca.pem https://localhost:8443/repo/dists/stable/InRelease | grep -q 'Origin: LinTune'"
