@@ -41,6 +41,7 @@ Commands:
   trust-statement sign the statement telling agents which authority to trust (needs a quorum)
   ssh-ca-init     create a tenant's SSH user certificate authority key
   escrow-init     create a tenant's escrow key, for break-glass passwords and disk recovery keys
+  secrets-init    create a tenant's secrets key, for secrets in application configuration
 
 Run "lintune-rootkey COMMAND -h" for the options of a command.
 `
@@ -68,6 +69,8 @@ func main() {
 		err = cmdSSHCAInit(os.Args[2:])
 	case "escrow-init":
 		err = cmdEscrowInit(os.Args[2:])
+	case "secrets-init":
+		err = cmdX25519Init("secrets-init", "Secrets key", os.Args[2:])
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -253,8 +256,14 @@ func cmdSSHCAInit(args []string) error {
 // passwords to its public half, which reaches them in signed manifests; the
 // signing service holds the private half and opens a password only to seal
 // it again for an administrator whose retrieval was approved.
-func cmdEscrowInit(args []string) error {
-	fs := flag.NewFlagSet("escrow-init", flag.ExitOnError)
+func cmdEscrowInit(args []string) error { return cmdX25519Init("escrow-init", "Escrow key", args) }
+
+// cmdX25519Init makes an X25519 key held by the signing service: the escrow
+// key, or the secrets key, which application secrets are sealed to as they
+// are entered and which the signing service alone opens, to seal each again
+// to the key of the system it is for.
+func cmdX25519Init(name, label string, args []string) error {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	out := fs.String("out", "", "file to write the private key to")
 	_ = fs.Parse(args)
 	if *out == "" {
@@ -271,7 +280,7 @@ func cmdEscrowInit(args []string) error {
 	if err := pki.WriteSecret(*out, pki.EncodeX25519(&secret)); err != nil {
 		return err
 	}
-	fmt.Printf("Escrow key: %s\n", base64.StdEncoding.EncodeToString(pub))
+	fmt.Printf("%s: %s\n", label, base64.StdEncoding.EncodeToString(pub))
 	return nil
 }
 

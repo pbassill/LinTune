@@ -160,6 +160,16 @@ func status() int {
 	if b, err := os.ReadFile(p.ApplierStatus()); err == nil && json.Unmarshal(b, &ap) == nil {
 		fmt.Printf("Applied:       generation %d at %s\n", ap.AppliedGeneration, when(ap.AppliedAt))
 	}
+	var apps agent.AppConfigReport
+	if b, err := os.ReadFile(p.AppConfigReport()); err == nil && json.Unmarshal(b, &apps) == nil && len(apps.Apps) > 0 {
+		for i, a := range apps.Apps {
+			label := "Applications:"
+			if i > 0 {
+				label = ""
+			}
+			fmt.Printf("%-14s %s: %s (%s)\n", label, a.ID, strings.ReplaceAll(a.State, "_", " "), a.Detail)
+		}
+	}
 	fmt.Printf("Agent:         %s\n", agent.Version)
 	return 0
 }

@@ -1,0 +1,143 @@
+{
+ "version": 1,
+ "note": "Application definitions. Each names how LinTune finds the application, the files a profile may manage and in what form, how the configuration is checked, and how the application takes up a change. They are part of LinTune's code and are approved as code is, so that a profile can never name a command or a path of its own.",
+ "applications": [
+  {
+   "id": "firefox",
+   "title": "Firefox",
+   "description": "Firefox's enterprise policies, which Firefox reads when it starts. Both the snap and a packaged Firefox read the policies file in /etc/firefox/policies.",
+   "presence": {"snaps": ["firefox"], "packages": ["firefox", "firefox-esr"]},
+   "targets": [
+    {"id": "policies", "title": "Enterprise policies", "path": "/etc/firefox/policies/policies.json", "format": "json", "whole": true, "mode": "0644",
+     "hint": "Keys start with policies, for example policies / DisableTelemetry."}
+   ],
+   "takes_effect": "when Firefox next starts"
+  },
+  {
+   "id": "chromium",
+   "title": "Chromium",
+   "description": "Chromium's policies, as files of JSON. Policies in the managed directory are mandatory; those in the recommended directory are defaults a person may change.",
+   "presence": {"snaps": ["chromium"], "packages": ["chromium", "chromium-browser"]},
+   "targets": [
+    {"id": "managed", "title": "Mandatory policies", "dir": "/etc/chromium-browser/policies/managed", "names": "^lintune-[a-z0-9][a-z0-9-]{0,40}\\.json$", "mode": "0644", "syntax": "json"},
+    {"id": "recommended", "title": "Recommended policies", "dir": "/etc/chromium-browser/policies/recommended", "names": "^lintune-[a-z0-9][a-z0-9-]{0,40}\\.json$", "mode": "0644", "syntax": "json"}
+   ],
+   "takes_effect": "when Chromium next starts"
+  },
+  {
+   "id": "google-chrome",
+   "title": "Google Chrome",
+   "description": "Google Chrome's policies, as files of JSON, for organisations that install Chrome from Google's repository.",
+   "presence": {"packages": ["google-chrome-stable"]},
+   "targets": [
+    {"id": "managed", "title": "Mandatory policies", "dir": "/etc/opt/chrome/policies/managed", "names": "^lintune-[a-z0-9][a-z0-9-]{0,40}\\.json$", "mode": "0644", "syntax": "json"},
+    {"id": "recommended", "title": "Recommended policies", "dir": "/etc/opt/chrome/policies/recommended", "names": "^lintune-[a-z0-9][a-z0-9-]{0,40}\\.json$", "mode": "0644", "syntax": "json"}
+   ],
+   "takes_effect": "when Chrome next starts"
+  },
+  {
+   "id": "apache2",
+   "title": "Apache HTTP Server",
+   "description": "Configuration snippets and sites for Apache. Every change is checked with apache2ctl before Apache is reloaded, and put back if the check fails.",
+   "presence": {"packages": ["apache2"]},
+   "check": ["/usr/sbin/apache2ctl", "-t"],
+   "targets": [
+    {"id": "conf", "title": "Configuration snippets", "dir": "/etc/apache2/conf-enabled", "names": "^([0-9]{2}-)?lintune-[a-z0-9][a-z0-9-]{0,40}\\.conf$", "mode": "0644",
+     "units": ["apache2.service"], "action": "reload"},
+    {"id": "sites", "title": "Sites", "dir": "/etc/apache2/sites-enabled", "names": "^([0-9]{2}-)?lintune-[a-z0-9][a-z0-9-]{0,40}\\.conf$", "mode": "0644",
+     "units": ["apache2.service"], "action": "reload"}
+   ]
+  },
+  {
+   "id": "nginx",
+   "title": "nginx",
+   "description": "Configuration snippets and sites for nginx, checked with nginx -t before nginx is reloaded.",
+   "presence": {"packages": ["nginx", "nginx-core", "nginx-full", "nginx-light", "nginx-extras"]},
+   "check": ["/usr/sbin/nginx", "-t", "-q"],
+   "targets": [
+    {"id": "conf", "title": "Configuration snippets", "dir": "/etc/nginx/conf.d", "names": "^([0-9]{2}-)?lintune-[a-z0-9][a-z0-9-]{0,40}\\.conf$", "mode": "0644",
+     "units": ["nginx.service"], "action": "reload"},
+    {"id": "sites", "title": "Sites", "dir": "/etc/nginx/sites-enabled", "names": "^([0-9]{2}-)?lintune-[a-z0-9][a-z0-9-]{0,40}\\.conf$", "mode": "0644",
+     "units": ["nginx.service"], "action": "reload"}
+   ]
+  },
+  {
+   "id": "php",
+   "title": "PHP",
+   "description": "PHP's settings, for the command line, for Apache's PHP module and for PHP-FPM, in every version of PHP installed. Keys may be set in php.ini itself, leaving the rest of the file as it is, or whole files placed in the conf.d directories. Files for Apache and PHP-FPM may hold secrets, such as the password of a session store, and are then readable only by root and the web server's group.",
+   "presence": {"paths": ["/etc/php"]},
+   "targets": [
+    {"id": "cli-ini", "title": "php.ini for the command line", "path": "/etc/php/*/cli/php.ini", "format": "ini", "ini": {"separator": " = ", "comment": ";"},
+     "hint": "Keys are a section and a name, for example PHP / expose_php."},
+    {"id": "apache2-ini", "title": "php.ini for Apache", "path": "/etc/php/*/apache2/php.ini", "format": "ini", "ini": {"separator": " = ", "comment": ";"},
+     "units": ["apache2.service"], "action": "reload", "hint": "Keys are a section and a name, for example PHP / expose_php."},
+    {"id": "fpm-ini", "title": "php.ini for PHP-FPM", "path": "/etc/php/*/fpm/php.ini", "format": "ini", "ini": {"separator": " = ", "comment": ";"},
+     "units": ["php*-fpm.service"], "action": "reload", "hint": "Keys are a section and a name, for example PHP / expose_php."},
+    {"id": "cli-conf", "title": "Extra settings for the command line", "dir": "/etc/php/*/cli/conf.d", "names": "^99-lintune-[a-z0-9][a-z0-9-]{0,40}\\.ini$", "mode": "0644"},
+    {"id": "apache2-conf", "title": "Extra settings for Apache", "dir": "/etc/php/*/apache2/conf.d", "names": "^99-lintune-[a-z0-9][a-z0-9-]{0,40}\\.ini$", "mode": "0640", "group": "www-data",
+     "secrets": true, "units": ["apache2.service"], "action": "reload"},
+    {"id": "fpm-conf", "title": "Extra settings for PHP-FPM", "dir": "/etc/php/*/fpm/conf.d", "names": "^99-lintune-[a-z0-9][a-z0-9-]{0,40}\\.ini$", "mode": "0640", "group": "www-data",
+     "secrets": true, "units": ["php*-fpm.service"], "action": "reload"}
+   ]
+  },
+  {
+   "id": "mysql",
+   "title": "MySQL server",
+   "description": "Server settings for MySQL, as option files read after the distribution's own. They are checked with mysqld --validate-config, and MySQL is restarted to take them up, so assign them to a group whose maintenance allows it.",
+   "presence": {"paths": ["/usr/sbin/mysqld"]},
+   "check": ["/usr/sbin/mysqld", "--validate-config", "--user=mysql"],
+   "targets": [
+    {"id": "server", "title": "Server option files", "dir": "/etc/mysql/mysql.conf.d", "names": "^zz-lintune-[a-z0-9][a-z0-9-]{0,40}\\.cnf$", "mode": "0644",
+     "units": ["mysql.service"], "action": "restart"}
+   ]
+  },
+  {
+   "id": "openssh-client",
+   "title": "OpenSSH client",
+   "description": "Settings for the SSH client, for everyone on the system. They are read before the distribution's defaults, and the first value read wins. Each change is checked by having ssh read the configuration.",
+   "presence": {"packages": ["openssh-client"]},
+   "check": ["/usr/bin/ssh", "-F", "/etc/ssh/ssh_config", "-G", "lintune-check.invalid"],
+   "targets": [
+    {"id": "config", "title": "Client settings", "dir": "/etc/ssh/ssh_config.d", "names": "^([0-9]{2}-)?lintune-[a-z0-9][a-z0-9-]{0,40}\\.conf$", "mode": "0644"}
+   ],
+   "takes_effect": "at the next connection"
+  },
+  {
+   "id": "docker",
+   "title": "Docker Engine",
+   "description": "The Docker daemon's settings in daemon.json, checked with dockerd --validate. Docker is reloaded, which takes up the settings Docker can change while running; the rest wait for its next start.",
+   "presence": {"packages": ["docker.io", "docker-ce"]},
+   "check": ["/usr/bin/dockerd", "--validate", "--config-file=/etc/docker/daemon.json"],
+   "targets": [
+    {"id": "daemon", "title": "daemon.json", "path": "/etc/docker/daemon.json", "format": "json", "whole": true, "mode": "0644",
+     "units": ["docker.service"], "action": "reload", "hint": "Keys are the names in daemon.json, for example log-driver."}
+   ]
+  },
+  {
+   "id": "containerd",
+   "title": "containerd",
+   "description": "containerd's settings in config.toml, checked by having containerd read them. containerd is restarted to take them up.",
+   "presence": {"packages": ["containerd", "containerd.io"]},
+   "check": ["/usr/bin/containerd", "--config", "/etc/containerd/config.toml", "config", "dump"],
+   "targets": [
+    {"id": "config", "title": "config.toml", "path": "/etc/containerd/config.toml", "format": "toml", "whole": true, "mode": "0644",
+     "units": ["containerd.service"], "action": "restart", "hint": "Keys are tables and a name, for example plugins / io.containerd.grpc.v1.cri / sandbox_image."}
+   ]
+  },
+  {
+   "id": "wazuh-agent",
+   "title": "Wazuh agent",
+   "description": "The Wazuh agent's configuration: elements of ossec.conf, internal options, and the enrolment password, which is a secret. The agent is restarted to take up a change.",
+   "presence": {"packages": ["wazuh-agent"]},
+   "check": ["/var/ossec/bin/wazuh-agentd", "-t"],
+   "targets": [
+    {"id": "ossec", "title": "ossec.conf", "path": "/var/ossec/etc/ossec.conf", "format": "xml", "mode": "0640", "group": "wazuh",
+     "units": ["wazuh-agent.service"], "action": "restart", "hint": "Keys are elements from the root, for example ossec_config / client / server / address; @name sets an attribute."},
+    {"id": "internal", "title": "Internal options", "path": "/var/ossec/etc/local_internal_options.conf", "format": "ini", "ini": {"separator": "=", "comment": "#"}, "mode": "0640", "group": "wazuh",
+     "units": ["wazuh-agent.service"], "action": "restart", "hint": "Keys are option names, for example agent.debug."},
+    {"id": "enrolment", "title": "Enrolment password", "path": "/var/ossec/etc/authd.pass", "whole": true, "secrets": true, "mode": "0640", "group": "wazuh",
+     "units": ["wazuh-agent.service"], "action": "restart", "hint": "A template holding only {{secret.name}}."}
+   ]
+  }
+ ]
+}

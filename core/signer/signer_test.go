@@ -54,11 +54,14 @@ func setup(t *testing.T) (*Service, *protocol.TrustStore, string) {
 	var escrow [32]byte
 	_, _ = rand.Read(escrow[:])
 	_ = os.WriteFile(filepath.Join(dir, "escrow.key"), pki.EncodeX25519(&escrow), 0o600)
+	var secrets [32]byte
+	_, _ = rand.Read(secrets[:])
+	_ = os.WriteFile(filepath.Join(dir, "secrets.key"), pki.EncodeX25519(&secrets), 0o600)
 	cfg := Config{
 		Roots: write("roots.json", roots), CACert: filepath.Join(dir, "ca.pem"), CAKey: filepath.Join(dir, "ca.key"),
 		Log: filepath.Join(dir, "signing.log"),
 		Tenants: map[string]TenantConfig{"ukcd": {OnlineKey: filepath.Join(dir, "online.key"), KeyCert: write("kc.json", kcEnv), SSHUserCA: filepath.Join(dir, "ssh-ca.key"),
-			EscrowKey: filepath.Join(dir, "escrow.key"), RepositoryKeys: []string{testKeyFingerprint(1)}, ClassicSnaps: []string{"code"}}},
+			EscrowKey: filepath.Join(dir, "escrow.key"), SecretsKey: filepath.Join(dir, "secrets.key"), RepositoryKeys: []string{testKeyFingerprint(1)}, ClassicSnaps: []string{"code"}}},
 	}
 	svc, err := Load(cfg)
 	if err != nil {
@@ -331,5 +334,47 @@ func TestSoftwareAllowLists(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &tr)
 	if len(tr.RepositoryKeys["ukcd"]) != 1 || tr.RepositoryKeys["ukcd"][0] != testKeyFingerprint(1) || tr.ClassicSnaps["ukcd"][0] != "code" {
 		t.Fatalf("allow-lists not published: %+v %+v", tr.RepositoryKeys, tr.ClassicSnaps)
+	}
+}
+
+func TestSecretsSealedAgainForOneSystem(t *testing.T) {
+	svc, _, logPath := setup(t)
+	rec := httptest.NewRecorder()
+	svc.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/trust", nil))
+	var trust TrustResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &trust)
+	pubB, err := base64.StdEncoding.DecodeString(trust.SecretsKeys["ukcd"])
+	if err != nil || len(pubB) != 32 || trust.SecretsKeys["ukcd"] == trust.EscrowKeys["ukcd"] {
+		t.Fatalf("secrets key not published, or the same as the escrow key: %q", trust.SecretsKeys["ukcd"])
+	}
+	var secretsPub, escrowPub [32]byte
+	copy(secretsPub[:], pubB)
+	eb, _ := base64.StdEncoding.DecodeString(trust.EscrowKeys["ukcd"])
+	copy(escrowPub[:], eb)
+	sealed, _ := box.SealAnonymous(nil, []byte("redis-password"), &secretsPub, rand.Reader)
+	toEscrow, _ := box.SealAnonymous(nil, []byte("recovery key"), &escrowPub, rand.Reader)
+	sysPub, sysSec, _ := box.GenerateKey(rand.Reader)
+	seal := func(secrets map[string]string) *httptest.ResponseRecorder {
+		return post(t, svc.Handler(), "/v1/secrets/seal", SecretsSealRequest{Tenant: "ukcd", SystemID: sysID,
+			Recipient: base64.StdEncoding.EncodeToString(sysPub[:]), Secrets: secrets})
+	}
+	if rec := seal(map[string]string{"x": base64.StdEncoding.EncodeToString(toEscrow)}); rec.Code == 200 {
+		t.Fatal("something sealed to the escrow key must not be opened as a secret")
+	}
+	if rec := seal(map[string]string{"Bad-Name": base64.StdEncoding.EncodeToString(sealed)}); rec.Code == 200 {
+		t.Fatal("a badly named secret was accepted")
+	}
+	rec = seal(map[string]string{"cache_password": base64.StdEncoding.EncodeToString(sealed)})
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var out struct{ Secrets map[string]string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	again, _ := base64.StdEncoding.DecodeString(out.Secrets["cache_password"])
+	if plain, ok := box.OpenAnonymous(nil, again, sysPub, sysSec); !ok || string(plain) != "redis-password" {
+		t.Fatal("the system cannot open its secret")
+	}
+	if b, _ := os.ReadFile(logPath); !strings.Contains(string(b), `"secrets-seal"`) || !strings.Contains(string(b), "cache_password") || strings.Contains(string(b), "redis-password") {
+		t.Fatal("every sealing is logged by name, and the secret never is")
 	}
 }

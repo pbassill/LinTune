@@ -65,6 +65,12 @@ type TenantConfig struct {
 	// by "lintune-rootkey escrow-init". Optional: without it systems are
 	// given no break-glass account.
 	EscrowKey string `json:"escrow_key,omitempty"`
+	// SecretsKey is the tenant's key for the secrets used in application
+	// configuration, made by "lintune-rootkey secrets-init". The console
+	// seals each secret to its public half as it is entered; the signing
+	// service alone can open one, and does so only to seal it again to the
+	// key of the system it is for. Optional: without it, no secrets.
+	SecretsKey string `json:"secrets_key,omitempty"`
 	// RepositoryKeys are the fingerprints of the OpenPGP keys whose
 	// repositories systems may be given. A repository signed by any other
 	// key is refused, so that the server cannot add a source of software
@@ -82,6 +88,8 @@ type tenantKeys struct {
 	sshCA   ssh.Signer
 	// escrow is the X25519 key break-glass passwords are sealed to.
 	escrow, escrowPub *[32]byte
+	// secrets is the X25519 key application secrets are sealed to.
+	secrets, secretsPub *[32]byte
 	// repoKeys and classic are the operator's allow-lists.
 	repoKeys, classic map[string]bool
 }
@@ -195,6 +203,24 @@ func Load(cfg Config) (*Service, error) {
 			}
 			copy(tk.escrowPub[:], pubKey)
 		}
+		if tc.SecretsKey != "" {
+			raw, err := os.ReadFile(tc.SecretsKey)
+			if err != nil {
+				return nil, err
+			}
+			if tk.secrets, err = pki.DecodeX25519(raw); err != nil {
+				return nil, fmt.Errorf("secrets key for %s: %w", tenant, err)
+			}
+			pubKey, err := curve25519.X25519(tk.secrets[:], curve25519.Basepoint)
+			if err != nil {
+				return nil, err
+			}
+			tk.secretsPub = new([32]byte)
+			copy(tk.secretsPub[:], pubKey)
+			if tk.escrowPub != nil && *tk.escrowPub == *tk.secretsPub {
+				return nil, fmt.Errorf("the secrets key for %s must not be its escrow key", tenant)
+			}
+		}
 		s.tenants[tenant] = tk
 	}
 	if s.log, err = openLog(cfg.Log); err != nil {
@@ -219,6 +245,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/certificate", s.handleCertificate)
 	mux.HandleFunc("POST /v1/ssh-certificate", s.handleSSHCertificate)
 	mux.HandleFunc("POST /v1/escrow/open", s.handleEscrowOpen)
+	mux.HandleFunc("POST /v1/secrets/seal", s.handleSecretsSeal)
 	mux.HandleFunc("GET /v1/log/head", s.handleLogHead)
 	return mux
 }
@@ -250,6 +277,9 @@ type TrustResponse struct {
 	SSHUserCAs map[string]string `json:"ssh_user_cas"`
 	// EscrowKeys gives each tenant's escrow public key (X25519, base64).
 	EscrowKeys map[string]string `json:"escrow_keys"`
+	// SecretsKeys gives each tenant's secrets public key, which the console
+	// seals application secrets to.
+	SecretsKeys map[string]string `json:"secrets_keys"`
 	// RepositoryKeys and ClassicSnaps give each tenant's allow-lists, so
 	// that the console can say before signing what will be refused.
 	RepositoryKeys map[string][]string `json:"repository_keys"`
@@ -261,10 +291,13 @@ func (s *Service) handleTrust(w http.ResponseWriter, _ *http.Request) {
 	for t, k := range s.tenants {
 		kcs[t] = k.keycert
 	}
-	cas, escrow := map[string]string{}, map[string]string{}
+	cas, escrow, secrets := map[string]string{}, map[string]string{}, map[string]string{}
 	for t, k := range s.tenants {
 		if k.escrowPub != nil {
 			escrow[t] = base64.StdEncoding.EncodeToString(k.escrowPub[:])
+		}
+		if k.secretsPub != nil {
+			secrets[t] = base64.StdEncoding.EncodeToString(k.secretsPub[:])
 		}
 		if k.sshCA != nil {
 			cas[t] = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k.sshCA.PublicKey())))
@@ -274,7 +307,7 @@ func (s *Service) handleTrust(w http.ResponseWriter, _ *http.Request) {
 	for t, k := range s.tenants {
 		repos[t], classic[t] = sortedKeys(k.repoKeys), sortedKeys(k.classic)
 	}
-	writeJSON(w, http.StatusOK, TrustResponse{Roots: s.roots, TrustStatement: s.trust, KeyCerts: kcs, CAPEM: string(pki.CertPEM(s.ca)), SSHUserCAs: cas, EscrowKeys: escrow,
+	writeJSON(w, http.StatusOK, TrustResponse{Roots: s.roots, TrustStatement: s.trust, KeyCerts: kcs, CAPEM: string(pki.CertPEM(s.ca)), SSHUserCAs: cas, EscrowKeys: escrow, SecretsKeys: secrets,
 		RepositoryKeys: repos, ClassicSnaps: classic})
 }
 
@@ -527,6 +560,75 @@ func (s *Service) handleEscrowOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"sealed": base64.StdEncoding.EncodeToString(out)})
+}
+
+// SecretsSealRequest asks for a system's secrets, sealed to the tenant's
+// secrets key, to be sealed again to the system's own key.
+type SecretsSealRequest struct {
+	Tenant    string            `json:"tenant"`
+	SystemID  string            `json:"system_id"`
+	Recipient string            `json:"recipient"` // base64 X25519 public key of the system
+	Secrets   map[string]string `json:"secrets"`   // name: base64, sealed to the secrets key
+}
+
+var secretNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+
+// handleSecretsSeal seals secrets again for one system. The plain text
+// exists only here, for the moment it takes; every call is logged with the
+// system, the names and the key they were sealed to.
+func (s *Service) handleSecretsSeal(w http.ResponseWriter, r *http.Request) {
+	var req SecretsSealRequest
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	tk, ok := s.tenants[req.Tenant]
+	if !ok || tk.secrets == nil {
+		fail(w, http.StatusUnprocessableEntity, errors.New("no secrets key for this tenant"))
+		return
+	}
+	if !protocol.ValidSystemID(req.SystemID) || len(req.Secrets) == 0 || len(req.Secrets) > resources.MaxAppSecrets {
+		fail(w, http.StatusUnprocessableEntity, errors.New("a system and 1 to 100 secrets are needed"))
+		return
+	}
+	recipient, err := base64.StdEncoding.DecodeString(req.Recipient)
+	if err != nil || len(recipient) != 32 {
+		fail(w, http.StatusUnprocessableEntity, errors.New("the system's key could not be read"))
+		return
+	}
+	var to [32]byte
+	copy(to[:], recipient)
+	out := map[string]string{}
+	names := make([]string, 0, len(req.Secrets))
+	for n, v := range req.Secrets {
+		sealed, err := base64.StdEncoding.DecodeString(v)
+		if !secretNameRE.MatchString(n) || err != nil || len(sealed) > 8192 {
+			fail(w, http.StatusUnprocessableEntity, fmt.Errorf("secret %q could not be read", n))
+			return
+		}
+		plain, ok := box.OpenAnonymous(nil, sealed, tk.secretsPub, tk.secrets)
+		if !ok {
+			fail(w, http.StatusUnprocessableEntity, fmt.Errorf("secret %q was not sealed to this tenant's secrets key", n))
+			return
+		}
+		again, err := box.SealAnonymous(nil, plain, &to, rand.Reader)
+		for i := range plain {
+			plain[i] = 0
+		}
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		out[n] = base64.StdEncoding.EncodeToString(again)
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	if err := s.log.append(logEntry{Kind: "secrets-seal", Tenant: req.Tenant, Subject: req.SystemID,
+		Detail: "secrets=" + strings.Join(names, ","), Digest: hex.EncodeToString(sha256Sum(recipient))}); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"secrets": out})
 }
 
 func sha256Sum(b []byte) []byte {
