@@ -780,6 +780,32 @@ else:
         check('an Apache snippet is saved', call('/app-config/' + aid, form)[0] == 303)
         check('and enforced on the system', call('/app-config/' + aid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'enforce'})[0] == 303)
         st['appcfg_php'], st['appcfg_apache'] = pid, aid
+    elif cmd == 'typed':
+        s, h, _ = call('/configuration/catalogue')
+        check('the catalogue lists the browsers, the mail client and the office suite', s == 200 and all(n in h for n in ('Web browsers', 'Mail client', 'Office suite', 'Language and keyboard', 'office.macro_security')))
+        s, h, _ = call('/configuration'); csrf = field(h, '_csrf')
+        s, h, hd = call('/configuration/profiles', {'_csrf': csrf, 'name': 'E2E workstation', 'description': 'The browsers, mail client and office suite'})
+        pid = hd.get('Location', '').split('/')[3].split('?')[0]; check('a workstation profile is created', s == 303 and len(pid) == 36)
+        settings = {'browser.home_page': 'https://intranet.e2e.internal/', 'browser.block_other_extensions': 'true', 'browser.secure_dns': 'off',
+                    'browser.firefox_extensions_required': 'passwords@nextcloud https://addons.mozilla.org/firefox/downloads/latest/nextcloud-passwords/latest.xpi',
+                    'browser.certificates': 'e2e-root.crt', 'mail.remote_content': 'false', 'office.macros': 'false', 'office.update_links': 'never',
+                    'office.default_format': 'odf', 'desktop.default_apps': 'application/pdf=org.gnome.Papers.desktop'}
+        form = {'_csrf': csrf, 'name': 'E2E workstation', 'note': 'Typed policy', 'action': 'save'}
+        for k, v in settings.items():
+            form['inc[' + k + ']'] = '1'; form['val[' + k + ']'] = v
+        s, h, _ = call('/configuration/profiles/' + pid, {**form, 'val[browser.home_page]': 'javascript:alert(1)'})
+        check('a home page that is not an https address is refused', s == 400 and 'is not in the form required' in h)
+        s, h, _ = call('/configuration/profiles/' + pid, {**form, 'val[office.trusted_locations]': '/srv/../etc', 'inc[office.trusted_locations]': '1'})
+        check('a trusted location that climbs out of its folder is refused', s == 400)
+        check('the profile is saved', call('/configuration/profiles/' + pid, form)[0] == 303)
+        check('and enforced on the system', call('/configuration/profiles/' + pid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'enforce', 'action': 'assign'})[0] == 303)
+        st['typed_profile'] = pid
+    elif cmd == 'typedcheck':
+        pid = st['typed_profile']
+        s, h, _ = call('/systems/' + sid + '/configuration')
+        check('the system shows the typed settings, where they come from and their state', s == 200 and 'E2E workstation' in h and 'office.macros' in h and 'browser.home_page' in h)
+        s, h, _ = call('/configuration/profiles/' + pid); csrf = field(h, '_csrf')
+        check('the workstation profile is deleted', call('/configuration/profiles/' + pid + '/delete', {'_csrf': csrf})[0] == 303)
     elif cmd == 'appcfgbad':
         aid = st['appcfg_apache']
         s, h, _ = call('/app-config/' + aid); csrf = field(h, '_csrf')
