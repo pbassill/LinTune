@@ -224,7 +224,7 @@ final class Support
                 $in2 = fn(string $k) => is_int($in[$k] ?? null) && $in[$k] >= 0 ? $in[$k] : null;
                 if (in_array($r['state'], ['granted', 'connected', 'ended', 'expired'], true)) {
                     $db->prepare("UPDATE support_sessions SET state = IF(state IN ('granted','connected'), 'ended', state), ended_at = COALESCE(ended_at, ?),
-                                  ended_by = COALESCE(ended_by, 'the session'), bytes_to_system = ?, bytes_from_system = ? WHERE id = ?")
+                                  ended_by = COALESCE(ended_by, 'a side closing'), bytes_to_system = ?, bytes_from_system = ? WHERE id = ?")
                         ->execute([$now, $in2('bytes_to_system'), $in2('bytes_from_system'), $id]);
                     $audit('support.closed', ['bytes_to_system' => $in2('bytes_to_system'), 'bytes_from_system' => $in2('bytes_from_system')]);
                 }
