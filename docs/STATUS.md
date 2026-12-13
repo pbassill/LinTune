@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.8.0 as of 12 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.9.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -112,6 +112,16 @@ Console administrators and portal users may register security keys by WebAuthn a
 
 **Staged rollout of applications.** A required application may be assigned with a staged rollout. Systems patching under a pilot policy receive it at once; once every pilot system it reaches has it installed, it is released, and the rest install it in their maintenance windows. A pilot that fails to install it halts the rollout and raises an alert; after a day the share of pilots that have it decides. A new version goes through the rollout again. An administrator can release or halt a rollout by hand.
 
+**Operating system configuration.** Settings are chosen from a catalogue of 107, across the kernel and its modules, the SSH server, accounts and authentication (password age and quality, lockout after failed sign-ins), sudo, time and the time zone, name resolution, the host firewall, the journal and audit rules, core dumps, filesystems, automatic updates, services, banners, the desktop session (screen locking and removable media), and two settings checked but not set (AppArmor and Secure Boot). The catalogue is data: the console builds its forms from it, and the signing service and each agent check every value against it, so that a value outside a setting's type and range is never signed or applied, and no setting can carry a second line into a configuration file.
+
+Settings are gathered into profiles, kept in revisions that are never changed. Saving makes a new revision, which reaches the systems the profile is assigned to at their next check-in; reverting makes a new revision with an earlier one's settings, so that history is kept. Profiles are assigned to a system, a group or every system, in enforce or audit mode, and resolved like everything else: system before group before tenant, a group's priority, an exclusion always winning, and between equals the stricter value, as the catalogue defines it.
+
+On each system the agent writes a drop-in with a LinTune name in the directory the subsystem reads (`sysctl.d`, `modprobe.d`, `sshd_config.d`, `journald.conf.d`, `resolved.conf.d`, `pwquality.conf.d`, `sudoers.d`, `apt.conf.d`, `limits.d`, the dconf database), or a delimited block where there is no such directory (`login.defs`, `faillock.conf`, `fstab`), and leaves the distribution's own files as shipped. Each change is checked with the subsystem's own validator where there is one (`sshd -t`, `visudo`, `nft -c`, `findmnt --verify`) and reversed if the check or the activation fails, without stopping the other settings. A change to the firewall, the SSH server or name resolution is provisional: it is kept once the system has checked in with the server again, and reversed after ten minutes if it cannot. Settings withdrawn are taken out, and a distribution file LinTune had replaced, such as a banner, is put back.
+
+In audit mode the agent reads each setting and reports how it differs, and changes nothing. In enforce mode it checks the files it wrote every thirty seconds and everything else every fifteen minutes, so that a change made by hand is found, put right, and reported, and alerts are raised for it, for a change reversed by the guard, and for a setting that could not be applied.
+
+The console shows each profile with its revisions and assignments, simulates a proposed revision or assignment against the state every agent last reported before anything is saved, and shows the effective configuration of each system: every setting in force, where it comes from, what it overrides, and what the agent found.
+
 **Approvals for what cannot be undone quietly.** Besides administrative accounts and sudo grants, these now need a second administrator: clearing an administrative account's forgotten password, issuing a new enrolment code to a person who has already enrolled, a sign-in bypass, and a break-glass retrieval. Changing an administrative password in the portal needs the current one.
 
 **The self-service portal.** People enrol with their code: they choose a password that meets the Cyber Essentials rule, set up an authenticator app and keep ten recovery codes. They then sign in with their password and their authenticator or a recovery code, change their password, reset a forgotten one with their second factor, and make new recovery codes. Administrators also set their administrative account's password there, register security keys and collect certificates. Ten failures lock an account for fifteen minutes. People are emailed when their password changes or their sign-in is reset. The portal offers light, dark and VT100 themes.
@@ -145,7 +155,8 @@ Each group's page shows what its members have in common, which package versions 
 - a snapshot halted by the health gate, a system failing to patch two days running, and an overdue restart;
 - fixes outstanding beyond the time allowed, and a new advisory of high severity or newly known to be exploited;
 - support ending within ninety days, or ended;
-- a staged application rollout halted.
+- a staged application rollout halted;
+- a setting that could not be applied, a change made by hand, and a change reversed because the system could not check in.
 
 Each condition is one alert while it lasts, counted rather than repeated, and it clears itself when the condition ends. Rules send alerts by email (SMTP, with STARTTLS required beyond the local machine), to a Matrix room, or to a webhook signed with HMAC-SHA256. Each rule chooses the types and least severity it covers, and whether to send at once or hourly. Alerts of one type are merged into one message, and nothing is sent twice. An alert left unacknowledged past a rule's escalation time is sent once more, by the rule it escalates to. The console shows open alerts, with a count in the navigation bar.
 
@@ -223,6 +234,15 @@ The delivery items of phases 0 and 1 are in place. These pieces are left over:
 - The ticketing adaptor for alerts is not built.
 - Escalation offers one further step, not a chain.
 
+**Configuration in this release.** Profile changes take effect without a second administrator's approval; approval of configuration changes arrives with the dual approval of phase 7. Network profiles, managed files, the bootloader password and the SELinux mode, listed in the specification's catalogue, are not yet in it, nor are removable devices, malware protection and the Wazuh agent, which phase 6 brings. Changes made by hand are found by checking every thirty seconds, not the instant they happen. A setting withdrawn from a kernel parameter keeps its value until the next start. Lockout after failed sign-ins changes the PAM stack through pam-auth-update and should be tried on a pilot group first.
+
+## What remains of phase 4
+
+Part 1 is in place. Still to come:
+- the three standard configurations (Cyber Essentials, Level 1 and Level 2), with the readiness view;
+- exceptions;
+- managed disk encryption with recovery keys in escrow.
+
 ## What remains of phase 3
 
 The delivery items of phase 3 are in place. These pieces are left over:
@@ -232,8 +252,7 @@ The delivery items of phase 3 are in place. These pieces are left over:
 
 ## Phases not yet started
 
-Phases 4 to 10 of the specification:
-- operating system configuration, the Cyber Essentials and Level 1 and Level 2 standard configurations, and managed disk encryption;
+Phases 5 to 10 of the specification:
 - application configuration, remote support and the standard tooling;
 - security controls, including USB control, malware protection and Wazuh;
 - assurance reporting and approvals;

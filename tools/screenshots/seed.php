@@ -419,4 +419,54 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
     ['id' => 'a2', 'name' => 'UEFI dbx', 'vendor' => 'Linux Foundation', 'version' => '371', 'updatable' => true, 'update' => ''],
     ['id' => 'a3', 'name' => 'Samsung SSD 990 PRO', 'vendor' => 'Samsung', 'version' => '4B2QJXD7', 'updatable' => true, 'update' => '']]];
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
+// Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
+$db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
+$db->exec("UPDATE systems SET agent_version = '0.9.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
+    $id = Util::uuid();
+    $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
+        ->execute([$id, $tenant, $name, $desc, count($revisions), $actor['id'], $ago('20 days'), $ago(end($revisions)[2])]);
+    foreach ($revisions as $i => [$settings, $note, $when]) {
+        $db->prepare('INSERT INTO config_revisions (profile_id, revision, settings, note, author_id, author, created_at) VALUES (?,?,?,?,?,?,?)')
+            ->execute([$id, $i + 1, json_encode((object) $settings, JSON_UNESCAPED_SLASHES), $note, $actor['id'], $actor['username'], $ago($when)]);
+    }
+    return $id;
+};
+$base = ['kernel.dmesg_restrict' => true, 'kernel.kptr_restrict' => 1, 'kernel.protected_links' => true, 'kernel.accept_redirects' => false, 'kernel.send_redirects' => false,
+         'kernel.accept_source_route' => false, 'kernel.syncookies' => true, 'modules.cramfs' => true, 'modules.udf' => true, 'modules.dccp' => true, 'modules.sctp' => true,
+         'accounts.pass_max_days' => 365, 'accounts.umask' => '027', 'accounts.quality.minlen' => 12, 'accounts.lockout.enabled' => true, 'accounts.lockout.deny' => 10,
+         'sudo.use_pty' => true, 'sudo.logfile' => '/var/log/sudo.log', 'time.timezone' => 'Etc/UTC', 'logging.storage' => 'persistent', 'kernel.core_dumps' => false,
+         'updates.unattended' => 'lintune', 'banners.issue_net' => "Authorised use only. Activity on this system is monitored and recorded.\n", 'mac.apparmor' => true];
+$pBase = $profile('Estate baseline', 'Settings every managed system takes', [
+    [array_diff_key($base, ['accounts.lockout.enabled' => 1, 'accounts.lockout.deny' => 1]), 'First baseline', '20 days'],
+    [$base, 'Lock out after ten failed sign-ins, as Cyber Essentials requires', '6 days']]);
+$srv = ['ssh.log_level' => 'VERBOSE', 'ssh.max_sessions' => 4, 'ssh.disable_forwarding' => true, 'ssh.ciphers' => 'modern', 'ssh.macs' => 'modern', 'ssh.kex' => 'modern',
+        'firewall.enabled' => true, 'firewall.inbound' => 'drop', 'firewall.log_refused' => true,
+        'firewall.rules' => [['proto' => 'tcp', 'port' => 22, 'from' => '10.20.0.0/16', 'reason' => 'administration over SSH from the management network'],
+                             ['proto' => 'tcp', 'port' => 443, 'reason' => 'the public web service']],
+        'services.avahi' => 'masked', 'services.cups' => 'masked', 'services.bluetooth' => 'masked', 'filesystems.dev_shm' => true, 'kernel.ip_forward' => false];
+$pSrv = $profile('Web servers', 'Slough web tier: firewall and SSH', [[$srv, 'Web tier firewall', '9 days']]);
+$web = (string) $db->query("SELECT id FROM system_groups WHERE tenant_id = '$tenant' AND name = 'Web servers'")->fetchColumn();
+$ca = $db->prepare('INSERT INTO config_assignments (id, tenant_id, profile_id, target_type, target_id, mode, exclusions, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)');
+$ca->execute([Util::uuid(), $tenant, $pBase, 'tenant', null, 'enforce', '[]', $actor['id'], $ago('19 days')]);
+$ca->execute([Util::uuid(), $tenant, $pSrv, $web !== '' ? 'group' : 'tenant', $web !== '' ? $web : null, 'enforce', '[]', $actor['id'], $ago('9 days')]);
+$webId = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = 'web-slo-01'")->fetchColumn();
+$db->prepare('DELETE FROM system_settings WHERE system_id = ?')->execute([$webId]);
+$db->prepare('DELETE FROM config_events WHERE system_id = ?')->execute([$webId]);
+$ss = $db->prepare('INSERT INTO system_settings (system_id, setting_id, mode, profile, desired, current, state, detail, updated_at) VALUES (?,?,?,?,?,?,?,?,?)');
+foreach (array_merge($base, $srv) as $sid => $v) {
+    $prof = array_key_exists($sid, $srv) ? 'Web servers' : 'Estate baseline';
+    $mode = $sid === 'mac.apparmor' ? 'audit' : 'enforce';
+    [$state, $detail] = match ($sid) {
+        'modules.udf' => ['compliant', 'still loaded until the next start'],
+        'kernel.core_dumps' => ['changed', null],
+        default => ['compliant', null],
+    };
+    $ss->execute([$webId, $sid, $mode, $prof, is_string($v) ? $v : json_encode($v), null, $state, $detail, $ago('20 minutes')]);
+}
+$ce = $db->prepare('INSERT INTO config_events (system_id, seq, at, kind, settings, detail, received_at) VALUES (?,?,?,?,?,?,?)');
+$ce->execute([$webId, 41, $ago('9 days'), 'confirmed', '["firewall.enabled","firewall.inbound","firewall.log_refused","firewall.rules"]', 'the system checked in with the server after the change, which is now permanent', $ago('9 days')]);
+$ce->execute([$webId, 57, $ago('3 hours'), 'drift', '["ssh.ciphers","ssh.disable_forwarding","ssh.kex","ssh.log_level","ssh.macs","ssh.max_sessions"]', 'changed by hand: /etc/ssh/sshd_config.d/20-lintune-settings.conf', $ago('3 hours')]);
+$ce->execute([$webId, 58, $ago('3 hours'), 'corrected', '["ssh.ciphers","ssh.disable_forwarding","ssh.kex","ssh.log_level","ssh.macs","ssh.max_sessions"]', 'the system had been changed by hand; LinTune put it right', $ago('3 hours')]);
+$db->prepare('UPDATE systems SET settings_reported_at = ? WHERE id = ?')->execute([$ago('20 minutes'), $webId]);
 echo "seeded\n";
