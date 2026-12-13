@@ -48,6 +48,9 @@ final class Monitor
             $trust = $this->signer->trust();
             $cas = (array) ($trust['ssh_user_cas'] ?? []);
             $escrow = (array) ($trust['escrow_keys'] ?? []);
+            // The console seals secrets to the secrets keys as they are
+            // entered, and cannot ask the signing service for them itself.
+            \LinTune\Core\Valkey::instance()->setex('signer:secrets_keys', 86400, json_encode((object) (array) ($trust['secrets_keys'] ?? [])));
             // The console cannot reach the signing service; it reads its
             // allow-lists from what the worker last saw.
             \LinTune\Core\Valkey::instance()->setex('signer:allow', 3600, json_encode([
@@ -130,6 +133,11 @@ final class Monitor
                 Disks::watch($this->db, $tid);
             } catch (\Throwable $t) {
                 error_log('lintune disk encryption checks for ' . $slug . ' failed: ' . $t->getMessage());
+            }
+            try {
+                AppConfig::watch($this->db, $tid);
+            } catch (\Throwable $t) {
+                error_log('lintune application configuration checks for ' . $slug . ' failed: ' . $t->getMessage());
             }
             try {
                 Standards::watch($this->db, $tid);

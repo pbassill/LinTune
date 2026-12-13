@@ -1,0 +1,4 @@
+<?php $px = $prefix ?? 'v'; ?>
+<div class="mb-2"><label class="form-label" for="<?= $px ?>-scope">For</label><select class="form-select" id="<?= $px ?>-scope" name="target_type"><option value="tenant">Every system</option><option value="group">A system group</option><option value="system">One system</option></select></div>
+<div class="mb-2"><label class="form-label" for="<?= $px ?>-group">Group</label><select class="form-select" id="<?= $px ?>-group" name="group_id"><?php foreach ($groups as $g): ?><option value="<?= e($g['id']) ?>"><?= e($g['name']) ?></option><?php endforeach; ?></select></div>
+<div class="mb-2"><label class="form-label" for="<?= $px ?>-system">System</label><select class="form-select" id="<?= $px ?>-system" name="system_id"><option value="">—</option><?php foreach ($systems as $s): if ($s['status'] !== 'active') { continue; } ?><option value="<?= e($s['id']) ?>"><?= e($s['hostname'] ?: $s['id']) ?></option><?php endforeach; ?></select></div>
