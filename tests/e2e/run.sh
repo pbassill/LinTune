@@ -423,6 +423,39 @@ unlimit; drive stagedcheck "$SID" "$W"
 unlimit; drive appwithdraw "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once; F
 
+echo "== operating system configuration"
+cp /etc/issue.net /tmp/issue.net.orig 2>/dev/null || true
+unlimit; drive config "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "audit mode reports and changes nothing" "[ ! -e /etc/sysctl.d/zz-lintune.conf ] && [ \"\$(q \"select count(*) from system_settings where system_id='$SID' and mode='audit'\")\" = 6 ]"
+unlimit; drive configenforce "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "a kernel parameter is set by a drop-in and takes effect" "grep -qx 'kernel.dmesg_restrict = 1' /etc/sysctl.d/zz-lintune.conf && [ \"\$(cat /proc/sys/kernel/dmesg_restrict)\" = 1 ]"
+expect "a module is disabled" "grep -qx 'install cramfs /bin/false' /etc/modprobe.d/lintune.conf"
+expect "login.defs gains a delimited block, the rest as shipped" "grep -q '^# BEGIN LinTune' /etc/login.defs && grep -qx 'PASS_WARN_AGE 14' /etc/login.defs"
+expect "a sudo default is checked by visudo and installed" "grep -qx 'Defaults timestamp_timeout=5' /etc/sudoers.d/zz-lintune-defaults"
+expect "the banner is written" "grep -q 'LinTune end-to-end test' /etc/issue.net"
+expect "the agent reports every setting enforced, none failed" "[ \"\$(q \"select concat(sum(mode='enforce'), ':', sum(state='failed')) from system_settings where system_id='$SID'\")\" = 6:0 ]"
+# A change made by hand is found within thirty seconds, put right and reported.
+echo tampered > /etc/issue.net; sleep 31; /usr/sbin/lintune-agent applier-once
+expect "a change made by hand is put right" "grep -q 'LinTune end-to-end test' /etc/issue.net"
+F; worker
+expect "and reported" "[ \"\$(q \"select group_concat(distinct cast(kind as char) order by cast(kind as char)) from config_events where system_id='$SID'\")\" = corrected,drift ]"
+# The firewall: provisional until the system checks in; reversed if it cannot.
+unlimit; drive configfirewall "$SID" "$W"
+worker; F; LINTUNE_GUARD_SECONDS=5 /usr/sbin/lintune-agent applier-once
+expect "the firewall table is loaded, provisionally" "nft list table inet lintune | grep -q 'the agent API' && jq -e '.settings[] | select(.id==\"firewall.inbound\" and .state==\"provisional\")' /var/lib/lintune/results/settings.json >/dev/null"
+sleep 6; LINTUNE_GUARD_SECONDS=5 /usr/sbin/lintune-agent applier-once
+expect "with no check-in in time, it is reversed" "! nft list table inet lintune >/dev/null 2>&1 && [ ! -e /etc/lintune/firewall.nft ]"
+q "UPDATE systems SET desired_generation = desired_generation + 1 WHERE id = '$SID'"
+worker; F; LINTUNE_GUARD_SECONDS=300 /usr/sbin/lintune-agent applier-once; F; LINTUNE_GUARD_SECONDS=300 /usr/sbin/lintune-agent applier-once
+expect "after a check-in it is kept" "nft list table inet lintune | grep -q 'administration over SSH' && jq -e '.events[] | select(.kind==\"confirmed\")' /var/lib/lintune/results/settings.json >/dev/null"
+F; worker
+unlimit; drive configcheck "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "withdrawn profiles leave nothing behind" "[ ! -e /etc/sysctl.d/zz-lintune.conf ] && [ ! -e /etc/sudoers.d/zz-lintune-defaults ] && ! grep -q 'BEGIN LinTune' /etc/login.defs && ! nft list table inet lintune >/dev/null 2>&1"
+expect "and the distribution's banner comes back" "[ ! -e /tmp/issue.net.orig ] || cmp -s /etc/issue.net /tmp/issue.net.orig"
+
 echo "== adopting an existing system in observe mode"
 drive observe "$SID" "$W"
 OT=$(jq -r .observe_token state.json)
