@@ -222,4 +222,25 @@ GRANT SELECT ON lintune.standard_assignments TO 'lintune_worker'@'localhost';
 GRANT SELECT, UPDATE ON lintune.config_exceptions TO 'lintune_worker'@'localhost';
 -- It tells each owner by mail before an exception they own ends.
 GRANT INSERT ON lintune.mail_outbox TO 'lintune_worker'@'localhost';
+-- Added by migration 0011: managed disk encryption.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.disk_policies TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.disk_assignments TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.system_volumes TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.system_unencrypted TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.disk_events TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.disk_escrow TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.disk_retrievals TO 'lintune_console'@'localhost';
+-- The agent API records what agents report, and the recovery keys they deposit.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.system_volumes TO 'lintune_agent'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.system_unencrypted TO 'lintune_agent'@'localhost';
+GRANT SELECT, INSERT ON lintune.disk_events TO 'lintune_agent'@'localhost';
+GRANT SELECT, INSERT ON lintune.disk_escrow TO 'lintune_agent'@'localhost';
+-- The worker compiles manifests, opens approved retrievals and raises alerts.
+GRANT SELECT ON lintune.disk_policies TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.disk_assignments TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.system_volumes TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.system_unencrypted TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.disk_events TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.disk_escrow TO 'lintune_worker'@'localhost';
+GRANT SELECT, UPDATE ON lintune.disk_retrievals TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;

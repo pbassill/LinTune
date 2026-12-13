@@ -4,9 +4,12 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/pbassill/lintune/core/agent"
@@ -20,8 +23,103 @@ func main() {
 		fmt.Println(agent.Version)
 		return
 	}
-	fmt.Fprintln(os.Stderr, "usage: lintune status|version")
+	if os.Args[1] == "disk" {
+		os.Exit(disk(os.Args[2:]))
+	}
+	fmt.Fprintln(os.Stderr, "usage: lintune status|version|disk")
 	os.Exit(2)
+}
+
+const diskUsage = `usage: lintune disk status
+       sudo lintune disk handover DEVICE [--passphrase-file FILE]
+
+handover gives LinTune its own key slot on an encrypted volume, using a
+passphrase or key that opens it now, so that LinTune can keep its recovery
+key in escrow and bind it to the TPM as policy asks. The passphrase is not
+kept, and its key slot is left in place.`
+
+func disk(args []string) int {
+	p := agent.DefaultPaths()
+	if len(args) == 0 || args[0] == "status" {
+		var rep agent.DisksReport
+		b, err := os.ReadFile(p.DisksReport())
+		if err != nil || json.Unmarshal(b, &rep) != nil {
+			fmt.Println("The agent has not reported on the disks yet.")
+			return 1
+		}
+		for _, v := range rep.Volumes {
+			fmt.Printf("%s  %s  %s\n", v.Device, v.UUID, strings.ReplaceAll(v.State, "_", " "))
+			if len(v.Mounts) > 0 {
+				fmt.Printf("    mounted at %s\n", strings.Join(v.Mounts, ", "))
+			}
+			if v.RecoverySlot > 0 {
+				fmt.Printf("    recovery key in slot %d, in escrow: %v\n", v.RecoverySlot, v.RecoveryInEscrow)
+			}
+			fmt.Printf("    TPM: %s %s\n", strings.ReplaceAll(v.TPM, "_", " "), v.TPMDetail)
+			if v.Detail != "" {
+				fmt.Printf("    %s\n", v.Detail)
+			}
+		}
+		for _, u := range rep.Unencrypted {
+			fmt.Printf("%s  %s  not encrypted\n", u.Device, u.Mount)
+		}
+		return 0
+	}
+	if args[0] != "handover" || len(args) < 2 {
+		fmt.Fprintln(os.Stderr, diskUsage)
+		return 2
+	}
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "handover changes the volume's key slots: run it with sudo")
+		return 1
+	}
+	device := args[1]
+	var secret []byte
+	switch {
+	case len(args) == 4 && args[2] == "--passphrase-file":
+		b, err := os.ReadFile(args[3])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		secret = []byte(strings.TrimRight(string(b), "\r\n"))
+	case len(args) == 2:
+		fmt.Fprintf(os.Stderr, "A passphrase or recovery key that opens %s: ", device)
+		s, err := readHidden()
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		secret = []byte(s)
+	default:
+		fmt.Fprintln(os.Stderr, diskUsage)
+		return 2
+	}
+	uuid, slot, err := agent.HandOver(p, device, secret)
+	for i := range secret {
+		secret[i] = 0
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "handover failed:", err)
+		return 1
+	}
+	fmt.Printf("LinTune now holds key slot %d of volume %s. The agent will add its recovery key\nand report the volume within a minute.\n", slot, uuid)
+	return 0
+}
+
+// readHidden reads a line from the terminal without showing it.
+func readHidden() (string, error) {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return "", err
+	}
+	defer tty.Close()
+	stty := func(arg string) { c := exec.Command("stty", arg); c.Stdin = tty; _ = c.Run() }
+	stty("-echo")
+	defer stty("echo")
+	line, err := bufio.NewReader(tty).ReadString('\n')
+	return strings.TrimRight(line, "\r\n"), err
 }
 
 func when(t time.Time) string {

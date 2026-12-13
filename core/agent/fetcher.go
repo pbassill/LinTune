@@ -45,6 +45,12 @@ type fetcherState struct {
 	// which is sent again only when it changes, or hourly.
 	SettingsDigest   string    `json:"settings_digest,omitempty"`
 	SettingsReported time.Time `json:"settings_reported"`
+	// DisksDeposited is, for each volume, the creation time of the last
+	// recovery key deposited; DisksDigest and DisksReported, the last disks
+	// report sent.
+	DisksDeposited map[string]time.Time `json:"disks_deposited,omitempty"`
+	DisksDigest    string               `json:"disks_digest,omitempty"`
+	DisksReported  time.Time            `json:"disks_reported"`
 }
 
 // FetcherStatus is published for the lintune command.
@@ -61,6 +67,9 @@ type FetcherStatus struct {
 	CertificateExpiry time.Time `json:"certificate_expiry"`
 	LastInventory     time.Time `json:"last_inventory"`
 	AgentVersion      string    `json:"agent_version"`
+	// DisksDeposited tells the applier which recovery keys the server holds,
+	// so that it may retire the keys they replace.
+	DisksDeposited map[string]time.Time `json:"disks_deposited,omitempty"`
 }
 
 // Fetcher is the unprivileged half of the agent.
@@ -146,6 +155,12 @@ func (f *Fetcher) Cycle() error {
 	if err := f.sendSettings(); err != nil {
 		return err
 	}
+	if err := f.depositDiskKeys(); err != nil {
+		return fmt.Errorf("recovery key escrow: %w", err)
+	}
+	if err := f.sendDisks(); err != nil {
+		return fmt.Errorf("disks report: %w", err)
+	}
 	if err := f.sendPatchReports(); err != nil {
 		return fmt.Errorf("patching report: %w", err)
 	}
@@ -224,6 +239,53 @@ func (f *Fetcher) depositEscrow() error {
 		return err
 	}
 	f.state.Deposited = d.CreatedAt
+	return nil
+}
+
+// depositDiskKeys hands the server each sealed recovery key the applier has
+// made, once, and tells the applier which the server now holds.
+func (f *Fetcher) depositDiskKeys() error {
+	if f.state.DisksDeposited == nil {
+		f.state.DisksDeposited = map[string]time.Time{}
+	}
+	f.status.DisksDeposited = f.state.DisksDeposited
+	var deps []DiskDeposit
+	if readJSON(f.p.DiskDeposits(), &deps) != nil {
+		return nil
+	}
+	for _, d := range deps {
+		if f.state.DisksDeposited[d.UUID].Equal(d.CreatedAt) {
+			continue
+		}
+		if err := f.c.do("POST", "/agent/v1/escrow", d, nil); err != nil {
+			return err
+		}
+		f.state.DisksDeposited[d.UUID] = d.CreatedAt
+	}
+	f.status.DisksDeposited = f.state.DisksDeposited
+	return nil
+}
+
+// sendDisks sends the disks report when it changes, and hourly.
+func (f *Fetcher) sendDisks() error {
+	rep, err := disksSnapshot(f.p)
+	if err != nil {
+		return nil
+	}
+	body, _ := json.Marshal(struct {
+		V []DiskVolume
+		U []Unencrypted
+		E []DiskEvent
+		P string
+	}{rep.Volumes, rep.Unencrypted, rep.Events, rep.Policy})
+	d := digest(body)
+	if d == f.state.DisksDigest && time.Since(f.state.DisksReported) < time.Hour {
+		return nil
+	}
+	if err := f.c.do("POST", "/agent/v1/disks", rep, nil); err != nil {
+		return err
+	}
+	f.state.DisksDigest, f.state.DisksReported = d, time.Now().UTC()
 	return nil
 }
 

@@ -32,6 +32,7 @@ final class Access
         'enrolment_reset' => 'Give an enrolled person a new enrolment code, ending their sign-in',
         'admin_password_reset' => 'Clear an administrative account’s forgotten password',
         'config_exception' => 'Disapply one setting of a standard configuration, for a stated time',
+        'disk_recovery_retrieval' => 'Release a disk volume’s recovery key',
     ];
     public const APPROVAL_DAYS = 7;
 
@@ -276,6 +277,7 @@ final class Access
                     'admin_password_reset' => $dir->clearAdminPassword($actor, (string) $payload['person_id'], $ip),
                     'expedite' => (new Patching($this->db, $this->tenantId))->approveExpedite((string) $payload['expedite_id']),
                     'config_exception' => (new Standards($this->db, $this->tenantId))->approveException((string) $payload['exception_id']),
+                    'disk_recovery_retrieval' => (new Disks($this->db, $this->tenantId))->approve((string) $payload['retrieval_id']),
                 };
             } elseif ($p['kind'] === 'breakglass_retrieval') {
                 (new Breakglass($this->db, $this->tenantId))->reject((string) $payload['retrieval_id']);
@@ -283,6 +285,8 @@ final class Access
                 (new Patching($this->db, $this->tenantId))->rejectExpedite((string) $payload['expedite_id']);
             } elseif ($p['kind'] === 'config_exception') {
                 (new Standards($this->db, $this->tenantId))->rejectException((string) $payload['exception_id']);
+            } elseif ($p['kind'] === 'disk_recovery_retrieval') {
+                (new Disks($this->db, $this->tenantId))->reject((string) $payload['retrieval_id']);
             }
             $this->db->prepare('UPDATE approvals SET state = ?, decided_by = ?, decided_at = ? WHERE id = ?')
                 ->execute([$approve ? 'approved' : 'rejected', $actor['id'], Util::sql(), $id]);

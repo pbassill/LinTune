@@ -714,6 +714,41 @@ else:
         s, h, _ = call('/alerts'); check('the owner is warned before an exception ends', 'ends on' in h and 'owns the risk' in h)
         s, h, _ = call('/configuration/exceptions'); csrf = field(h, '_csrf'); check('and when it ends, it is shown as expired', '>expired</span>' in h)
         s, h, hd = call('/configuration/standard-assignments/' + aid + '/delete', {'_csrf': csrf}); check('the standard is withdrawn', s == 303)
+    elif cmd == 'disks':
+        s, h, _ = call('/disk-encryption'); csrf = field(h, '_csrf')
+        check('the disk encryption page renders', s == 200 and 'New policy' in h)
+        form = {'_csrf': csrf, 'name': 'E2E volumes', 'unlock': 'tpm2', 'pcrs': '7 24', 'require_enc': 'none', 'offline_days': '0'}
+        s, h, _ = call('/disk-encryption/policies', form); check('a PCR that does not exist is refused', s == 400 and 'distinct numbers from 0 to 23' in h)
+        s, h, hd = call('/disk-encryption/policies', {**form, 'pcrs': '7'})
+        pid = hd.get('Location', '').split('/')[3].split('?')[0]; check('a disk encryption policy is created', s == 303 and len(pid) == 36)
+        check('and assigned to the system', call('/disk-encryption/policies/' + pid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid})[0] == 303)
+        check('a target takes one policy', call('/disk-encryption/policies/' + pid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid})[0] == 409)
+        st['disk_policy'] = pid
+    elif cmd == 'diskretrieve':
+        s, h, _ = call('/systems/' + sid + '/disks'); csrf = field(h, '_csrf')
+        check('the system\'s disks show the volume managed, its recovery key in escrow, and a slot LinTune did not make',
+              s == 200 and '>managed</span>' in h and 'in escrow since' in h and 'not LinTune’s' in h, re.findall(r'class="badge [^"]*">([^<]*)<', h)[:12])
+        uuid = re.search(r'name="uuid" value="([0-9a-f-]{36})"', h).group(1)
+        s, h, _ = call('/systems/' + sid + '/disks/retrieve', {'_csrf': csrf, 'uuid': uuid, 'reason': 'x'}); check('a retrieval needs a reason', s == 400)
+        s, h, hd = call('/systems/' + sid + '/disks/retrieve', {'_csrf': csrf, 'uuid': uuid, 'reason': 'The test machine asks for its passphrase'})
+        st['disk_retrieval'] = hd.get('Location', '').split('/')[2].split('?')[0]
+        check('the recovery key is asked for, and waits for a second administrator', s == 303 and len(st['disk_retrieval']) == 36)
+        s, h, _ = call('/approvals'); check('the asker cannot approve it', 'Retrieve the recovery key of a volume on' in h and 'You asked; another administrator approves.' in h)
+    elif cmd == 'diskcollect':
+        s, h, _ = call('/disk-retrievals/' + st['disk_retrieval']); csrf = field(h, '_csrf')
+        check('once approved, the key is offered to the administrator who asked', 'Show the recovery key once' in h, re.findall(r'role="status">([^<]*)<', h))
+        s, h, _ = call('/disk-retrievals/' + st['disk_retrieval'] + '/collect', {'_csrf': csrf, 'code': fresh(st['secret'])})
+        m = re.search(r'id="recovery-key">([a-z-]+)<', h)
+        check('it is shown once', s == 200 and m is not None)
+        open(os.path.join(WORK, 'recovery.key'), 'w').write(m.group(1) if m else '')
+        s, h, _ = call('/disk-retrievals/' + st['disk_retrieval'] + '/collect', {'_csrf': csrf, 'code': fresh(st['secret'])})
+        check('and not twice', s == 409)
+        s, h, _ = call('/alerts'); check('and the release is an alert', 'A disk recovery key was released for retrieval' in h)
+    elif cmd == 'diskcheck':
+        s, h, _ = call('/systems/' + sid + '/disks')
+        check('a new recovery key replaced the one read', 'Recovery key replaced' in h and 'Recovery key made' in h)
+        s, h, _ = call('/disk-encryption'); check('the estate shows the system with its key in escrow', '1 of 1' in h)
+        check('the policy is deleted', call('/disk-encryption/policies/' + st['disk_policy'] + '/delete', {'_csrf': field(h, '_csrf')})[0] == 303)
     elif cmd == 'vulncheck':
         s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
         check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h

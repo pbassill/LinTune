@@ -45,6 +45,7 @@ final class AgentApi
         $r->add('POST', '/agent/v1/report', fn(Request $q) => $this->report($q));
         $r->add('POST', '/agent/v1/certificate/renew', fn(Request $q) => $this->renew($q));
         $r->add('POST', '/agent/v1/escrow', fn(Request $q) => $this->escrow($q));
+        $r->add('POST', '/agent/v1/disks', fn(Request $q) => $this->disks($q));
         $r->add('POST', '/agent/v1/patching', fn(Request $q) => $this->patching($q));
         $r->add('POST', '/agent/v1/settings', fn(Request $q) => $this->settings($q));
         return $r;
@@ -295,13 +296,28 @@ final class AgentApi
         return Response::json(['ok' => true]);
     }
 
+    private function disks(Request $q): Response
+    {
+        $s = $this->system($q);
+        if (strlen($q->body) > 512 * 1024) {
+            throw new HttpError(413, 'report too large');
+        }
+        \LinTune\Domain\Disks::report($this->db, $s, $q->json());
+        return Response::json(['ok' => true]);
+    }
+
     private function escrow(Request $q): Response
     {
         $s = $this->system($q);
         if (strlen($q->body) > 16384) {
             throw new HttpError(413, 'deposit too large');
         }
-        Breakglass::deposit($this->db, $s, $q->json());
+        $in = $q->json();
+        if (($in['kind'] ?? '') === 'disk_recovery') {
+            \LinTune\Domain\Disks::deposit($this->db, $s, $in);
+        } else {
+            Breakglass::deposit($this->db, $s, $in);
+        }
         return Response::json(['stored' => true]);
     }
 

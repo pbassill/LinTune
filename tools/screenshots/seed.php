@@ -421,7 +421,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.9.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.11.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
@@ -509,5 +509,73 @@ foreach ($webIds as $host => $sysId) {
         $ss->execute([$sysId, $sid, $w['mode'], $w['profile'], is_string($w['value']) ? $w['value'] : json_encode($w['value'], JSON_UNESCAPED_SLASHES), $cur, $state, $detail, $ago('20 minutes')]);
     }
     $db->prepare('UPDATE systems SET settings_reported_at = ? WHERE id = ?')->execute([$ago('20 minutes'), $sysId]);
+}
+// Disk encryption: a policy for workstations bound to the TPM, one for the
+// web tier that keeps each volume's own methods, and what the agents report.
+$db->exec("DELETE FROM disk_retrievals WHERE tenant_id = '$tenant'");
+$db->exec("DELETE FROM disk_policies WHERE tenant_id = '$tenant'");
+$sysIds = $db->query("SELECT hostname, id FROM systems WHERE tenant_id = '$tenant' AND status = 'active'")->fetchAll(PDO::FETCH_KEY_PAIR);
+foreach ($sysIds as $sysId) {
+    foreach (['disk_escrow', 'disk_events', 'system_volumes', 'system_unencrypted'] as $tbl) {
+        $db->prepare("DELETE FROM {$tbl} WHERE system_id = ?")->execute([$sysId]);
+    }
+}
+$dp = $db->prepare('INSERT INTO disk_policies (id, tenant_id, name, description, unlock_method, pcrs, require_enc, offline_days, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+$laptops = Util::uuid();
+$dp->execute([$laptops, $tenant, 'Workstations and laptops', 'Bound to the TPM; a laptop kept offline for a month needs its recovery key', 'tpm2', '7', 'all', 30, $actor['id'], $ago('5 days'), $ago('5 days')]);
+$keep = Util::uuid();
+$dp->execute([$keep, $tenant, 'Web tier', 'Servers unlock their data volumes as set up; LinTune keeps their recovery keys', 'keep', '', 'root', 0, $actor['id'], $ago('5 days'), $ago('5 days')]);
+$da = $db->prepare("INSERT INTO disk_assignments (id, tenant_id, policy_id, target_type, target_id, exclusions, created_by, created_at) VALUES (?,?,?,?,?, '[]', ?, ?)");
+$da->execute([Util::uuid(), $tenant, $laptops, 'tenant', null, $actor['id'], $ago('5 days')]);
+if ($web !== '') {
+    $da->execute([Util::uuid(), $tenant, $keep, 'group', $web, $actor['id'], $ago('5 days')]);
+}
+$vol = $db->prepare('INSERT INTO system_volumes (system_id, uuid, device, mounts, root, luks, cipher, state, slots, detail, recovery_slot, recovery_in_escrow, recovery_proved, recovery_rotation, tpm, tpm_detail, updated_at)
+                     VALUES (?,?,?,?,?,2,?,?,?,?,?,?,?,?,?,?,?)');
+$esc = $db->prepare('INSERT INTO disk_escrow (system_id, uuid, rotation, slot, sealed, made_at, deposited_at) VALUES (?,?,?,?,?,?,?)');
+$evt = $db->prepare('INSERT INTO disk_events (system_id, seq, at, kind, uuid, detail, received_at) VALUES (?,?,?,?,?,?,?)');
+$slots = fn(array $s) => json_encode(array_map(fn($x) => ['id' => $x[0], 'type' => $x[1], 'owner' => $x[2]], $s));
+$n = 0;
+foreach ($sysIds as $host => $sysId) {
+    $n++;
+    $uuid = sprintf('5f0e%04x-1c2b-4d3e-8f40-%012x', $n, $n * 7919);
+    $isWeb = str_starts_with($host, 'web-');
+    $server = str_contains($host, 'slo');
+    $db->prepare('UPDATE systems SET disks_reported_at = ?, disk_tpm = ?, disk_initrd = ? WHERE id = ?')->execute([$ago('12 minutes'), $server ? 0 : 1, $server ? 'initramfs-tools' : 'dracut', $sysId]);
+    if ($host === 'ws-soc-004') {
+        $vol->execute([$sysId, $uuid, '/dev/nvme0n1p3', '["/"]', 1, 'aes-xts-plain64', 'awaiting_handover', $slots([[0, 'password', 'other']]),
+            'LinTune has no key to this volume yet: run sudo lintune disk handover /dev/nvme0n1p3', 0, 0, null, 0, 'not_wanted', '', $ago('12 minutes')]);
+        continue;
+    }
+    if ($host === 'db-slo-01' || $host === 'siem-slo-01') {
+        $db->prepare('INSERT INTO system_unencrypted (system_id, mount, device, fstype) VALUES (?,?,?,?)')->execute([$sysId, '/', '/dev/sda2', 'ext4']);
+        continue;
+    }
+    $root = !$server;
+    $dev = $server ? '/dev/sdb1' : '/dev/nvme0n1p3';
+    $mounts = $server ? '["/srv/www"]' : '["/", "/home"]';
+    $tpmSlot = $isWeb ? [] : [[3, 'tpm2', 'lintune']];
+    $recovery = $host === 'ws-dux-014' ? 4 : 2;
+    $s = array_merge([[0, 'password', 'other'], [1, 'lintune', 'lintune'], [$recovery, 'recovery', 'lintune']], $tpmSlot);
+    usort($s, fn($a, $b) => $a[0] <=> $b[0]);
+    $vol->execute([$sysId, $uuid, $dev, $mounts, $root ? 1 : 0, 'aes-xts-plain64', 'managed', $slots($s), '', $recovery, 1, $ago('12 minutes'), $host === 'ws-dux-014' ? 2 : 1,
+        $isWeb ? 'not_wanted' : 'enrolled', $isWeb ? '' : '', $ago('12 minutes')]);
+    $sealed = base64_encode(random_bytes(120));
+    $esc->execute([$sysId, $uuid, 1, 2, $sealed, $ago('5 days'), $ago('5 days')]);
+    $evt->execute([$sysId, 1, $ago('5 days'), 'handover', $uuid, 'LinTune took key slot 1, given at the machine with lintune disk handover', $ago('5 days')]);
+    $evt->execute([$sysId, 2, $ago('5 days'), 'recovery_enrolled', $uuid, 'a new recovery key in key slot 2 was sealed for escrow', $ago('5 days')]);
+    if (!$isWeb) {
+        $evt->execute([$sysId, 3, $ago('5 days'), 'tpm_enrolled', $uuid, 'bound to the TPM, sealed to PCR 7', $ago('5 days')]);
+    }
+    if ($host === 'ws-dux-014') {
+        $esc->execute([$sysId, $uuid, 2, 4, base64_encode(random_bytes(120)), $ago('2 days'), $ago('2 days')]);
+        $evt->execute([$sysId, 4, $ago('2 days'), 'recovery_rotated', $uuid, 'a new recovery key in key slot 4 was sealed for escrow', $ago('2 days')]);
+        $evt->execute([$sysId, 5, $ago('2 days'), 'recovery_rotated', $uuid, 'the replaced recovery key, in key slot 2, was removed', $ago('2 days')]);
+        $escrowId = (int) $db->query("SELECT MIN(id) FROM disk_escrow WHERE system_id = " . $db->quote($sysId))->fetchColumn();
+        $db->prepare("INSERT INTO disk_retrievals (id, tenant_id, system_id, uuid, escrow_id, reason, state, requested_by, recipient_public, requested_at, approved_at, collected_at, rotate_at, rotated_at)
+                      VALUES (?,?,?,?,?,?, 'collected', ?, ?, ?, ?, ?, ?, ?)")
+            ->execute([Util::uuid(), $tenant, $sysId, $uuid, $escrowId, 'The laptop asked for its recovery key after a firmware update; the user is at the Duxford desk', $actor['id'],
+                       base64_encode(random_bytes(32)), $ago('2 days 3 hours'), $ago('2 days 2 hours'), $ago('2 days 2 hours'), $ago('2 days'), $ago('2 days')]);
+    }
 }
 echo "seeded\n";

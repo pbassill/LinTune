@@ -2,6 +2,23 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.11.0 (2026-12-13): managed disk encryption, with recovery keys in escrow
+
+The third part of phase 4 of the specification.
+
+### Added
+
+A signed resource, `disk_encryption`, and disk encryption policies assigned one to a target: TPM binding sealed to chosen PCRs, or each volume's own methods kept; which filesystems must be encrypted; and withdrawal of TPM unlocking after a number of days out of contact.
+
+In the agent, management of LUKS2 volumes through a key slot of LinTune's own, whose key is sealed on the system with systemd-creds and is given once by `lintune disk handover` or a build's one-time passphrase. A recovery key per volume, made by systemd-cryptenroll, sealed to the tenant's escrow key and deposited; the key it replaces removed only once the server holds the new one; proof without use that it still opens the volume; a new key when it does not, or when one has been read. TPM binding with `tpm2-device=auto` in crypttab, the root volume only where dracut builds the initial filesystem. Every key slot reported with who made it, and every mounted filesystem not on encrypted storage. `lintune disk status` and `lintune disk handover`.
+
+In the server, the volumes, key slots, recovery keys and events of every system; retrieval of a recovery key with a reason, a second administrator's approval and a one-time key, shown once and replaced afterwards; alerts for unencrypted filesystems, missing or broken recovery keys, TPM unlocking withdrawn, failures and every key released.
+
+### Changed
+
+- Migration 0011 adds the disk encryption tables, and `disk_rotation` to systems.
+- CI installs `cryptsetup-bin` for the end-to-end test.
+
 ## 0.10.0 (2026-12-13): standard configurations and exceptions
 
 The second part of phase 4 of the specification.

@@ -290,7 +290,8 @@ func TestSoftwareAllowLists(t *testing.T) {
 		r("snap", "code", `{"state":"present","channel":"latest/stable","classic":true}`), r("snap", "vlc", `{"state":"present"}`),
 		r("component_policy", "apt", `{"mode":"strict","allowed":["libpam-u2f"]}`),
 		r("patch_policy", "daily", `{"snapshot":"20261212T000000Z","window":{"days":[1,2,3,4,5],"start":"22:00","hours":4},"other_updates":"weekly","other_weekday":6,"restart_services":true,"reboot_days":7,"class":"server","expedite":[{"id":"0190f1a2-3b4c-7d5e-8f60-718293a4b5c6","packages":["openssl"],"snapshot":"20261212T093000Z"}]}`),
-		r("os_settings", "settings", `{"settings":{"kernel.dmesg_restrict":{"value":true,"mode":"enforce","profile":"Baseline"},"firewall.rules":{"value":[{"proto":"tcp","port":22,"reason":"administration"}],"mode":"audit","profile":"Servers"}}}`)); rec.Code != 200 {
+		r("os_settings", "settings", `{"settings":{"kernel.dmesg_restrict":{"value":true,"mode":"enforce","profile":"Baseline"},"firewall.rules":{"value":[{"proto":"tcp","port":22,"reason":"administration"}],"mode":"audit","profile":"Servers"}}}`),
+		r("disk_encryption", "disks", `{"policy":"Laptops","unlock":"tpm2","pcrs":[7],"require":"all","escrow_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=","rotation":3,"offline_days":30}`)); rec.Code != 200 {
 		t.Fatalf("allowed software refused: %d %s", rec.Code, rec.Body)
 	}
 	bad := map[string]protocol.Resource{
@@ -301,6 +302,9 @@ func TestSoftwareAllowLists(t *testing.T) {
 		"a line smuggled into sshd_config":                  r("os_settings", "settings", `{"settings":{"ssh.max_startups":{"value":"10:30:60\nPermitRootLogin yes","mode":"enforce","profile":"p"}}}`),
 		"a firewall rule without a reason":                  r("os_settings", "settings", `{"settings":{"firewall.rules":{"value":[{"proto":"tcp","port":22,"reason":""}],"mode":"enforce","profile":"p"}}}`),
 		"a checked setting enforced":                        r("os_settings", "settings", `{"settings":{"boot.secure_boot":{"value":true,"mode":"enforce","profile":"p"}}}`),
+		"disk unlocking by an unknown method":               r("disk_encryption", "disks", `{"policy":"p","unlock":"network","require":"all","escrow_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=","rotation":1}`),
+		"a PCR that does not exist":                         r("disk_encryption", "disks", `{"policy":"p","unlock":"tpm2","pcrs":[24],"require":"all","escrow_key":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=","rotation":1}`),
+		"a recovery key sealed to nothing":                  r("disk_encryption", "disks", `{"policy":"p","unlock":"keep","require":"all","escrow_key":"","rotation":1}`),
 		"removing sudo":                                     r("package", "sudo", `{"state":"absent"}`),
 		"removing the agent":                                r("package", "lintune-agent", `{"state":"absent"}`),
 		"removing a kernel":                                 r("package", "linux-image-6.8.0-88-generic", `{"state":"absent"}`),

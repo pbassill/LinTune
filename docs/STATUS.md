@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.10.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.11.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -126,6 +126,14 @@ A standard is assigned to a system, a group or every system, always in audit mod
 
 A standard and a profile meet in the ordinary resolution: system before group before tenant, and between equals the stricter value. Between two standards the stricter value stands whatever their scope, so that assigning Cyber Essentials to a group cannot weaken Level 1 assigned to every system. A profile can still set a less strict value at a narrower scope; the readiness view then marks the setting as overridden, and not met.
 
+**Disk encryption.** LinTune manages LUKS2 volumes. For each volume it manages it holds a key slot of its own, marked with a token, whose key is sealed on the system with systemd-creds (to the TPM where there is one) and never leaves it. It is given that way in once: by `sudo lintune disk handover`, at the machine, with a passphrase or key that opens the volume now, or by a one-time passphrase that a build leaves for it. The passphrase is not kept, and its key slot is left in place.
+
+With its own key, the agent keeps a recovery key for every managed volume in a key slot of its own, generated on the system by systemd-cryptenroll, sealed to the tenant's escrow key and deposited with the server, which cannot open it. When the server confirms the deposit, any recovery key it replaces is removed, so a volume is never left without a key in escrow. The agent proves the escrowed key still opens the volume without using it, by finding its key slot unchanged, and makes a new one if the slot has been removed or replaced. Reading a recovery key works as reading a break-glass password does: a reason, a second global administrator's approval with a fresh second factor, the signing service sealing it again to a one-time key, and the key shown once to the administrator who asked. The system replaces it a few hours later.
+
+A disk encryption policy, assigned one to a target like a patching policy, says how volumes unlock at boot: bound to the TPM and sealed to the PCRs given (7, the Secure Boot state, by default), or left as each volume is set up now. A volume bound to the TPM has `tpm2-device=auto` added to its line in `/etc/crypttab`. The root volume is bound only where the initial filesystem is built by dracut, as on Ubuntu 26.04, which is then rebuilt; on 24.04, whose initramfs-tools cannot use the TPM, the root volume is reported as not unlockable by the TPM at boot and is not bound. The policy can withdraw TPM unlocking from a system that has not checked in for a set number of days, so that a machine kept offline needs its recovery key to start; it is bound again when the system checks in. The policy also says which mounted filesystems must be encrypted: all, the root, or none.
+
+Each system's disks page shows every volume, its key slots and who made each one, its recovery key and when it was last proved, its TPM binding, the filesystems not on encrypted storage, and what the agent did. Alerts are raised for filesystems that policy says must be encrypted and are not, for volumes awaiting handover or without a recovery key in escrow, for a recovery key that stopped working, for TPM unlocking withdrawn, for a volume that could not be managed, and for every recovery key released.
+
 **Exceptions.** An exception disapplies one setting of a standard for one system or a group, with its reason, the administrator who owns the risk and an expiry no more than a year away. It takes effect only once a second administrator approves it, on the same approvals page and with the same fresh second factor as every other change that needs two people. Exceptions in force appear in the readiness view and on each system's effective configuration. A week before one ends its owner is told by mail and an alert is raised; when it ends the setting is enforced again at the next check-in. An exception can be ended early, or a request withdrawn, without approval.
 
 The console shows each profile with its revisions and assignments, simulates a proposed revision or assignment against the state every agent last reported before anything is saved, and shows the effective configuration of each system: every setting in force, where it comes from, what it overrides, and what the agent found.
@@ -165,7 +173,8 @@ Each group's page shows what its members have in common, which package versions 
 - support ending within ninety days, or ended;
 - a staged application rollout halted;
 - a setting that could not be applied, a change made by hand, and a change reversed because the system could not check in;
-- an exception to a standard configuration ending within a week.
+- an exception to a standard configuration ending within a week;
+- a filesystem that must be encrypted and is not, a volume without a recovery key in escrow, a recovery key that stopped working, TPM unlocking withdrawn, and a recovery key released.
 
 Each condition is one alert while it lasts, counted rather than repeated, and it clears itself when the condition ends. Rules send alerts by email (SMTP, with STARTTLS required beyond the local machine), to a Matrix room, or to a webhook signed with HMAC-SHA256. Each rule chooses the types and least severity it covers, and whether to send at once or hourly. Alerts of one type are merged into one message, and nothing is sent twice. An alert left unacknowledged past a rule's escalation time is sent once more, by the rule it escalates to. The console shows open alerts, with a count in the navigation bar.
 
@@ -196,7 +205,7 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 
 ## What is deliberately limited in this release
 
-**Manifests carry identity, software and operating system settings, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps, the component policy, the patch policy and the operating system settings in force, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. A standard configuration reaches a system as those settings: the agent neither knows nor needs to know which standard a setting came from beyond its name in the report. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
+**Manifests carry identity, software and operating system settings, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps, the component policy, the patch policy, the operating system settings in force and the disk encryption policy, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. A standard configuration reaches a system as those settings: the agent neither knows nor needs to know which standard a setting came from beyond its name in the report. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
 
 **The rings are two: pilot and broad.** The specification allows a longer series of groups with delays between them. Pilot systems receive a staged application at once rather than in their window. An assignment made without a staged rollout still takes effect at each system's next check-in. A workstation's users are warned of a coming restart by `wall`, which reaches terminals and not the graphical desktop, and cannot yet put a restart off themselves.
 
@@ -208,7 +217,7 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 
 **An older agent is sent no software.** An agent before 0.6.0 would refuse a manifest carrying software, its identity resources included, so the server sends software only to agents that report 0.6.0 or later, and each system's applications page says when an agent is too old.
 
-**Second factors at the screen are only as strong as PAM.** The security-key prompt on workstations is enforced by PAM on the machine. Someone with root on a workstation, or with the disk and no encryption (managed disk encryption is phase 4), can remove it. LinTune does not yet test that `pam_u2f` is present on a workstation before it is enrolled: the agent refuses to apply the policy where it is missing, and reports why, so that nobody is locked out.
+**Second factors at the screen are only as strong as PAM.** The security-key prompt on workstations is enforced by PAM on the machine. Someone with root on a workstation, or with an unencrypted disk in hand, can remove it. LinTune does not yet test that `pam_u2f` is present on a workstation before it is enrolled: the agent refuses to apply the policy where it is missing, and reports why, so that nobody is locked out.
 
 **People enrol their keys for workstation sign-in with `pamu2fcfg`.** They run it with the key plugged in and paste its one line into the portal. The specification's desktop companion, which would do this for them, arrives with the workstation tooling of phase 5.
 
@@ -222,7 +231,7 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 - patching;
 - verification.
 
-Until then the build file installs to an unencrypted LVM layout, because managed disk encryption bound to the TPM is phase 4. The installer's only account is a build account whose password nobody knows. An administrator may instead name an interim administrator with an SSH key or a password, so that the machine can be reached before its first manifest gives it LinTune's accounts.
+Until then the build file installs to an unencrypted LVM layout: encryption at build is the part of disk encryption still to come (see below). The installer's only account is a build account whose password nobody knows. An administrator may instead name an interim administrator with an SSH key or a password, so that the machine can be reached before its first manifest gives it LinTune's accounts.
 
 **Attestation roots are the operator's to pin.** LinTune ships no attestation roots. Until the operator pins Yubico's, no key can be issued. The advisories LinTune checks are those it knew of at release; new ones arrive with LinTune's updates.
 
@@ -247,7 +256,14 @@ The delivery items of phases 0 and 1 are in place. These pieces are left over:
 
 ## What remains of phase 4
 
-Parts 1 and 2 are in place. Still to come: managed disk encryption with recovery keys in escrow.
+The delivery items of phase 4 are in place, with these pieces left over:
+- encryption at build: the build templates still install an unencrypted layout. The agent already takes a build's one-time passphrase from `/etc/lintune/disk-handover`, but an encrypting build must first be proved on real hardware, as the specification requires, so that its first start unlocks without a person at the console;
+- unlocking by TPM and PIN, and by a YubiKey through FIDO2: the person must choose the PIN, which waits for the desktop companion of phase 5;
+- unlocking over the network, whose tooling is in universe and is to be admitted by exception;
+- converting an unencrypted volume in place, which needs a maintenance boot;
+- creating encrypted data volumes from policy.
+
+**Disk encryption in this release.** LUKS1 volumes are reported but not managed. The management key is sealed with `systemd-creds --with-key=auto`: to the TPM and the host key where there is a TPM, and to the host key alone where there is not, in which case it is protected at rest only by the encryption of the root filesystem. Key slots LinTune did not make are reported and never removed; removing a known passphrase is left to the administrator, once the recovery key is in escrow. The agent finds volumes with `lsblk`, and with `blkid` where udev is absent, as in a container.
 
 ## What remains of phase 3
 

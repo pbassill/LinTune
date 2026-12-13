@@ -127,6 +127,11 @@ final class Monitor
                 error_log('lintune configuration checks for ' . $slug . ' failed: ' . $t->getMessage());
             }
             try {
+                Disks::watch($this->db, $tid);
+            } catch (\Throwable $t) {
+                error_log('lintune disk encryption checks for ' . $slug . ' failed: ' . $t->getMessage());
+            }
+            try {
                 Standards::watch($this->db, $tid);
             } catch (\Throwable $t) {
                 error_log('lintune exception expiry for ' . $slug . ' failed: ' . $t->getMessage());

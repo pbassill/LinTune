@@ -23,7 +23,7 @@ var SupportedKinds = map[string]bool{
 	resources.KindGroup: true, resources.KindAccount: true, resources.KindSudoRole: true,
 	resources.KindRootPolicy: true, resources.KindSSHPolicy: true,
 	resources.KindLoginPolicy: true, resources.KindBreakglass: true, resources.KindPatchPolicy: true,
-	resources.KindOSSettings: true,
+	resources.KindOSSettings: true, resources.KindDiskEncryption: true,
 }
 
 type applierState struct {
@@ -121,6 +121,7 @@ func (a *Applier) Step() (*Result, error) {
 			// the system keeps checking in, and patch when patching is due.
 			a.renewLeases(current.Resources)
 			a.settingsTick(0, nil, false)
+			a.disksTick(current.Resources, false)
 			a.patchTick(current.Resources)
 		}
 		return nil, nil
@@ -330,5 +331,6 @@ func (a *Applier) apply(gen uint64, list []protocol.Resource) []ResourceResult {
 	// Operating system settings, then software, once the accounts and
 	// privilege are in place.
 	out = append(out, a.settingsTick(gen, list, true)...)
+	out = append(out, a.disksTick(list, true)...)
 	return append(out, a.applySoftware(gen, softwareList)...)
 }
