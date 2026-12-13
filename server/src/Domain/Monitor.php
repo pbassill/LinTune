@@ -127,6 +127,11 @@ final class Monitor
                 error_log('lintune configuration checks for ' . $slug . ' failed: ' . $t->getMessage());
             }
             try {
+                Standards::watch($this->db, $tid);
+            } catch (\Throwable $t) {
+                error_log('lintune exception expiry for ' . $slug . ' failed: ' . $t->getMessage());
+            }
+            try {
                 Vulnerabilities::watch($this->db, $tid);
             } catch (\Throwable $t) {
                 if ($this->db->inTransaction()) {

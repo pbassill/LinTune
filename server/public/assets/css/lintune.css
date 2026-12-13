@@ -104,3 +104,10 @@
 .lt-check { width: 2.5rem; }
 .lt-value { width: 18rem; }
 details.card > summary { cursor: pointer; list-style-position: inside; }
+.lt-progress { width: 100%; height: .6rem; appearance: none; border: 0; border-radius: .3rem; background: var(--bs-secondary-bg); overflow: hidden; vertical-align: middle; }
+.lt-progress::-webkit-progress-bar { background: var(--bs-secondary-bg); }
+.lt-progress::-webkit-progress-value { background: var(--bs-success); }
+.lt-progress::-moz-progress-bar { background: var(--bs-success); }
+[data-bs-theme="vt100"] .lt-progress { border: 1px solid var(--vt-fg); background: transparent; }
+[data-bs-theme="vt100"] .lt-progress::-webkit-progress-value { background: var(--vt-fg); }
+[data-bs-theme="vt100"] .lt-progress::-moz-progress-bar { background: var(--vt-fg); }

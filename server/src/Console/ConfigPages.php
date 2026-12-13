@@ -153,7 +153,7 @@ trait ConfigPages
         $st = $this->db->prepare('SELECT * FROM config_events WHERE system_id = ? ORDER BY at DESC, seq DESC LIMIT 30');
         $st->execute([$s['id']]);
         return $this->page('system_configuration', ($s['hostname'] ?: 'System') . ' · configuration', [
-            's' => $s, 'resolved' => $eff['resolved'], 'reported' => $eff['reported'], 'events' => $st->fetchAll(), 'catalogue' => Configuration::catalogue(),
+            's' => $s, 'resolved' => $eff['resolved'], 'reported' => $eff['reported'], 'exceptions' => $eff['exceptions'], 'events' => $st->fetchAll(), 'catalogue' => Configuration::catalogue(),
         ], 'systems');
     }
 }

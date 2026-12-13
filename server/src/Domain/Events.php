@@ -41,6 +41,7 @@ final class Events
         'config.failed' => 'Settings could not be applied on a system',
         'config.drift' => 'The configuration of a system was changed by hand',
         'config.reverted' => 'A configuration change was reversed because the system could not check in',
+        'config.exception_expiring' => 'An exception to a standard configuration ends within a week',
         'vulnerability.overdue' => 'A system has fixes outstanding beyond the time allowed',
         'vulnerability.advisory' => 'A new advisory of high severity, or newly known to be exploited, affects systems',
         'support.ending' => 'A system runs software whose support ends within 90 days',

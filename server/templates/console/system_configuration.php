@@ -28,13 +28,22 @@ $kinds = ['drift' => 'Changed by hand', 'corrected' => 'Put right', 'reverted' =
   <?php foreach ($resolved as $id => $r): $def = $catalogue[$id]; $w = $r['winner']; $rep = $reported[$id] ?? null; ?>
     <tr><td><?= e($def['title']) ?><div class="small font-monospace text-body-secondary"><?= e($id) ?></div></td>
     <td class="small font-monospace"><?= nl2br(e(mb_strimwidth(Configuration::display($def, $w['value']), 0, 300, '…'))) ?></td>
-    <td class="small"><a href="/configuration/profiles/<?= e($w['profile_id']) ?>"><?= e($w['profile']) ?></a>, for <?= e($scope($w)) ?> <span class="badge <?= $w['mode'] === 'enforce' ? 'text-bg-primary' : 'text-bg-secondary' ?>"><?= e($w['mode']) ?></span>
+    <td class="small"><a href="<?= $w['standard'] !== null ? '/configuration/standard-assignments/' . e($w['assignment_id']) : '/configuration/profiles/' . e($w['profile_id']) ?>"><?= e($w['profile']) ?></a>, for <?= e($scope($w)) ?> <span class="badge <?= $w['mode'] === 'enforce' ? 'text-bg-primary' : 'text-bg-secondary' ?>"><?= e($w['mode']) ?></span>
       <?php foreach ($r['others'] as $o): ?><div class="text-body-secondary"><?= $o['conflict'] ? '<span class="badge text-bg-warning">overridden</span> ' : 'also ' ?><?= e($o['profile']) ?>: <span class="font-monospace"><?= e(mb_strimwidth(Configuration::display($def, $o['value']), 0, 40, '…')) ?></span></div><?php endforeach; ?></td>
     <td class="small"><?= $badge($rep) ?><?php if ($rep !== null && $rep['current'] !== null && $rep['state'] !== 'compliant'): ?><div class="font-monospace text-body-secondary">found: <?= e(mb_strimwidth((string) $rep['current'], 0, 60, '…')) ?></div><?php endif; ?><?= $rep !== null && $rep['detail'] ? '<div class="text-body-secondary">' . e($rep['detail']) . '</div>' : '' ?></td></tr>
   <?php endforeach; ?>
   <?php if ($resolved === []): ?><tr><td colspan="4" class="text-body-secondary">No profile reaches this system.</td></tr><?php endif; ?>
   </tbody>
 </table></div>
+
+<?php if ($exceptions !== []): ?>
+<h2 class="h5 mt-4">Exceptions in force</h2>
+<ul class="list-group small">
+  <?php foreach ($exceptions as $x): ?>
+  <li class="list-group-item"><strong><?= e($catalogue[$x['setting_id']]['title'] ?? $x['setting_id']) ?></strong> is not set by <?= e(\LinTune\Domain\Standards::all()[$x['standard']]['name'] ?? $x['standard']) ?> on this <?= e($x['target_type']) ?> until <?= e(substr((string) $x['expires_at'], 0, 10)) ?>. <?= e($x['owner']) ?> owns the risk. <span class="text-body-secondary"><?= e($x['reason']) ?></span></li>
+  <?php endforeach; ?>
+</ul>
+<?php endif; ?>
 
 <h2 class="h5 mt-4">What the agent noticed</h2>
 <ul class="list-group small">

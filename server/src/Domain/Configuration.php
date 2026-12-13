@@ -238,7 +238,7 @@ final class Configuration
     }
 
     /** Whether the value an agent reported as desired is this one. */
-    private static function reportedIs(string $reported, mixed $v): bool
+    public static function reportedIs(string $reported, mixed $v): bool
     {
         if ($reported === self::text($v)) {
             return true;
@@ -507,21 +507,28 @@ final class Configuration
         }
         $st = $db->prepare('SELECT id, priority FROM system_groups WHERE tenant_id = ?');
         $st->execute([$tenantId]);
-        return ['profiles' => $profiles, 'assignments' => $assign, 'priority' => array_map('intval', array_column($st->fetchAll(), 'priority', 'id'))];
+        $t = ['profiles' => $profiles, 'assignments' => $assign, 'priority' => array_map('intval', array_column($st->fetchAll(), 'priority', 'id'))];
+        Standards::loadInto($db, $tenantId, $t);
+        return $t;
     }
 
     /**
      * The settings in force on a system: for each, the winning value and
      * where it comes from, and every other value assigned, with whether it
-     * conflicts.
+     * conflicts. A standard configuration reaches only systems of its
+     * variant's class, and none of its settings excepted for the system.
      */
-    public static function resolve(array $t, string $systemId, array $groupIds): array
+    public static function resolve(array $t, string $systemId, array $groupIds, ?string $class = null): array
     {
         $cat = self::catalogue();
         $in = array_flip($groupIds);
+        $excepted = [];
+        foreach (Standards::exceptionsFor($t, $systemId, $groupIds) as $x) {
+            $excepted[$x['standard'] . '|' . $x['setting_id']] = true;
+        }
         $cands = [];
         foreach ($t['assignments'] as $a) {
-            if (array_intersect_key(array_flip($a['exclusion_ids']), $in) !== []) {
+            if (array_intersect_key(array_flip($a['exclusion_ids']), $in) !== [] || (isset($a['class']) && $a['class'] !== $class)) {
                 continue;
             }
             $applies = match ($a['target_type']) {
@@ -534,10 +541,10 @@ final class Configuration
                 continue;
             }
             foreach ($p['settings'] as $sid => $v) {
-                if (!isset($cat[$sid])) {
+                if (!isset($cat[$sid]) || isset($a['standard'], $excepted[$a['standard'] . '|' . $sid])) {
                     continue;
                 }
-                $cands[$sid][] = ['value' => $v, 'mode' => !empty($cat[$sid]['check_only']) ? 'audit' : $a['mode'], 'profile' => $p['name'], 'profile_id' => $a['profile_id'],
+                $cands[$sid][] = ['standard' => $a['standard'] ?? null, 'assignment_id' => $a['id'] ?? null, 'value' => $v, 'mode' => !empty($cat[$sid]['check_only']) ? 'audit' : $a['mode'], 'profile' => $p['name'], 'profile_id' => $a['profile_id'],
                     'scope' => $a['target_type'], 'target_id' => $a['target_id'], 'rank' => self::RANK[$a['target_type']],
                     'priority' => $a['target_type'] === 'group' ? ($t['priority'][$a['target_id']] ?? 0) : 0];
             }
@@ -545,11 +552,23 @@ final class Configuration
         $out = [];
         foreach ($cands as $sid => $list) {
             $def = $cat[$sid];
+            // Standards are floors: between two of them the stricter value
+            // stands, whatever their scope, so that assigning Cyber Essentials
+            // to a group cannot weaken Level 1 assigned to every system. The
+            // strictest then takes its place among the profiles.
+            $standards = array_values(array_filter($list, fn($c) => $c['standard'] !== null));
+            $beaten = [];
+            if (count($standards) > 1) {
+                usort($standards, fn($x, $y) => self::stricter($def, $x['value'], $y['value'])
+                    ?: [$y['mode'] === 'enforce', $y['rank'], $x['profile']] <=> [$x['mode'] === 'enforce', $x['rank'], $y['profile']]);
+                $beaten = array_slice($standards, 1);
+                $list = array_values(array_filter($list, fn($c) => $c['standard'] === null || $c === $standards[0]));
+            }
             usort($list, fn($x, $y) => [$y['rank'], $y['priority']] <=> [$x['rank'], $x['priority']]
                 ?: self::stricter($def, $x['value'], $y['value'])
                 ?: [$y['mode'] === 'enforce', $x['profile']] <=> [$x['mode'] === 'enforce', $y['profile']]);
             $win = $list[0];
-            $others = array_map(fn($o) => $o + ['conflict' => !self::same($o['value'], $win['value'])], array_slice($list, 1));
+            $others = array_map(fn($o) => $o + ['conflict' => !self::same($o['value'], $win['value'])], [...array_slice($list, 1), ...$beaten]);
             $out[$sid] = ['winner' => $win, 'others' => $others];
         }
         ksort($out);
@@ -557,10 +576,10 @@ final class Configuration
     }
 
     /** The os_settings resource for one system's manifest. */
-    public static function build(array $t, string $systemId, array $groupIds): array
+    public static function build(array $t, string $systemId, array $groupIds, string $class): array
     {
         $settings = [];
-        foreach (self::resolve($t, $systemId, $groupIds) as $sid => $r) {
+        foreach (self::resolve($t, $systemId, $groupIds, $class) as $sid => $r) {
             $settings[$sid] = ['value' => $r['winner']['value'], 'mode' => $r['winner']['mode'], 'profile' => mb_substr($r['winner']['profile'], 0, 80)];
         }
         if ($settings === []) {
@@ -574,14 +593,14 @@ final class Configuration
     {
         $t = self::load($this->db, $this->tenantId);
         $groups = Identity::systemGroupsOf($this->db, $this->tenantId, $system['id'], $system['class']);
-        $resolved = self::resolve($t, $system['id'], $groups);
+        $resolved = self::resolve($t, $system['id'], $groups, $system['class']);
         $st = $this->db->prepare('SELECT * FROM system_settings WHERE system_id = ?');
         $st->execute([$system['id']]);
         $reported = [];
         foreach ($st as $r) {
             $reported[$r['setting_id']] = $r;
         }
-        return ['resolved' => $resolved, 'reported' => $reported];
+        return ['resolved' => $resolved, 'reported' => $reported, 'exceptions' => Standards::exceptionsFor($t, $system['id'], $groups)];
     }
 
     /**
@@ -606,8 +625,8 @@ final class Configuration
         $rep = $this->db->prepare('SELECT setting_id, desired, state FROM system_settings WHERE system_id = ?');
         foreach ($st->fetchAll() as $s) {
             $groups = Identity::systemGroupsOf($this->db, $this->tenantId, $s['id'], $s['class']);
-            $b = self::resolve($before, $s['id'], $groups);
-            $a = self::resolve($after, $s['id'], $groups);
+            $b = self::resolve($before, $s['id'], $groups, $s['class']);
+            $a = self::resolve($after, $s['id'], $groups, $s['class']);
             $rep->execute([$s['id']]);
             $reported = array_column($rep->fetchAll(), null, 'setting_id');
             $changes = [];

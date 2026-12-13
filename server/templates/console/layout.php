@@ -13,6 +13,8 @@ $items = [
         'tokens' => ['/tokens', 'fa-key', 'Enrolment tokens', 'view'],
         'configuration' => ['/configuration', 'fa-sliders', 'Configuration profiles', 'view'],
         'catalogue' => ['/configuration/catalogue', 'fa-book', 'Settings catalogue', 'view'],
+        'standards' => ['/configuration/standards', 'fa-clipboard-check', 'Standard configurations', 'view'],
+        'exceptions' => ['/configuration/exceptions', 'fa-scale-balanced', 'Exceptions', 'view'],
     ]],
     'software' => [null, 'fa-cubes', 'Applications', 'view', [
         'applications' => ['/applications', 'fa-cubes', 'Catalogue and assignments', 'view'],
