@@ -341,3 +341,12 @@ Level 2 disables squashfs, on which snap packages depend, and Thunderbolt, on wh
 
 Where a system cannot meet a setting, choose **Ask for an exception** beside it, give the reason, the administrator who owns the risk and an expiry date within a year, and have a second global administrator approve it under **People, Approvals**. The owner is told by mail a week before it ends. The worker sends that notice through the relay set up in section 7.
 
+## 17. Disk encryption
+
+Agents must be 0.11.0 or later, with `cryptsetup` installed (it is on every Ubuntu system with an encrypted disk). The tenant needs an escrow key, made at the key ceremony with `lintune-rootkey escrow-init`, as for break-glass passwords.
+
+Under **Systems, Disk encryption**, create a policy and assign it. Choose TPM binding for workstations and laptops; on Ubuntu 24.04 only volumes other than the root can be unlocked by the TPM at boot, and the root volume is reported as such. Choose to keep each volume's own methods for servers that unlock by passphrase or over the network. Set the days out of contact after which TPM unlocking is withdrawn only for portable machines.
+
+LinTune needs one way into each existing encrypted volume. At each machine, an administrator runs `sudo lintune disk handover /dev/nvme0n1p3` (the device holding the LUKS volume; `lintune disk status` lists them) and types the volume's passphrase or a recovery key that opens it now. The passphrase is not kept and its key slot is left in place. Within a minute the agent adds its recovery key and deposits it, sealed. Once the disks page shows the recovery key in escrow, the old passphrase may be removed by hand with `systemd-cryptenroll --wipe-slot`, if the organisation wants none known to people.
+
+To read a recovery key, open the system's **Disks** page, choose **Read the recovery key** on the volume and give the reason; a second global administrator approves it under **People, Approvals**, and the administrator who asked sees it once. The system replaces it after the break-glass rotation time.
