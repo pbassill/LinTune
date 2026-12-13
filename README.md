@@ -8,7 +8,7 @@ The design is set out in full in the [LinTune Design Specification, version 0.9]
 
 ## What it does today
 
-Version 0.11.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, applications, daily patching and vulnerability management, operating system configuration, standard configurations for Cyber Essentials and two levels of hardening, and managed disk encryption with recovery keys in escrow. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
+Version 0.12.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, applications, daily patching and vulnerability management, operating system configuration, standard configurations for Cyber Essentials and two levels of hardening, managed disk encryption with recovery keys in escrow, and application configuration with variables and secrets. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
 
 **Building and enrolling systems.** A zero-touch build turns a bare machine into an enrolled one with an Ubuntu autoinstall file; `lintune-bootstrap` enrols an installed one with a single command, after checking the server against the root key named in its token. Systems carry an inventory, labels, an asset record and group memberships, and existing systems can be adopted in observe mode, with a discovery report of what would change.
 
@@ -37,6 +37,8 @@ Version 0.11.0 covers the specification's foundations, the adoption and operatio
 **Standard configurations.** Cyber Essentials, Level 1 hardening and Level 2 hardening are supplied ready to assign, in workstation and server variants, with every setting tied to the requirement it serves. A standard is assigned in audit mode; its readiness view shows what is already met, what would change and what each change would affect, and enforcement is a deliberate second step. Where a machine cannot meet a setting, an exception records the reason, the owner of the risk and an expiry, and takes effect only once a second administrator approves it.
 
 **Disk encryption.** LinTune manages LUKS2 volumes. It keeps a recovery key for each in escrow, sealed so that the server cannot read it, replaces it after it has been read with a second administrator's approval, and proves it still works without using it. It binds volumes to the TPM where policy asks, withdraws that from a machine out of contact too long, and reports every key slot it did not make and every filesystem left unencrypted.
+
+**Application configuration.** A profile sets the configuration of one application: keys in its INI, JSON, YAML, TOML or XML file, leaving the rest of the file as it was; whole files; and files from logic-less templates that take their values from variables, the system's facts and secrets. Secrets are sealed as they are entered and sealed again for each system, so that nothing on the server can read one. Which files each application allows, how a change is checked and how the application takes it up are fixed in definitions built into LinTune, never in a profile. A change the application's own check refuses is put back.
 
 **The self-service portal.** People set up their sign-in with a one-time enrolment code, then change or reset their own password with their authenticator or a recovery code. They enrol their YubiKeys for sign-in, and report one lost, there too. Administrators keep their SSH keys and certificates there.
 
@@ -74,8 +76,10 @@ The screenshots show invented demonstration data.
 | The three standard configurations and where each is assigned | Exceptions: the reason, the owner of the risk, the expiry, and approval |
 | ![Readiness for a standard](docs/images/console-standard-readiness.png) | ![Disk encryption](docs/images/console-disk-encryption.png) |
 | Readiness: what is met, what would change and what it would affect, by requirement and by system | Disk encryption across the estate: policies, recovery keys in escrow, TPM binding |
-| ![A system's disks](docs/images/console-system-disks.png) | |
-| One system's volumes, key slots and who made each, its recovery key, and what the agent did | |
+| ![A system's disks](docs/images/console-system-disks.png) | ![An application configuration profile](docs/images/console-app-profile.png) |
+| One system's volumes, key slots and who made each, its recovery key, and what the agent did | A profile for PHP: a key in php.ini, and a template with a variable, a fact and a secret |
+| ![Variables and secrets](docs/images/console-variables.png) | ![A system's application configuration](docs/images/console-system-apps.png) |
+| Variables for every system, a group or one system, and secrets that are never shown again | One system's applications: each item, where it comes from, and what the agent found |
 | ![Applications in the portal](docs/images/portal-applications.png) | |
 | Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |

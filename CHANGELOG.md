@@ -2,6 +2,41 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.12.0 (2026-12-13): application configuration, with variables and secrets
+
+The first part of phase 5 of the specification.
+
+### Added
+
+Application definitions, built into the signing service and the agent as `core/catalogue/applications.json`. The first cover Firefox, Chromium, Google Chrome, Apache, nginx, PHP, the MySQL server, the OpenSSH client, Docker Engine, containerd and the Wazuh agent. Each definition names how LinTune tells the application is installed, the files a profile may manage and in what form, the command that checks a change, and the units reloaded or restarted to take it up.
+
+A signed resource, `app_config`, with three kinds of item:
+- a key set in an INI, JSON, YAML, TOML or XML file, leaving the rest of the file as it was;
+- a whole file;
+- a file rendered from a logic-less template.
+
+Variables for every system, a group or one system, with the system's facts. Secrets, sealed to a new tenant key held by the signing service (`lintune-rootkey secrets-init`) as they are entered, and sealed again by it, through `POST /v1/secrets/seal`, to each system's own key, which the agent makes and reports.
+
+In the agent:
+- configuration after software, so that an application is installed before it is configured;
+- the definition's check after every change, and one reload or restart of the units whose files changed;
+- every file put back if either fails;
+- each key's previous value recorded and put back when it is withdrawn, and whole files removed;
+- a check every minute that puts changes made by hand right;
+- `lintune status` lists configured applications.
+
+In the server:
+- profiles with revisions and assignments;
+- variables and secrets;
+- each system's application configuration as resolved and as reported, with the variables a template needs and the system lacks;
+- alerts for configuration that could not be applied and for changes made by hand.
+
+### Changed
+
+- Migration 0012 adds the application configuration tables, and `secrets_key` to systems.
+- The signing service's configuration takes `secrets_key` for each tenant, and its trust response publishes `secrets_keys`.
+- A manifest the signing service refuses no longer holds up the other systems' manifests: it is reported as an alert for that system, and tried again.
+
 ## 0.11.0 (2026-12-13): managed disk encryption, with recovery keys in escrow
 
 The third part of phase 4 of the specification.

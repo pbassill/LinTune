@@ -150,6 +150,38 @@ The agent records the digest of every file it wrote. Every thirty seconds it com
 
 The `disk_encryption` resource is sent only to agents of 0.11.0 or later. `unlock` is `tpm2`, with one to eight distinct PCRs from 0 to 23, or `keep`, with none; `require` is `all`, `root` or `none`; `escrow_key` is the tenant's escrow key; `rotation` is positive and rises to order new recovery keys; `offline_days`, from 0 to 365, withdraws TPM unlocking after that long without a check-in. The agent manages only LUKS2 volumes in which it holds a key slot marked with a token of type `lintune-agent`, whose key is sealed with `systemd-creds` and kept in `/var/lib/lintune/applier/disk-keys`; it is given that slot by `lintune disk handover` or from `/etc/lintune/disk-handover/<uuid>`, a build's one-time passphrase, which it uses once and deletes. Keys are passed to `cryptsetup` and `systemd-cryptenroll` only in files on `/run`, readable by root, which are overwritten and removed after each command; never on a command line. A recovery key is sealed to `escrow_key` as a sealed box, like a break-glass password, and left in `results/escrow-disks.json`; the fetcher deposits each with `POST /agent/v1/escrow` and records it in its status, from which the applier learns that it may remove the recovery key it replaced. The report, `results/disks.json`, is sent with `POST /agent/v1/disks` when it changes and at least hourly.
 
+### Application configuration
+
+An `app_config` resource carries the configuration of one application on one system. Its `id` names a definition in `core/catalogue/applications.json`, which is built into the signing service and the agent and is the only place that names files and commands. The server sends it only to agents of 0.12.0 or later. Its spec is `{items, vars, facts, secrets, secrets_key}`:
+- `items` holds 1 to 200 items, each `{target, kind, mode, profile}`. With `kind: "set"` an item also has `key`, a list of 1 to 16 parts, and either `value`, JSON, or `remove: true`. With `kind: "file"` or `"template"` it has `content`, at most 256 KiB of text, and `name` where the target is a directory.
+- `vars` maps names to values: text, a number, true or false, a list of single lines, or a list of records whose fields hold single lines.
+- `facts` maps the names `hostname`, `fqdn`, `system_id`, `tenant`, `class`, `os_release`, `address` and `address6` to single lines.
+- `secrets` maps names to sealed boxes, in standard base64, sealed to `secrets_key`, the system's own X25519 public key.
+
+Both the signing service and the agent refuse a resource unless every item satisfies these rules:
+- Its target must exist in the definition.
+- A key may be set only in a target with a format: `ini`, with a name or a section and a name, and single-line values; `json`; `yaml`; `toml`, which has no null; or `xml`, with element names and an optional last part `@attribute`.
+- A whole file may go only to a target that allows one, and a file in a directory must have a name the definition's pattern allows. Every such pattern requires LinTune's name, so that a profile never takes over a file someone else put there.
+- A file of a target whose syntax is `json` must be JSON.
+- A template must parse, and may name only `var.`, `fact.` (with a known fact) and `secret.`.
+- A secret may be named only in a target the definition marks for secrets.
+- No file or key may be managed twice, nor a single file both whole and by keys.
+
+The definition's targets, modes, owners, groups, check command and units are never in the manifest.
+
+The agent's report, `results/appconfig.json`, is sent with `POST /agent/v1/app-config` when it changes and at least hourly. It carries `{generation, evaluated_at, secrets_key, apps: [{id, installed, state, detail, items: [{target, item, kind, mode, profile, files, state, detail}]}], events: [{seq, at, kind, settings, detail}]}`.
+- An application's state is `compliant`, `changed`, `different`, `failed` or `not_installed`.
+- An item's state is one of those, or `not_applicable` where no file of its target exists on the system.
+- An event's kind is `drift`, `corrected` or `failed`.
+
+`secrets_key` is the public half of the key the agent keeps in `/var/lib/lintune/applier/secrets.key` (readable by root alone). When it changes, the server records it and compiles the system again.
+
+### Secrets
+
+A tenant may have a secrets key, an X25519 key pair made with `lintune-rootkey secrets-init`, held by the signing service and different from its escrow key. The signing service publishes its public half in the trust response as `secrets_keys`. The worker passes it to the console through Valkey, and the console seals each secret to it with a sealed box the moment it is entered.
+
+On `POST /v1/secrets/seal`, with `{tenant, system_id, recipient, secrets: {name: sealed}}`, the signing service opens each secret and seals it again to `recipient`, the system's key. It refuses anything not sealed to the tenant's secrets key, so that a deposit sealed to the escrow key cannot be opened this way. It writes each call to the signing log as `secrets-seal`, with the system, the names and the SHA-256 of the key, and never the contents. The worker keeps each copy it receives, for each version of a secret and key of a system, so that a secret is sealed again only when it or the system's key changes.
+
 ### Advisory data and matching
 
 The server matches inventory against advisory data it holds itself, and sends nothing about the estate anywhere to do so. `lintune-advisories` brings four feeds up to date: Ubuntu's advisories in OSV form (`osv-all.tar.xz` from security-metadata.canonical.com, read as a stream through `xz`, taking only entries modified since the last import and only the releases kept, which are 22.04, 24.04, 26.04 and any the estate runs); CISA's catalogue of known exploited vulnerabilities; EPSS; and end-of-support dates from endoflife.date, with a bundled copy as a fallback. For each CVE it keeps Ubuntu's priority, a CVSS v3 base score computed from the vector, the publication date, and for each release and source package the first free fixed version (ecosystem `Ubuntu:24.04:LTS`) and the first fixed version under subscription (`Ubuntu:Pro:24.04:LTS`); from the security notices, when each fix was published.
@@ -212,6 +244,7 @@ All other calls present the agent's client certificate. The server accepts it on
 | `POST /agent/v1/escrow` | `{kind: "breakglass", rotation, sealed, created_at}`, or `{kind: "disk_recovery", uuid, rotation, slot, sealed, created_at}` | `{ok}` |
 | `POST /agent/v1/disks` | the disks report: `{generated, policy, tpm, initrd, volumes: [{uuid, device, mounts, root, luks, cipher, state, slots: [{id, type, owner}], detail, recovery_slot, recovery_in_escrow, recovery_proved, recovery_rotation, tpm, tpm_detail, pcrs}], unencrypted: [{device, mount, fstype}], events: [{seq, at, kind, uuid, detail}]}` | `{ok}` |
 | `POST /agent/v1/patching` | a patching report: `{kind, id, snapshot, started, finished, status, detail, upgraded: [{name, from, to, security}], pending, held, checks, services_restarted, services_pending, failed_units, reboot_required, reboot_due}` | `{ok}` |
+| `POST /agent/v1/app-config` | the application configuration report, as above | `{ok}` |
 | `POST /agent/v1/settings` | the settings report: `{generation, evaluated_at, settings: [{id, mode, profile, desired, current, state, detail}], events: [{seq, at, kind, settings, detail}]}` | `{ok}` |
 
 A report's `status` is `applied`, `observed`, `failed` or `refused`.

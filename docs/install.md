@@ -50,6 +50,7 @@ lintune-rootkey endorse -roots ceremony/roots.json -root active -tenant acme -da
 lintune-rootkey ca-init -out ca
 lintune-rootkey ssh-ca-init -out ssh-user-ca-acme.key  # the tenant's SSH user authority
 lintune-rootkey escrow-init -out escrow-acme.key       # the tenant's break-glass escrow key
+lintune-rootkey secrets-init -out secrets-acme.key     # the tenant's key for secrets in application configuration
 lintune-rootkey server-cert -ca-cert ca/ca.pem -ca-key ca/ca.key -name agent.lintune.example.org -out tls
 lintune-rootkey trust-statement -roots ceremony/roots.json -ca-cert ca/ca.pem \
     -name agent.lintune.example.org -share … -share … -share … -out trust.json
@@ -63,6 +64,7 @@ After the ceremony:
 - Note the active root's fingerprint from `roots.json`. It goes in the server's configuration and in every enrolment token.
 - Repeat the endorsement before its ninety days run out, because key certificates expire.
 - Keep `escrow-acme.key` for the signing service, which alone holds it, and put a copy under the same split custody as the root shares. Every system's break-glass password is sealed to it, so losing it loses them all; they would then have to be rotated, which happens at each system's next manifest once a new key is in place.
+- Keep `secrets-acme.key` for the signing service, which alone holds it, and put a copy under split custody too. Every secret entered in the console is sealed to it; losing it means entering the secrets again.
 - Keep `ssh-user-ca-acme.key` for the signing service, which alone holds it. Systems trust the public half, which the signing service publishes and LinTune delivers to them in their manifests.
 
 ## 3. Install the server
@@ -350,3 +352,16 @@ Under **Systems, Disk encryption**, create a policy and assign it. Choose TPM bi
 LinTune needs one way into each existing encrypted volume. At each machine, an administrator runs `sudo lintune disk handover /dev/nvme0n1p3` (the device holding the LUKS volume; `lintune disk status` lists them) and types the volume's passphrase or a recovery key that opens it now. The passphrase is not kept and its key slot is left in place. Within a minute the agent adds its recovery key and deposits it, sealed. Once the disks page shows the recovery key in escrow, the old passphrase may be removed by hand with `systemd-cryptenroll --wipe-slot`, if the organisation wants none known to people.
 
 To read a recovery key, open the system's **Disks** page, choose **Read the recovery key** on the volume and give the reason; a second global administrator approves it under **People, Approvals**, and the administrator who asked sees it once. The system replaces it after the break-glass rotation time.
+
+## 18. Application configuration
+
+Agents must be 0.12.0 or later. For secrets, the tenant needs a secrets key, made with `lintune-rootkey secrets-init` and named as `secrets_key` in the tenant's entry in `/etc/lintune/signer.json`. Restart the signing service, and the console learns the key from the worker within a minute.
+
+Under **Applications, Application configuration**, create a profile for an application and add its items:
+- keys to set in its configuration file, each written as its parts separated by `/`, such as `PHP / expose_php`;
+- whole files;
+- templates.
+
+Under **Applications, Variables and secrets**, set the values templates use, for every system, a group or one system. Set secrets there too: a secret cannot be shown again, by anyone, and is changed by setting it again.
+
+Assign the profile in audit mode first. Each system's **Application configuration** page then shows what would be set and what is there now. When it is right, assign it in enforce mode. A change the application's own check refuses is put back, and appears on the system's page and as an alert. The applications LinTune can configure, and what each allows, are listed on the application configuration page. A new application is added by contributing its definition to `core/catalogue/applications.json`.
