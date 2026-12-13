@@ -654,6 +654,66 @@ else:
         s, h, _ = call('/alerts'); check('changes by hand and reversals are alerts', 'changed by hand in the last day' in h and 'had a change reversed' in h)
         for p in (pid, st['config_firewall']):
             check('a profile is deleted', call('/configuration/profiles/' + p + '/delete', {'_csrf': csrf})[0] == 303)
+    elif cmd == 'standards':
+        s, h, _ = call('/configuration/standards'); csrf = field(h, '_csrf')
+        check('the three standard configurations are listed', s == 200 and all(n in h for n in ('Cyber Essentials', 'Level 1 hardening', 'Level 2 hardening')))
+        s, h, _ = call('/configuration/standards/level2')
+        check('Level 2 shows what it takes from Level 1 and what it would affect', s == 200 and 'from Level 1 hardening' in h and 'Snap packages stop working' in h)
+        s, h, _ = call('/configuration/standards/ce')
+        check('Cyber Essentials shows each requirement, and what is assessed by hand', s == 200 and 'Unapproved inbound connections are blocked by default' in h and 'Boundary firewalls and routers' in h)
+        s, h, hd = call('/configuration/standards/ce/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'enforce'})
+        aid = hd.get('Location', '').split('/')[3].split('?')[0]
+        check('Cyber Essentials is assigned to the system, in audit mode whatever is asked', s == 303 and len(aid) == 36 and 'std_assigned' in hd.get('Location', ''))
+        check('and only once', call('/configuration/standards/ce/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid})[0] == 409)
+        s, h, _ = call('/configuration/standard-assignments/' + aid); check('its readiness view shows it in audit mode', s == 200 and '>audit</span>' in h and 'Enforce' in h)
+        s, h, _ = call('/configuration/standard-assignments/' + aid + '/variables', {'_csrf': csrf, 'var[desktop.idle_delay]': '1200'})
+        check('a value outside the standard\'s range is refused', s == 400 and 'this standard allows 60 to 900' in h)
+        s, h, _ = call('/configuration/standard-assignments/' + aid + '/variables', {'_csrf': csrf, 'var[accounts.quality.minlen]': '8'})
+        check('as is one the catalogue allows but the standard does not', s == 400 and 'this standard allows 12 to 64' in h)
+        s, h, hd = call('/configuration/standard-assignments/' + aid + '/variables', {'_csrf': csrf, 'var[accounts.quality.minlen]': '16'})
+        check('the organisation sets its own minimum length', s == 303)
+        st['std_assignment'] = aid
+    elif cmd == 'standardready':
+        aid = st['std_assignment']
+        s, h, _ = call('/configuration/standard-assignments/' + aid); csrf = field(h, '_csrf')
+        check('readiness shows what is met and what would change', s == 200 and '>met</span>' in h and '>would change</span>' in h, re.findall(r'class="badge [^"]*">([^<]*)<', h)[:20])
+        check('and what a change would affect', 'Connections from other systems are refused unless a rule allows them' in h)
+        link = re.search(r'href="(/configuration/exceptions/new\?[^"]*setting_id=firewall.enabled[^"]*)"', h)
+        check('an exception can be asked for from a setting that would change', link is not None)
+        s, h, _ = call(link.group(1).replace('&amp;', '&')); check('the form names the setting and the system', s == 200 and 'Host firewall' in h and 'This system only' in h)
+        owner = re.search(r'<option value="([0-9a-f-]{36})" selected>', h).group(1)
+        form = {'_csrf': csrf, 'standard': 'ce', 'setting_id': 'firewall.enabled', 'target_type': 'system', 'system_id': sid, 'owner_id': owner}
+        check('an exception without a reason is refused', call('/configuration/exceptions', {**form, 'reason': 'x', 'expires': '2099-01-01'})[0] == 400)
+        s, h, _ = call('/configuration/exceptions', {**form, 'reason': 'The test runner is reached over the network', 'expires': '2099-01-01'})
+        check('or one that lasts more than a year', s == 400 and 'within a year' in h)
+        when = time.strftime('%Y-%m-%d', time.gmtime(time.time() + 60 * 86400))
+        s, h, hd = call('/configuration/exceptions', {**form, 'reason': 'The test runner is reached over the network', 'expires': when})
+        check('an exception is asked for', s == 303 and 'exception_requested' in hd.get('Location', ''))
+        check('the same one cannot be asked for twice', call('/configuration/exceptions', {**form, 'reason': 'The test runner is reached over the network', 'expires': when})[0] == 409)
+        s, h, _ = call('/configuration/exceptions'); check('it waits for approval', 'waiting for approval' in h)
+        s, h, _ = call('/approvals'); check('and the person who asked cannot approve it', 'Except “Host firewall” from Cyber Essentials' in h and 'You asked; another administrator approves.' in h)
+    elif cmd == 'standardenforce':
+        aid = st['std_assignment']
+        s, h, _ = call('/configuration/exceptions'); csrf = field(h, '_csrf')
+        check('once approved the exception is in force', 'in force' in h and 'The test runner is reached over the network' in h)
+        s, h, hd = call('/configuration/standard-assignments/' + aid + '/mode', {'_csrf': csrf, 'mode': 'enforce'})
+        check('the standard is enforced, as a second step', s == 303 and 'std_enforced' in hd.get('Location', ''))
+    elif cmd == 'standardcheck':
+        aid = st['std_assignment']
+        s, h, _ = call('/configuration/standard-assignments/' + aid); csrf = field(h, '_csrf')
+        # The firewall is excepted here, so its inbound policy stays unmet; AppArmor is unmet only where the
+        # machine runs without it, as a container may.
+        rows = re.findall(r'<tr><td class="ps-3">([^<]*)<div(?:(?!</tr>).)*?class="badge [^"]*">([^<]*)</span>', h)
+        unmet = [r[0] for r in rows if r[1] in ('not met', 'failed', 'overridden', 'reversed')]
+        check('readiness shows the standard met, with the exception', '>enforce</span>' in h and ('Host firewall', 'excepted') in rows and 'owns the risk' in h
+              and 'Other inbound connections' in unmet and set(unmet) <= {'Other inbound connections', 'AppArmor enabled'}, rows)
+        s, h, _ = call('/systems/' + sid + '/configuration')
+        check('the effective configuration names the standard and the exception', 'Cyber Essentials (workstation)' in h and 'Exceptions in force' in h)
+    elif cmd == 'standardexpired':
+        aid = st['std_assignment']
+        s, h, _ = call('/alerts'); check('the owner is warned before an exception ends', 'ends on' in h and 'owns the risk' in h)
+        s, h, _ = call('/configuration/exceptions'); csrf = field(h, '_csrf'); check('and when it ends, it is shown as expired', '>expired</span>' in h)
+        s, h, hd = call('/configuration/standard-assignments/' + aid + '/delete', {'_csrf': csrf}); check('the standard is withdrawn', s == 303)
     elif cmd == 'vulncheck':
         s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
         check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h

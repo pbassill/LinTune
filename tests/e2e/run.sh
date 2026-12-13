@@ -17,7 +17,7 @@
 #
 # Requires: apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring
 #           mysql-server valkey-server golang-go apt-utils gnupg python3-yaml
-#           jq curl openssl git openssh-client openssh-server sudo libpam-u2f
+#           jq curl openssl git openssh-client openssh-server sudo libpam-u2f libpam-pwquality
 #           python3-cryptography perl
 # Usage:    sudo tests/e2e/run.sh
 
@@ -455,6 +455,29 @@ unlimit; drive configcheck "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once; F
 expect "withdrawn profiles leave nothing behind" "[ ! -e /etc/sysctl.d/zz-lintune.conf ] && [ ! -e /etc/sudoers.d/zz-lintune-defaults ] && ! grep -q 'BEGIN LinTune' /etc/login.defs && ! nft list table inet lintune >/dev/null 2>&1"
 expect "and the distribution's banner comes back" "[ ! -e /tmp/issue.net.orig ] || cmp -s /etc/issue.net /tmp/issue.net.orig"
+
+echo "== standard configurations and exceptions"
+unlimit; drive standards "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "a standard in audit mode reports every setting and changes nothing" "[ ! -e /etc/security/pwquality.conf.d/60-lintune.conf ] && [ \"\$(q \"select count(*) from system_settings where system_id='$SID' and profile='Cyber Essentials (workstation)' and mode='audit'\")\" -ge 15 ]"
+unlimit; drive standardready "$SID" "$W"
+drive keyapprove "$SID" "$W"
+unlimit; drive standardenforce "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "the standard is applied, with the organisation's own value" "grep -qx 'minlen = 16' /etc/security/pwquality.conf.d/60-lintune.conf && grep -qx 'deny = 10' /etc/security/faillock.conf"
+expect "the excepted setting is not sent, and the firewall is left alone" "! jq -e '.settings[] | select(.id==\"firewall.enabled\")' /var/lib/lintune/results/settings.json >/dev/null && ! nft list table inet lintune >/dev/null 2>&1"
+expect "every other setting is enforced, none failed" "[ \"\$(q \"select concat(sum(mode='audit' and setting_id <> 'mac.apparmor'), ':', sum(state='failed')) from system_settings where system_id='$SID'\")\" = 0:0 ]"
+unlimit; drive standardcheck "$SID" "$W"
+# Notice to the owner a week before the end, then the end itself.
+q "UPDATE config_exceptions SET expires_at = UTC_TIMESTAMP() + INTERVAL 2 DAY"
+worker
+expect "the owner is told by mail, once" "[ \"\$(q \"select count(*) from mail_outbox where subject like 'LinTune: an exception you own ends on %'\")\" = 1 ] && worker && [ \"\$(q \"select count(*) from mail_outbox where subject like 'LinTune: an exception you own ends on %'\")\" = 1 ]"
+q "UPDATE config_exceptions SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 SECOND"
+worker; worker; F
+expect "when it ends, the setting is sent again" "[ \"\$(q \"select state from config_exceptions\")\" = expired ] && jq -r .manifest.payload /var/lib/lintune/spool/manifest.json | base64 -d | jq -e '.resources[] | select(.kind==\"os_settings\") | .spec.settings[\"firewall.enabled\"]' >/dev/null"
+unlimit; drive standardexpired "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "a withdrawn standard leaves nothing behind" "[ ! -e /etc/security/pwquality.conf.d/60-lintune.conf ] && ! grep -q 'BEGIN LinTune' /etc/security/faillock.conf && ! grep -q pam_faillock /etc/pam.d/common-auth && ! nft list table inet lintune >/dev/null 2>&1"
 
 echo "== adopting an existing system in observe mode"
 drive observe "$SID" "$W"

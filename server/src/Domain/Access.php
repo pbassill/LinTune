@@ -31,6 +31,7 @@ final class Access
         'breakglass_retrieval' => 'Release a system’s break-glass password',
         'enrolment_reset' => 'Give an enrolled person a new enrolment code, ending their sign-in',
         'admin_password_reset' => 'Clear an administrative account’s forgotten password',
+        'config_exception' => 'Disapply one setting of a standard configuration, for a stated time',
     ];
     public const APPROVAL_DAYS = 7;
 
@@ -274,11 +275,14 @@ final class Access
                                                     'user_id' => (string) $payload['user_id']],
                     'admin_password_reset' => $dir->clearAdminPassword($actor, (string) $payload['person_id'], $ip),
                     'expedite' => (new Patching($this->db, $this->tenantId))->approveExpedite((string) $payload['expedite_id']),
+                    'config_exception' => (new Standards($this->db, $this->tenantId))->approveException((string) $payload['exception_id']),
                 };
             } elseif ($p['kind'] === 'breakglass_retrieval') {
                 (new Breakglass($this->db, $this->tenantId))->reject((string) $payload['retrieval_id']);
             } elseif ($p['kind'] === 'expedite') {
                 (new Patching($this->db, $this->tenantId))->rejectExpedite((string) $payload['expedite_id']);
+            } elseif ($p['kind'] === 'config_exception') {
+                (new Standards($this->db, $this->tenantId))->rejectException((string) $payload['exception_id']);
             }
             $this->db->prepare('UPDATE approvals SET state = ?, decided_by = ?, decided_at = ? WHERE id = ?')
                 ->execute([$approve ? 'approved' : 'rejected', $actor['id'], Util::sql(), $id]);

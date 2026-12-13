@@ -1,7 +1,7 @@
 <?php use LinTune\Console\Ui;
 $scope = fn(array $a) => match ($a['target_type']) { 'tenant' => 'every system', 'group' => 'group ' . ($a['target_name'] ?? '?'), default => 'system ' . ($a['target_name'] ?? '?') }; ?>
 <h1 class="h3 mb-1">Configuration</h1>
-<p class="lt-lede">Operating system settings are set through profiles built from the <a href="/configuration/catalogue">settings catalogue</a>. LinTune writes each setting as a drop-in file or a delimited block and leaves the distribution's own files as shipped. A setting is checked with the subsystem's own validator before it takes effect and reversed if it fails; a change to the firewall, the SSH server or name resolution is kept only once the system checks in afterwards. Assign a profile in audit mode first: agents then report what they would change and change nothing.</p>
+<p class="lt-lede">Operating system settings are set through profiles built from the <a href="/configuration/catalogue">settings catalogue</a>. LinTune writes each setting as a drop-in file or a delimited block and leaves the distribution's own files as shipped. A setting is checked with the subsystem's own validator before it takes effect and reversed if it fails; a change to the firewall, the SSH server or name resolution is kept only once the system checks in afterwards. Assign a profile in audit mode first: agents then report what they would change and change nothing. For Cyber Essentials and the two hardening levels, use the <a href="/configuration/standards">standard configurations</a>, which are supplied ready to assign.</p>
 <?php if ($error): ?><div class="alert alert-danger" role="alert"><?= e($error) ?></div><?php endif; ?>
 <div class="row g-4">
   <div class="col-xl-8">

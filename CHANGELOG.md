@@ -2,6 +2,24 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.10.0 (2026-12-13): standard configurations and exceptions
+
+The second part of phase 4 of the specification.
+
+### Added
+
+Three standard configurations, supplied ready to assign: Cyber Essentials (following the NCSC's Requirements for IT Infrastructure v3.3), Level 1 hardening and Level 2 hardening, which contains Level 1. Each is data, `core/catalogue/standards.json`, built only from the settings catalogue, in a workstation and a server variant, with the requirement each setting serves, what applying it would affect where that is known, and the requirements assessed elsewhere or by hand. The Go and PHP tests hold every value to the catalogue, and Level 2 to being no laxer than Level 1. Level 1 and Level 2 are written independently and carry no benchmark's recommendation numbers.
+
+Assignment to a system, a group or every system, always in audit mode first, each system receiving the variant for its class. Between two standards the stricter value stands whatever their scope; a standard and a profile meet in the ordinary resolution. Variables within each standard's ranges. Versions pinned to the assignment, with a newer version offered beside the old and its differences shown.
+
+The readiness view: by requirement and by system, what is met, what would change, what each change would affect, what waits for an agent, what is excepted and what does not apply, and for Cyber Essentials the fixes rated critical or high outstanding beyond fourteen days. Enforcement from there as a second step.
+
+Exceptions to one setting of a standard for one system or group, with a reason, an owner of the risk and an expiry within a year, in force only once a second administrator approves them; notice to the owner by mail and alert a week before the end, and the setting enforced again when it ends. Exceptions in force are shown in the readiness view and in each system's effective configuration.
+
+### Changed
+
+- Migration 0010 adds `standard_assignments` and `config_exceptions`; the worker may now queue mail.
+
 ## 0.9.0 (2026-12-13): operating system configuration
 
 The first part of phase 4 of the specification.

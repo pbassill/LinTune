@@ -101,9 +101,9 @@ final class ConfigurationTest extends TestCase
         $this->assertCount(2, $elsewhere['accounts.pass_max_days']['others']);
         $this->assertCount(1, $r['accounts.pass_max_days']['others']);
 
-        $res = Configuration::build($this->tenant(), 's2', []);
+        $res = Configuration::build($this->tenant(), 's2', [], 'server');
         $this->assertSame('os_settings', $res[0]['kind']);
         $this->assertSame(['value' => true, 'mode' => 'enforce', 'profile' => 'Baseline'], $res[0]['spec']['settings']['kernel.dmesg_restrict']);
-        $this->assertSame([], Configuration::build(['profiles' => [], 'assignments' => [], 'priority' => []], 's', []));
+        $this->assertSame([], Configuration::build(['profiles' => [], 'assignments' => [], 'priority' => []], 's', [], 'server'));
     }
 }

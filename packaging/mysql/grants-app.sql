@@ -214,4 +214,12 @@ GRANT SELECT ON lintune.config_revisions TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.config_assignments TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.system_settings TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.config_events TO 'lintune_worker'@'localhost';
+-- Added by migration 0010: the standard configurations and exceptions.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.standard_assignments TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.config_exceptions TO 'lintune_console'@'localhost';
+-- The worker compiles manifests from them, and ends exceptions that expire.
+GRANT SELECT ON lintune.standard_assignments TO 'lintune_worker'@'localhost';
+GRANT SELECT, UPDATE ON lintune.config_exceptions TO 'lintune_worker'@'localhost';
+-- It tells each owner by mail before an exception they own ends.
+GRANT INSERT ON lintune.mail_outbox TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;
