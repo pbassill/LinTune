@@ -125,6 +125,10 @@ type SSHPolicy struct {
 	// RevokedKeys are public keys whose certificates sshd must refuse:
 	// those of security keys reported lost, and of accounts withdrawn.
 	RevokedKeys []string `json:"revoked_keys,omitempty"`
+	// LoopbackOnly makes the SSH server listen on the loopback address
+	// alone, as on a workstation, which is reached for support only through
+	// the relay.
+	LoopbackOnly bool `json:"loopback_only,omitempty"`
 }
 
 // LoginPolicy asks for a touch of the person's security key, checked by

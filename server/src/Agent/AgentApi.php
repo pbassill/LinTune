@@ -49,6 +49,7 @@ final class AgentApi
         $r->add('POST', '/agent/v1/patching', fn(Request $q) => $this->patching($q));
         $r->add('POST', '/agent/v1/settings', fn(Request $q) => $this->settings($q));
         $r->add('POST', '/agent/v1/app-config', fn(Request $q) => $this->appConfig($q));
+        $r->add('POST', '/agent/v1/support/{id}', fn(Request $q, array $p) => $this->support($q, $p['id']));
         return $r;
     }
 
@@ -187,6 +188,7 @@ final class AgentApi
             'status' => $s['status'],
             'generation' => $s['status'] === 'active' ? $this->availableGeneration($s['id']) : 0,
             'inventory_due' => (int) $s['inventory_requested'] === 1,
+            'support' => $s['status'] === 'active' ? \LinTune\Domain\Support::waiting($this->db, $s['id']) : [],
             'server_time' => Util::now()->format('Y-m-d\TH:i:s\Z'),
         ]);
     }
@@ -285,6 +287,16 @@ final class AgentApi
         }
         \LinTune\Domain\Configuration::report($this->db, $s, $q->json());
         return Response::json(['ok' => true]);
+    }
+
+    /** A support session: the agent takes up its grant, and reports what happens. */
+    private function support(Request $q, string $id): Response
+    {
+        $s = $this->system($q);
+        if ($s['status'] !== 'active' || !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $id)) {
+            throw new HttpError(404, 'no such session');
+        }
+        return Response::json(\LinTune\Domain\Support::agentEvent($this->db, $s, $id, $q->json()));
     }
 
     /** The application configuration report, with the system's key for secrets. */

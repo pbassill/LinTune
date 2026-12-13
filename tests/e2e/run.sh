@@ -38,8 +38,10 @@ echo "== clean slate"
 for i in lintune-agent lintune-console lintune-portal; do APACHE_CONFDIR=/etc/apache2-$i apache2ctl stop >/dev/null 2>&1 || true; done
 apache2ctl stop >/dev/null 2>&1 || true
 pkill -f lintune-signer 2>/dev/null || true; pkill -f smtp_sink.py 2>/dev/null || true
+pkill -f lintune-relay 2>/dev/null || true; pkill -f 'lintune-agent support-tunnel' 2>/dev/null || true
+[ -f "$W/sshd.pid" ] && kill "$(cat "$W/sshd.pid")" 2>/dev/null || true
 valkey-cli -s /run/valkey/valkey-server.sock shutdown nosave >/dev/null 2>&1 || true
-dpkg --purge lintune-agent lintune-server lintune-signer lintune-keytools >/dev/null 2>&1 || true
+dpkg --purge lintune-agent lintune-server lintune-signer lintune-keytools lintune-relay >/dev/null 2>&1 || true
 rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /etc/apache2-lintune-* /var/log/apache2-lintune-* \
        /etc/apt/sources.list.d/lintune.sources /etc/apt/apt.conf.d/60lintune /usr/share/keyrings/lintune-archive-keyring.gpg
 rm -f /etc/apache2/sites-enabled/lintune-* /etc/apache2/sites-available/lintune-*; sed -i '/^Listen 844[345]$/d' /etc/apache2/ports.conf
@@ -532,6 +534,41 @@ expect "a snippet apache2ctl refuses is put back, and reported" "grep -qx 'Serve
 unlimit; drive appcfgcheck "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once; F
 expect "withdrawn profiles leave nothing behind, and php.ini is as it was" "[ ! -e /etc/apache2/conf-enabled/lintune-e2e.conf ] && [ ! -e /etc/php/$PHPV/apache2/conf.d/99-lintune-sessions.ini ] && cmp -s /etc/php/$PHPV/cli/php.ini $W/php.ini.orig"
+
+echo "== remote support through the relay"
+dpkg -i "$W"/dist/lintune-relay_*.deb >/dev/null
+expect "the relay has an account of its own, which cannot reach the signing service" "id lintune-relay && ! id -nG lintune-relay | grep -qw lintune-signclients"
+cp tls/server.pem /etc/lintune/relay/server.pem; cp tls/server.key /etc/lintune/relay/server.key; cp $S/ca.pem /etc/lintune/relay/ca.pem; cp $S/roots.json /etc/lintune/relay/roots.json
+printf '{"listen": "127.0.0.1:8446", "cert": "/etc/lintune/relay/server.pem", "key": "/etc/lintune/relay/server.key", "ca": "/etc/lintune/relay/ca.pem", "roots": "/etc/lintune/relay/roots.json"}\n' > /etc/lintune/relay/relay.json
+chgrp lintune-relay /etc/lintune/relay/*; chmod 0640 /etc/lintune/relay/*
+expect "the relay will not run as root" "! /usr/sbin/lintune-relay -config /etc/lintune/relay/relay.json 2>/dev/null"
+runuser -u lintune-relay -- /usr/sbin/lintune-relay -config /etc/lintune/relay/relay.json > $W/relay.out 2>&1 &
+sleep 1
+listening() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+expect "the relay listens, holding nothing that can sign or open a session" "listening 8446 && ! ls /etc/lintune/relay | grep -Eq 'online|escrow|secrets|ca.key|signer'"
+sed -i "s#'support_relay' => 'agent.lintune.example.org:8446'#'support_relay' => 'localhost:8446'#" /etc/lintune/common.php
+# The system's own SSH server, on the loopback address, unless one is already there.
+mkdir -p /run/sshd; listening 22 || /usr/sbin/sshd -o ListenAddress=127.0.0.1 -o PidFile=$W/sshd.pid || true
+unlimit; drive support "$SID" "$W"
+worker
+expect "the signing service grants the session, and logs it" "[ \"\$(q \"select state from support_sessions where system_id='$SID' order by requested_at limit 1\")\" = granted ] && grep -q '\"support-grant\"' /var/lib/lintune-signer/signing.log"
+F
+expect "the system takes the session up at its check-in, and connects out to the relay" "sleep 2; pgrep -u lintune -f 'lintune-agent support-tunnel' >/dev/null && [ \"\$(q \"select concat(accepted_at is not null, ':', agent_token is null) from support_sessions where system_id='$SID' order by requested_at limit 1\")\" = 1:1 ] && grep -q '\"side\":\"agent\"' $W/relay.out"
+/usr/sbin/lintune-agent applier-once
+CODE=$(cat $W/support.code); SESS=${CODE%%.*}
+expect "a wrong code is turned away" "! lintune support connect localhost:8446 $SESS.\$(openssl rand -hex 32) </dev/null 2>$W/wrong.err && grep -q 'token' $W/wrong.err"
+ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$W/support_known_hosts -o HostKeyAlgorithms=ssh-ed25519 -o HostKeyAlias=e2e-system \
+    -o ProxyCommand="lintune support connect localhost:8446 $CODE" nobody-adm@e2e-system true >$W/support-ssh.out 2>&1 || true
+expect "the sysadmin's SSH connection reaches the system's own SSH server through the relay" "grep -qF \"\$(cut -d' ' -f2 /etc/ssh/ssh_host_ed25519_key.pub)\" $W/support_known_hosts"
+expect "which still asks for a security key and certificate" "grep -qi 'permission denied' $W/support-ssh.out"
+sleep 2
+expect "the session is recorded as joined and ended, with what passed" "[ \"\$(q \"select concat(state, ':', connected_at is not null, ':', bytes_to_system > 0, ':', bytes_from_system > 0) from support_sessions where id='$SESS'\")\" = ended:1:1:1 ]"
+expect "a session's code works once" "! lintune support connect localhost:8446 $CODE </dev/null 2>$W/again.err && grep -Eq 'already been used|did not arrive' $W/again.err"
+expect "the relay logs the session and never its codes" "grep -q '\"event\":\"joined\"' $W/relay.out && grep -q '\"event\":\"closed\"' $W/relay.out && ! grep -q \"\${CODE#*.}\" $W/relay.out"
+expect "the tunnel has gone" "! pgrep -u lintune -f 'lintune-agent support-tunnel' >/dev/null"
+unlimit; drive supportcheck "$SID" "$W"
+worker; F
+expect "a session ended in the console before it was taken up is never offered to the system" "[ \"\$(q \"select count(*) from support_sessions where system_id='$SID' and accepted_at is not null\")\" = 1 ]"
 
 echo "== adopting an existing system in observe mode"
 drive observe "$SID" "$W"

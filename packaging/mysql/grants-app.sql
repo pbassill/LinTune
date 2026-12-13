@@ -263,4 +263,11 @@ GRANT SELECT ON lintune.appcfg_variables TO 'lintune_worker'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.appcfg_secret_copies TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.system_appcfg TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.appcfg_events TO 'lintune_worker'@'localhost';
+
+-- Added by migration 0013: remote support.
+GRANT SELECT, INSERT, UPDATE ON lintune.support_sessions TO 'lintune_console'@'localhost';
+-- The agent API gives the agent its grant and token, and records what happened.
+GRANT SELECT, UPDATE ON lintune.support_sessions TO 'lintune_agent'@'localhost';
+-- The worker has the signing service sign each grant, and ends expired sessions.
+GRANT SELECT, UPDATE ON lintune.support_sessions TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;

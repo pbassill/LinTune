@@ -796,6 +796,29 @@ else:
         s, h, _ = call('/app-config/' + st['appcfg_php']); csrf = field(h, '_csrf')
         for p in (st['appcfg_php'], st['appcfg_apache']):
             check('a profile is deleted', call('/app-config/' + p + '/delete', {'_csrf': csrf})[0] == 303)
+    elif cmd == 'support':
+        s, h, _ = call('/systems/' + sid + '/support'); csrf = field(h, '_csrf')
+        check('the remote support page renders', s == 200 and 'Open the session' in h and 'cannot read it' in h)
+        form = {'_csrf': csrf, 'reason': 'The user cannot reach the file server', 'person': 'Alice Smith', 'minutes': '30'}
+        s, h, _ = call('/systems/' + sid + '/support', form); check('a session needs a fresh second factor', s == 400 and 'authenticator code' in h)
+        s, h, _ = call('/systems/' + sid + '/support', {**form, 'minutes': '600', 'code': fresh(st['secret'])}); check('and a length LinTune offers', s == 400)
+        s, h, hd = call('/systems/' + sid + '/support', {**form, 'code': fresh(st['secret'])})
+        m = re.search(r"lintune support connect localhost:8446 ([0-9a-f-]{36}\.[0-9a-f]{64})'", h)
+        check('a session is opened, and its code shown once', s == 200 and m is not None and hd.get('Cache-Control') == 'no-store')
+        open(os.path.join(WORK, 'support.code'), 'w').write(m.group(1) if m else '')
+        s, h, _ = call('/systems/' + sid + '/support', {**form, 'code': fresh(st['secret'])})
+        check('one session at a time on a system', s == 409 and 'already open' in h)
+        s, h, _ = call('/systems/' + sid + '/support')
+        check('and the code is not shown again', m is not None and m.group(1).split('.')[1] not in h)
+    elif cmd == 'supportcheck':
+        s, h, _ = call('/systems/' + sid + '/support'); csrf = field(h, '_csrf')
+        check('the session is recorded: who, for whom, why, and how long', s == 200 and 'peter, for Alice Smith' in h and 'cannot reach the file server' in h and '>Ended</span>' in h)
+        s, h, _ = call('/audit'); check('opening and closing are in the audit record', 'support.opened' in h and 'support.connected' in h and 'support.closed' in h)
+        s, h, _ = call('/systems/' + sid + '/support', {'_csrf': csrf, 'reason': 'Opened in error', 'minutes': '15', 'code': fresh(st['secret'])})
+        check('a second session is opened', s == 200)
+        s, h, _ = call('/support'); sess = re.findall(r'/support-sessions/([0-9a-f-]{36})/end', call('/systems/' + sid + '/support')[1])
+        check('the estate\'s sessions are listed', s == 200 and 'Opened in error' in h and len(sess) == 1)
+        check('and the open one is ended in the console', call('/support-sessions/' + sess[0] + '/end', {'_csrf': csrf})[0] == 303)
     elif cmd == 'vulncheck':
         s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
         check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h

@@ -378,3 +378,53 @@ func TestSecretsSealedAgainForOneSystem(t *testing.T) {
 		t.Fatal("every sealing is logged by name, and the secret never is")
 	}
 }
+
+func TestSupportGrants(t *testing.T) {
+	svc, store, logPath := setup(t)
+	now := time.Now().UTC()
+	h := func(c byte) string { return strings.Repeat(string(c), 64) }
+	g := protocol.SupportGrant{Tenant: "ukcd", SystemID: sysID, SessionID: "0190f1a2-3b4c-7d5e-8f60-000000000001", Kind: "ssh", Admin: "peter",
+		Reason: "The user cannot print", Relay: "relay.example.org:8445", AgentTokenHash: h('a'), ClientTokenHash: h('b'), NotBefore: now, NotAfter: now.Add(time.Hour)}
+	ask := func(g protocol.SupportGrant) *httptest.ResponseRecorder {
+		return post(t, svc.Handler(), "/v1/support-grant", SupportGrantRequest{Grant: g})
+	}
+	bad := g
+	bad.NotAfter = now.Add(9 * time.Hour)
+	if ask(bad).Code == 200 {
+		t.Fatal("a session longer than eight hours was granted")
+	}
+	bad = g
+	bad.ClientTokenHash = bad.AgentTokenHash
+	if ask(bad).Code == 200 {
+		t.Fatal("a grant with one token for both sides was signed")
+	}
+	bad = g
+	bad.NotBefore, bad.NotAfter = now.Add(-2*time.Hour), now.Add(-time.Hour)
+	if ask(bad).Code == 200 {
+		t.Fatal("a grant in the past was signed")
+	}
+	bad = g
+	bad.Kind = "desktop"
+	if ask(bad).Code == 200 {
+		t.Fatal("an unknown kind was signed")
+	}
+	rec := ask(g)
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var sg protocol.SignedSupportGrant
+	_ = json.Unmarshal(rec.Body.Bytes(), &sg)
+	got, err := store.VerifySupportGrant(&sg, "ukcd", sysID, now)
+	if err != nil || got.Reason != g.Reason {
+		t.Fatalf("the grant does not verify: %v", err)
+	}
+	if _, err := store.VerifySupportGrant(&sg, "ukcd", "0190f1a2-3b4c-7d5e-8f60-ffffffffffff", now); err == nil {
+		t.Fatal("a grant for one system verified for another")
+	}
+	if _, err := store.VerifySupportGrant(&sg, "", "", now.Add(2*time.Hour)); err == nil {
+		t.Fatal("an expired grant verified")
+	}
+	if b, _ := os.ReadFile(logPath); !strings.Contains(string(b), `"support-grant"`) || !strings.Contains(string(b), "minutes=60") {
+		t.Fatal("the grant is not in the signing log")
+	}
+}

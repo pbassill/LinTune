@@ -107,6 +107,14 @@ func main() {
 		if err := agent.PatchApply(p, os.Args[2], os.Args[3]); err != nil {
 			log.Fatal(err)
 		}
+	case "support-tunnel":
+		// Started by the fetcher for one support session; see agent/support.go.
+		if len(os.Args) != 3 {
+			log.Fatal("support-tunnel is started by the fetcher, with a session")
+		}
+		if err := agent.SupportTunnel(p, os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
 	case "version":
 		fmt.Println(agent.Version)
 	default:

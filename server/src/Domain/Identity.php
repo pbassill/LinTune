@@ -183,6 +183,11 @@ final class Identity
                 if (($t['revoked_keys'] ?? []) !== []) {
                     $ssh['revoked_keys'] = array_slice($t['revoked_keys'], 0, 5000);
                 }
+                // A workstation's SSH server listens on the loopback address
+                // alone: it is reached for support only through the relay.
+                if (($system['class'] ?? '') === 'workstation' && Support::agentSupports($system['agent_version'] ?? null)) {
+                    $ssh['loopback_only'] = true;
+                }
                 $res[] = ['kind' => 'ssh_policy', 'id' => 'sshd', 'spec' => $ssh];
             }
         }

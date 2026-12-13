@@ -2,6 +2,25 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.13.0 (2026-12-13): remote support at the command line, through the relay
+
+The second part of phase 5 of the specification.
+
+### Added
+
+- **The support relay** (`lintune-relay`, its own package and account). It joins a system's outbound connection to a sysadmin's for a session the signing service has granted, once, and copies bytes between them. It holds the roots, the transport authority's certificate and its TLS key, and nothing that can open a session.
+- **Support grants** (`lintune.support.v1`), signed by the signing service on `POST /v1/support-grant` and logged. A grant names the system, the session, the relay and the SHA-256 of a token for each side, and lasts at most eight hours.
+- **In the agent:** the fetcher takes up granted sessions, verifies each grant and starts `lintune-agent support-tunnel`. The tunnel connects to the relay with the system's certificate and, once joined, to the SSH server on the loopback address.
+- **On workstations:** the SSH server listens on the loopback address alone. The applier starts it while a grant is in force and stops it afterwards, if it was not running.
+- **`lintune support connect`**, for ssh's `ProxyCommand`.
+- **In the server:** sessions opened from a system's page with a reason, whom they are for, a length of up to four hours and a fresh second factor. The code is shown once. Sessions can be ended in the console, every session is recorded on the system's page, on the remote support page and in the audit record, and the heartbeat lists sessions waiting.
+
+### Changed
+
+- Migration 0013 adds the support sessions.
+- `common.php` takes `support_relay`.
+- The packages are now five.
+
 ## 0.12.0 (2026-12-13): application configuration, with variables and secrets
 
 The first part of phase 5 of the specification.

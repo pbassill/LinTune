@@ -1,0 +1,9 @@
+{
+  "listen": ":8446",
+  "cert": "/etc/lintune/relay/server.pem",
+  "key": "/etc/lintune/relay/server.key",
+  "ca": "/etc/lintune/relay/ca.pem",
+  "roots": "/etc/lintune/relay/roots.json",
+  "max_sessions": 256,
+  "client_wait": 60
+}

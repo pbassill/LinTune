@@ -652,6 +652,9 @@ X11Forwarding no
 AllowAgentForwarding no
 MaxAuthTries 3
 `
+	if p.LoopbackOnly {
+		conf += "# A workstation: reached for support only through LinTune's relay.\nListenAddress 127.0.0.1\nListenAddress ::1\n"
+	}
 	path := "/etc/ssh/sshd_config.d/10-lintune.conf"
 	old, oldErr := os.ReadFile(id.path(path))
 	c, err = id.writeIfChanged(path, []byte(conf), 0o644)
@@ -676,6 +679,12 @@ MaxAuthTries 3
 			}
 			if _, err := os.Stat("/run/systemd/system"); err == nil {
 				_, _ = id.run("systemctl", "try-reload-or-restart", "ssh.service")
+				// Where sshd is started by its socket, the addresses it listens
+				// on are the socket's, made from the configuration at reload.
+				if _, err := id.run("systemctl", "is-active", "--quiet", "ssh.socket"); err == nil {
+					_, _ = id.run("systemctl", "daemon-reload")
+					_, _ = id.run("systemctl", "restart", "ssh.socket")
+				}
 			}
 		}
 	}

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The support relay. It joins a system's outbound connection to a sysadmin's
+# for a support session the signing service has granted, and copies bytes
+# between them. It holds the roots, the transport authority's certificate
+# and its own TLS key: nothing that can open a session by itself.
+
+[Unit]
+Description=LinTune support relay
+ConditionPathExists=/etc/lintune/relay/relay.json
+Documentation=https://github.com/pbassill/LinTune
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lintune-relay
+Group=lintune-relay
+ExecStart=/usr/sbin/lintune-relay -config /etc/lintune/relay/relay.json
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6
+UMask=0077
+ReadOnlyPaths=/etc/lintune/relay
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

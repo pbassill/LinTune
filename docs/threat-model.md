@@ -65,6 +65,21 @@ A compromised server could still change what those files say, within each defini
 
 The system's key reaches the server in the agent's report, over its client certificate. A compromised server could substitute a key of its own and have a secret sealed to it. Every such sealing is in the signing log, against the key it was sealed to, and the copies the worker keeps record each system's key, so a substitution can be found afterwards. Binding each system's key into its certificate, so that the signing service checks it for itself, is part of the attestation work of phase 10. The console cannot reach the signing service, so it learns the secrets key from what the worker last saw, through Valkey. An attacker who could write to Valkey could therefore offer a key of their own to administrators entering secrets.
 
+**Remote support is used to reach a system.** No managed system listens on the network for support. A session exists only once the signing service has signed a grant for it, for one system and at most eight hours; the console offers up to four.
+
+The relay joins two connections only when three conditions hold:
+- the agent side presents that grant, verified against the roots, together with the system's own certificate and the agent's token;
+- the client side presents the other token;
+- the grant has not been used before.
+
+The relay holds nothing that can make a grant, so a compromised relay can refuse service, or try to read traffic. It cannot read it, because what passes is the sysadmin's own SSH connection, encrypted from end to end. An attacker who can impersonate the relay faces the same SSH server, which still demands the sysadmin's security key, its PIN and a LinTune certificate.
+
+A sysadmin's code is shown once, kept only as a hash, and works for one connection; the agent's token is forgotten by the server once the agent has taken it.
+
+A compromised console or server could open a session without a second administrator before phase 7. Even then it reaches only the SSH server, which it could not log in to without a sysadmin's key. Every session is in the audit record and the signing log.
+
+On a workstation, the SSH server listens on the loopback address alone, and runs only while a session is open if it was not already running.
+
 **A root key is lost or a custodian leaves.** Each root needs a quorum of shares, and the successor root, held at another site, can sign a new trust statement that retires the lost one. Every agent keeps only the roots the latest trust statement lists.
 
 **Browser-side attacks on the console.** The content security policy forbids inline script and style and any third-party source; every value is escaped at output; every state change requires a CSRF token; cookies are `__Host-`, `Secure`, `HttpOnly` and `SameSite=Strict`; frames are refused.

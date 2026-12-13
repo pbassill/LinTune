@@ -32,6 +32,8 @@ type heartbeatResponse struct {
 	Generation   uint64    `json:"generation"`
 	InventoryDue bool      `json:"inventory_due"`
 	ServerTime   time.Time `json:"server_time"`
+	// Support lists the support sessions waiting for this system.
+	Support []string `json:"support,omitempty"`
 }
 
 type fetcherState struct {
@@ -55,6 +57,9 @@ type fetcherState struct {
 	DisksDeposited map[string]time.Time `json:"disks_deposited,omitempty"`
 	DisksDigest    string               `json:"disks_digest,omitempty"`
 	DisksReported  time.Time            `json:"disks_reported"`
+	// SupportStarted records the support sessions taken up, so that each
+	// is taken up once.
+	SupportStarted map[string]time.Time `json:"support_started,omitempty"`
 }
 
 // FetcherStatus is published for the lintune command.
@@ -126,6 +131,12 @@ func (f *Fetcher) Cycle() error {
 	f.status.TargetGeneration = hb.Generation
 	if hb.Status != "active" {
 		return nil
+	}
+
+	if len(hb.Support) > 0 {
+		if err := f.startSupport(hb.Support); err != nil {
+			log.Printf("support: %v", err)
+		}
 	}
 
 	spooled := f.spooledGeneration()

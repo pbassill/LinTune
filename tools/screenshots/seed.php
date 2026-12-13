@@ -421,7 +421,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.12.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.13.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
@@ -679,5 +679,27 @@ foreach ($sysIds as $host => $sysId) {
             $ace->execute([$sysId, 1, $ago('2 days'), 'failed', json_encode(['apache2: lintune-headers.conf']), 'apache2ctl refused the change: Invalid command \'Header\'', $ago('2 days')]);
         }
     }
+}
+// Remote support: sessions on a web server, one in progress.
+$db->prepare('DELETE FROM support_sessions WHERE tenant_id = ?')->execute([$tenant]);
+$sup = $db->prepare('INSERT INTO support_sessions (id, tenant_id, system_id, kind, reason, person, opened_by, opened_by_name, minutes, relay, state, agent_token, agent_token_sha256,
+                     client_token_sha256, grant_json, requested_at, granted_at, accepted_at, connected_at, ended_at, not_after, ended_by, bytes_to_system, bytes_from_system, detail)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,NULL,?,?,?,?,?,?,?,?,?,?)');
+$h = fn() => bin2hex(random_bytes(32));
+$sysId = fn(string $host) => (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = '$host'")->fetchColumn() ?: null;
+$web1 = $sysId('web-slo-01');
+$ws14 = $sysId('ws-dux-014');
+foreach ([[$web1, 'connected', 'PHP sessions are being lost after the cache change', '', 60, '25 minutes', null, null, null, null, ''],
+          [$web1, 'ended', 'Apache refused the headers snippet; enabling mod_headers', '', 30, '2 days', '2 days +22 minutes', 'a side closing', 48211, 912334, ''],
+          [$web1, 'expired', 'Check the certificate renewal timer', '', 15, '6 days', null, null, null, null, ''],
+          [$ws14, 'ended', 'Printer queue stuck after the driver update', 'Priya Shah', 60, '3 days', '3 days +41 minutes', 'peter', 30122, 188420, ''],
+          [$ws14, 'failed', 'Laptop would not reach the file share', 'Priya Shah', 30, '5 days', null, null, null, null, 'the SSH server on this system did not answer: connection refused']] as [$sys, $state, $why, $who, $mins, $when, $endWhen, $endBy, $in, $out, $detail]) {
+    if ($sys === null) {
+        continue;
+    }
+    $connected = in_array($state, ['connected', 'ended'], true) ? $ago($when . ' +2 minutes') : null;
+    $sup->execute([Util::uuid(), $tenant, $sys, 'ssh', $why, $who, $actor['id'], $actor['username'], $mins, 'agent.acme.example:8446', $state, $h(), $h(),
+                   $ago($when), $ago($when . ' +10 seconds'), $ago($when . ' +40 seconds'), $connected, $endWhen ? $ago($endWhen) : ($state === 'expired' || $state === 'failed' ? $ago($when . ' +' . $mins . ' minutes') : null),
+                   Util::sql($now->modify('-' . $when)->modify('+' . $mins . ' minutes')), $endBy, $in, $out, $detail]);
 }
 echo "seeded\n";

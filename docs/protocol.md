@@ -182,6 +182,31 @@ A tenant may have a secrets key, an X25519 key pair made with `lintune-rootkey s
 
 On `POST /v1/secrets/seal`, with `{tenant, system_id, recipient, secrets: {name: sealed}}`, the signing service opens each secret and seals it again to `recipient`, the system's key. It refuses anything not sealed to the tenant's secrets key, so that a deposit sealed to the escrow key cannot be opened this way. It writes each call to the signing log as `secrets-seal`, with the system, the names and the SHA-256 of the key, and never the contents. The worker keeps each copy it receives, for each version of a secret and key of a system, so that a secret is sealed again only when it or the system's key changes.
 
+### Remote support
+
+The signing service signs a support grant on `POST /v1/support-grant`, with `{grant}`. It signs with the tenant's online key and returns `{keycert, grant}`, like a manifest. The grant's payload, type `lintune.support.v1`, is:
+
+`{type, tenant, system_id, session_id, kind, admin, person, reason, relay, agent_token_sha256, client_token_sha256, not_before, not_after}`
+
+- `kind` is `ssh`.
+- `relay` is a host name and port.
+- The two token hashes are SHA-256 in lower-case hexadecimal, and must differ.
+- The session starts now and lasts at most eight hours.
+
+Each grant is written to the signing log as `support-grant`.
+
+A system's heartbeat lists in `support` the granted sessions it has not yet taken up. For each, the fetcher calls `POST /agent/v1/support/{id}` with `{event: "accept"}` and receives `{grant, token}` once. It verifies the grant itself, for its own tenant and system, and checks that `token` hashes to `agent_token_sha256`. It then starts `lintune-agent support-tunnel {id}` as the lintune account, and leaves the grant alone in the spool for the applier. The tunnel reports `connected`, `ended` (with `bytes_to_system` and `bytes_from_system`) and `failed`, and asks `status` every thirty seconds, closing when the session is no longer open.
+
+The relay listens with TLS 1.3. Each side's first line is a JSON greeting:
+- The agent sends `{side: "agent", grant, token}` and presents its client certificate. The relay verifies the grant against the roots, checks that the certificate names the system the grant names, and checks the token against `agent_token_sha256`.
+- The client sends `{side: "client", session, token}`. Its token is checked against the agent's grant's `client_token_sha256` when both are present.
+
+The relay answers `OK` to both and copies bytes between them until either closes or the grant expires. It answers `ERR` and a reason, and closes, otherwise. A grant joins two sides once. A client waits a minute for the agent, and the agent until the grant expires. The relay logs each arrival, refusal, joining and closing, with the bytes copied, and never a token.
+
+The administrator's code is `{session}.{token}`. `lintune support connect RELAY CODE` sends the client's greeting and then carries standard input and output, as ssh's `ProxyCommand`.
+
+A workstation's `ssh_policy` carries `loopback_only: true` for agents of 0.13.0 or later. Its SSH server then listens on `127.0.0.1` and `::1` alone. While a verified grant is in force the applier starts `ssh.service` if it is not running, and stops it once none is, if it started it.
+
 ### Advisory data and matching
 
 The server matches inventory against advisory data it holds itself, and sends nothing about the estate anywhere to do so. `lintune-advisories` brings four feeds up to date: Ubuntu's advisories in OSV form (`osv-all.tar.xz` from security-metadata.canonical.com, read as a stream through `xz`, taking only entries modified since the last import and only the releases kept, which are 22.04, 24.04, 26.04 and any the estate runs); CISA's catalogue of known exploited vulnerabilities; EPSS; and end-of-support dates from endoflife.date, with a bundled copy as a fallback. For each CVE it keeps Ubuntu's priority, a CVSS v3 base score computed from the vector, the publication date, and for each release and source package the first free fixed version (ecosystem `Ubuntu:24.04:LTS`) and the first fixed version under subscription (`Ubuntu:Pro:24.04:LTS`); from the security notices, when each fix was published.
@@ -236,7 +261,7 @@ All other calls present the agent's client certificate. The server accepts it on
 
 | Call | Request | Response |
 |:-----|:--------|:---------|
-| `GET /agent/v1/heartbeat` | none | `{status, generation, inventory_due, server_time}` |
+| `GET /agent/v1/heartbeat` | none | `{status, generation, inventory_due, server_time, support}` |
 | `GET /agent/v1/manifest` | none | the signed manifest, as above |
 | `POST /agent/v1/inventory` | `{facts, packages: [{name, version, arch}]}` | `{ok}` |
 | `POST /agent/v1/report` | `{generation, status, detail, at, resources: [{kind, id, outcome, detail}]}` | `{ok}` |
@@ -245,6 +270,7 @@ All other calls present the agent's client certificate. The server accepts it on
 | `POST /agent/v1/disks` | the disks report: `{generated, policy, tpm, initrd, volumes: [{uuid, device, mounts, root, luks, cipher, state, slots: [{id, type, owner}], detail, recovery_slot, recovery_in_escrow, recovery_proved, recovery_rotation, tpm, tpm_detail, pcrs}], unencrypted: [{device, mount, fstype}], events: [{seq, at, kind, uuid, detail}]}` | `{ok}` |
 | `POST /agent/v1/patching` | a patching report: `{kind, id, snapshot, started, finished, status, detail, upgraded: [{name, from, to, security}], pending, held, checks, services_restarted, services_pending, failed_units, reboot_required, reboot_due}` | `{ok}` |
 | `POST /agent/v1/app-config` | the application configuration report, as above | `{ok}` |
+| `POST /agent/v1/support/{id}` | `{event}`: `accept`, `connected`, `ended` with the bytes each way, `failed` with `detail`, or `status` | for `accept`, `{grant, token}`, once; otherwise `{state}` |
 | `POST /agent/v1/settings` | the settings report: `{generation, evaluated_at, settings: [{id, mode, profile, desired, current, state, detail}], events: [{seq, at, kind, settings, detail}]}` | `{ok}` |
 
 A report's `status` is `applied`, `observed`, `failed` or `refused`.

@@ -135,7 +135,8 @@ $canGroups = $auth->can('groups.manage');
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/patching">Patching</a>
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/vulnerabilities">Vulnerabilities</a>
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/configuration">Configuration</a>
-      <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/disks">Disks</a></span>
+      <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/disks">Disks</a>
+      <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/support">Remote support</a></span>
     </div></div>
 
     <div class="card mb-4"><div class="card-header"><i class="fa-solid fa-hammer me-2" aria-hidden="true"></i>Break-glass account</div><div class="card-body">
