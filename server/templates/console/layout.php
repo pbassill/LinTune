@@ -15,6 +15,7 @@ $items = [
         'catalogue' => ['/configuration/catalogue', 'fa-book', 'Settings catalogue', 'view'],
         'standards' => ['/configuration/standards', 'fa-clipboard-check', 'Standard configurations', 'view'],
         'exceptions' => ['/configuration/exceptions', 'fa-scale-balanced', 'Exceptions', 'view'],
+        'disks' => ['/disk-encryption', 'fa-hard-drive', 'Disk encryption', 'view'],
     ]],
     'software' => [null, 'fa-cubes', 'Applications', 'view', [
         'applications' => ['/applications', 'fa-cubes', 'Catalogue and assignments', 'view'],

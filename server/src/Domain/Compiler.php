@@ -30,7 +30,7 @@ final class Compiler
     public function run(int $limit = 500): int
     {
         $now = Util::now();
-        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, s.breakglass_rotation, s.agent_version, s.restart_urgent, t.slug AS tenant_slug,
+        $st = $this->db->prepare("SELECT s.id, s.tenant_id, s.class, s.desired_generation, s.mode, s.breakglass_rotation, s.disk_rotation, s.agent_version, s.restart_urgent, t.slug AS tenant_slug,
                                          (SELECT MAX(m.generation) FROM manifests m WHERE m.system_id = s.id) AS latest,
                                          (SELECT m.not_after FROM manifests m WHERE m.system_id = s.id ORDER BY m.generation DESC LIMIT 1) AS latest_not_after
                                   FROM systems s JOIN tenants t ON t.id = s.tenant_id
@@ -41,6 +41,7 @@ final class Compiler
         $apps = [];
         $patch = [];
         $config = [];
+        $disks = [];
         $compiled = [];
         $cas = null;
         $escrow = [];
@@ -85,6 +86,11 @@ final class Compiler
                 if (Configuration::agentSupports($s['agent_version'])) {
                     $config[$s['tenant_id']] ??= Configuration::load($this->db, $s['tenant_id']);
                     array_push($resources, ...Configuration::build($config[$s['tenant_id']], $s['id'], $groups, $s['class']));
+                }
+                if (Disks::agentSupports($s['agent_version'])) {
+                    $disks[$s['tenant_id']] ??= Disks::load($this->db, $s['tenant_id']);
+                    array_push($resources, ...Disks::build($disks[$s['tenant_id']], $s, $groups,
+                        isset($escrow[$s['tenant_slug']]) ? (string) $escrow[$s['tenant_slug']] : null));
                 }
             }
             $compiled[$s['tenant_id']] = true;
