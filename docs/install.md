@@ -333,3 +333,11 @@ Under **Configuration**, create a profile, tick the settings it should set and g
 
 Agents must be 0.9.0 or later. Install `nftables` for the host firewall (it is on Ubuntu servers by default), `auditd` for audit rules, and `libpam-pwquality` for the password quality rules to apply. Try lockout after failed sign-ins on a pilot group first: it changes the PAM stack through `pam-auth-update`. A firewall profile must include the rules for any inbound access you rely on, SSH administration among them; the connectivity guard protects only the system's connection to LinTune.
 
+## 16. Standard configurations and exceptions
+
+Under **Systems, Standard configurations**, open Cyber Essentials, Level 1 or Level 2 to see every setting it contains for workstations and servers, the requirement each serves, and what each would affect. Assign it to a group or to every system: it is always assigned in audit mode. Once the agents have checked in, its readiness view shows what is met and what would change on each system. Set the values your organisation varies under **Values this organisation sets**, then choose **Enforce**. Cyber Essentials and a level of hardening can be assigned together; between standards the stricter value applies.
+
+Level 2 disables squashfs, on which snap packages depend, and Thunderbolt, on which docks depend; Level 1 refuses IPv6 router advertisements and enables strict reverse-path filtering. Read what the readiness view says each change would affect before enforcing either on workstations or on servers that route traffic. On servers, the standards' firewall opens SSH alone; add the rules for the services each server provides, in the standard's values or in a profile.
+
+Where a system cannot meet a setting, choose **Ask for an exception** beside it, give the reason, the administrator who owns the risk and an expiry date within a year, and have a second global administrator approve it under **People, Approvals**. The owner is told by mail a week before it ends. The worker sends that notice through the relay set up in section 7.
+

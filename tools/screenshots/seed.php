@@ -469,4 +469,45 @@ $ce->execute([$webId, 41, $ago('9 days'), 'confirmed', '["firewall.enabled","fir
 $ce->execute([$webId, 57, $ago('3 hours'), 'drift', '["ssh.ciphers","ssh.disable_forwarding","ssh.kex","ssh.log_level","ssh.macs","ssh.max_sessions"]', 'changed by hand: /etc/ssh/sshd_config.d/20-lintune-settings.conf', $ago('3 hours')]);
 $ce->execute([$webId, 58, $ago('3 hours'), 'corrected', '["ssh.ciphers","ssh.disable_forwarding","ssh.kex","ssh.log_level","ssh.macs","ssh.max_sessions"]', 'the system had been changed by hand; LinTune put it right', $ago('3 hours')]);
 $db->prepare('UPDATE systems SET settings_reported_at = ? WHERE id = ?')->execute([$ago('20 minutes'), $webId]);
+// Standard configurations: Level 1 on the web tier in audit mode, with what
+// each agent reported, an exception in force and one waiting for approval.
+$db->exec("DELETE FROM standard_assignments WHERE tenant_id = '$tenant'");
+$db->exec("DELETE FROM config_exceptions WHERE tenant_id = '$tenant'");
+$db->exec("DELETE FROM approvals WHERE tenant_id = '$tenant' AND kind = 'config_exception'");
+$l1 = Util::uuid();
+$db->prepare("INSERT INTO standard_assignments (id, tenant_id, standard, version, target_type, target_id, mode, exclusions, variables, created_by, created_at, updated_at)
+              VALUES (?,?, 'level1', '1.0', ?, ?, 'audit', '[]', ?, ?, ?, ?)")
+    ->execute([$l1, $tenant, $web !== '' ? 'group' : 'tenant', $web !== '' ? $web : null, '{"ssh.client_alive_interval": 600}', $actor['id'], $ago('2 days'), $ago('2 days')]);
+$webIds = $db->query("SELECT hostname, id FROM systems WHERE tenant_id = '$tenant' AND hostname LIKE 'web-slo-%' ORDER BY hostname")->fetchAll(PDO::FETCH_KEY_PAIR);
+$x = $db->prepare('INSERT INTO config_exceptions (id, tenant_id, standard, setting_id, target_type, target_id, reason, owner_id, expires_at, state, requested_by, requested_at, approval_id, decided_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+$x->execute([Util::uuid(), $tenant, 'level1', 'filesystems.tmp', 'system', $webIds['web-slo-03'], 'The payment gateway vendor\'s installer runs from /tmp. Its replacement is scheduled for March; the system is not reachable from the internet meanwhile.',
+             $dana['id'], gmdate('Y-m-d 00:00:00', time() + 60 * 86400), 'approved', $actor['id'], $ago('2 days'), null, $ago('1 day')]);
+$pending = Util::uuid();
+$x->execute([$pending, $tenant, 'level1', 'kernel.accept_ra', 'system', $webIds['web-slo-02'], 'Takes its IPv6 address from the hosting provider\'s router advertisements; a static address is being arranged.',
+             $actor['id'], gmdate('Y-m-d 00:00:00', time() + 30 * 86400), 'pending', $actor['id'], $ago('3 hours'), null, null]);
+$apId = (new Access($db, $tenant))->request($actor, 'config_exception', ['exception_id' => $pending], 'Except “IPv6 router advertisements” from Level 1 hardening on system web-slo-02 until ' . gmdate('Y-m-d', time() + 30 * 86400) . ' (Peter Bassill owns the risk)', '127.0.0.1');
+$db->prepare('UPDATE config_exceptions SET approval_id = ? WHERE id = ?')->execute([$apId, $pending]);
+// What each web server's agent reports for everything now resolved for it.
+$t = LinTune\Domain\Configuration::load($db, $tenant);
+$differs = ['web-slo-01' => ['ssh.client_alive_interval' => '0', 'kernel.rp_filter' => '2', 'kernel.accept_ra' => '1', 'accounts.quality.minlen' => '12'],
+            'web-slo-02' => ['kernel.accept_ra' => '1', 'accounts.quality.minlen' => '12', 'modules.hfsplus' => 'false', 'kernel.protected_fifos' => '1'],
+            'web-slo-03' => ['accounts.quality.minlen' => '12', 'ssh.client_alive_interval' => '0']];
+foreach ($webIds as $host => $sysId) {
+    $groups = LinTune\Domain\Identity::systemGroupsOf($db, $tenant, $sysId, 'server');
+    $db->prepare('DELETE FROM system_settings WHERE system_id = ?')->execute([$sysId]);
+    foreach (LinTune\Domain\Configuration::resolve($t, $sysId, $groups, 'server') as $sid => $r) {
+        $w = $r['winner'];
+        $missing = in_array($sid, ['services.samba', 'services.vsftpd', 'services.nfs_server', 'services.snmpd', 'services.rsync', 'services.cups', 'services.avahi', 'services.bluetooth', 'services.autofs'], true);
+        $cur = $differs[$host][$sid] ?? null;
+        [$state, $detail] = match (true) {
+            $missing => ['not_applicable', 'not installed'],
+            $cur !== null => ['different', null],
+            $host === 'web-slo-01' && $sid === 'modules.udf' => ['compliant', 'still loaded until the next start'],
+            $host === 'web-slo-01' && $sid === 'kernel.core_dumps' => ['changed', null],
+            default => ['compliant', null],
+        };
+        $ss->execute([$sysId, $sid, $w['mode'], $w['profile'], is_string($w['value']) ? $w['value'] : json_encode($w['value'], JSON_UNESCAPED_SLASHES), $cur, $state, $detail, $ago('20 minutes')]);
+    }
+    $db->prepare('UPDATE systems SET settings_reported_at = ? WHERE id = ?')->execute([$ago('20 minutes'), $sysId]);
+}
 echo "seeded\n";

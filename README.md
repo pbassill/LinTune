@@ -8,7 +8,7 @@ The design is set out in full in the [LinTune Design Specification, version 0.9]
 
 ## What it does today
 
-Version 0.9.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, applications, daily patching and vulnerability management, and operating system configuration. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
+Version 0.10.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, applications, daily patching and vulnerability management, operating system configuration, and standard configurations for Cyber Essentials and two levels of hardening. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
 
 **Building and enrolling systems.** A zero-touch build turns a bare machine into an enrolled one with an Ubuntu autoinstall file; `lintune-bootstrap` enrols an installed one with a single command, after checking the server against the root key named in its token. Systems carry an inventory, labels, an asset record and group memberships, and existing systems can be adopted in observe mode, with a discovery report of what would change.
 
@@ -33,6 +33,8 @@ Version 0.9.0 covers the specification's foundations, the adoption and operation
 **Vulnerability management.** Every system is matched continuously against Ubuntu's own advisories, CISA's catalogue of vulnerabilities known to be exploited and EPSS, held on the LinTune server so that nothing about the estate leaves it. Flaws are shown in order of attention, with known exploitation first and then severe flaws in software listening on the network; any CVE can be looked up to see which systems it affects; and the time from a fix's publication to its running is measured against the time each severity allows. End of support, firmware and software installed outside the package manager are tracked alongside.
 
 **Operating system configuration.** Settings come from a catalogue that the console, the signing service and every agent share, so a value outside a setting's range is never applied. Profiles are versioned and assigned in audit mode first; the agent writes drop-ins and leaves the distribution's files as shipped, checks each change with the subsystem's own validator and reverses it if it fails, and keeps a firewall, SSH or name-resolution change only once the system has checked in afterwards. Changes made by hand are found within a minute, reported, and put right. Before anything is saved, a simulation shows what would change on every system.
+
+**Standard configurations.** Cyber Essentials, Level 1 hardening and Level 2 hardening are supplied ready to assign, in workstation and server variants, with every setting tied to the requirement it serves. A standard is assigned in audit mode; its readiness view shows what is already met, what would change and what each change would affect, and enforcement is a deliberate second step. Where a machine cannot meet a setting, an exception records the reason, the owner of the risk and an expiry, and takes effect only once a second administrator approves it.
 
 **The self-service portal.** People set up their sign-in with a one-time enrolment code, then change or reset their own password with their authenticator or a recovery code. They enrol their YubiKeys for sign-in, and report one lost, there too. Administrators keep their SSH keys and certificates there.
 
@@ -66,6 +68,10 @@ The screenshots show invented demonstration data.
 | Vulnerabilities in order of attention, with end of support and the time allowed | A system's flaws, support, listening services, firmware and other software |
 | ![A configuration profile](docs/images/console-config-profile.png) | ![A system's effective configuration](docs/images/console-system-configuration.png) |
 | A profile built from the settings catalogue, with its simulation, revisions and assignments | The effective configuration of a system: every setting, where it comes from, and its state |
+| ![Standard configurations](docs/images/console-standards.png) | ![Exceptions](docs/images/console-exceptions.png) |
+| The three standard configurations and where each is assigned | Exceptions: the reason, the owner of the risk, the expiry, and approval |
+| ![Readiness for a standard](docs/images/console-standard-readiness.png) | |
+| Readiness: what is met, what would change and what it would affect, by requirement and by system | |
 | ![Applications in the portal](docs/images/portal-applications.png) | |
 | Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |
