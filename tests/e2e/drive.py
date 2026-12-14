@@ -906,6 +906,21 @@ else:
         s, h, _ = call('/printers'); csrf = field(h, '_csrf')
         check('both printers are deleted', call('/printers/' + rid + '/delete', {'_csrf': csrf})[0] == 303 and call('/printers/' + bid + '/delete', {'_csrf': csrf})[0] == 303)
         check('the printing profile is deleted', call('/configuration/profiles/' + pid + '/delete', {'_csrf': csrf})[0] == 303)
+    elif cmd == 'companionoffer':
+        aid = st['apps']['e2e-extra']
+        s, h, _ = call('/applications/' + aid); csrf = field(h, '_csrf')
+        check('extra is offered to the workstation group again', call('/applications/' + aid + '/assignments',
+              {'_csrf': csrf, 'target_type': 'group', 'group_id': st['gid'], 'intent': 'available'})[0] == 303)
+    elif cmd == 'companioncheck':
+        s, h, _ = call('/audit')
+        check('the audit record shows the choice made through the companion', s == 200 and 'companion.app_installed' in h)
+        s, h, _ = call('/systems/' + sid + '/applications')
+        check('the system page shows the application as chosen', s == 200 and 'E2E Extra' in h)
+    elif cmd == 'companionwithdraw':
+        aid = st['apps']['e2e-extra']
+        s, h, _ = call('/applications/' + aid); csrf = field(h, '_csrf')
+        for x in re.findall(r'action="/assignments/([0-9a-f-]{36})/delete"', h):
+            call('/assignments/' + x + '/delete', {'_csrf': csrf})
     elif cmd == 'vulncheck':
         s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
         check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h
