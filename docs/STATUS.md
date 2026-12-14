@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.16.0 as of 14 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.17.0 as of 14 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -230,6 +230,12 @@ The agent keeps the queues in CUPS with `lpadmin`, which talks to the scheduler 
 
 Two settings go with printers. **Add printers found on the network** (`printing.discovered_printers`) stops cups-browsed making queues for printers it finds, so that people see only the printers their organisation offers; the distribution's configuration comes back when the setting is withdrawn. **Nextcloud server** (`desktop.nextcloud_server`) starts the Nextcloud sync client at login, told the address of the organisation's Nextcloud, so that a person signing in for the first time is taken straight to the right server.
 
+**The desktop companion.** Workstations have a small application, `lintune-companion`, that sits in the system tray and opens a window on demand. It shows that the computer is managed and healthy, and when it last reached LinTune. When security updates need a restart, it says by when, and lets the person choose the moment that suits them: now, in an hour, at lunchtime, at the end of the day or on the next mornings, and never later than the restart is due. It tells the person once when a restart becomes needed, and again a quarter of an hour before the time they chose. It lists the applications the organisation offers that person on that computer, as the portal does, and installs or removes them on request with no administrator's rights. It has light, dark and VT100 styles, and the same questions can be asked in a terminal with `lintune-companion --status`, `--apps`, `--install`, `--remove` and `--restart`.
+
+The application holds no privilege and never speaks to the server. It asks a service of the agent's, `lintune-agent companion`, over a local socket. The service runs as its own account with no network, started on demand by systemd and ending when idle. It learns who is asking from the kernel, not from the request, answers only people (accounts numbered from 1000) and answers each person only about themselves. It reads what the fetcher and applier publish, and writes only its own directory: the queue of requests, which the fetcher relays to the server, and the restart time chosen, which the applier reads. The server honours a request only for an active person with an account on that computer who is offered that application there, and records it in the audit as `companion.app_installed` or `companion.app_removed`. The applier restarts a workstation at the chosen time if it falls before the restart is due, and a server's restarts keep to its window whatever is chosen. The `lintune` command shows a pending restart too.
+
+The companion is in its own package, `lintune-companion`, for workstations only; it needs Python and GTK 4 with libadwaita from Ubuntu's main archive, and shows its tray icon through the AppIndicator extension that Ubuntu's desktop enables by default.
+
 **Remote support at the command line.** No managed system listens on the network for support. An administrator opens a session from the system's page, with the reason, whom it is for, and a length of up to four hours, confirmed with a fresh second factor. The worker has the signing service sign a grant for it, naming the system, the session, the relay and the SHA-256 of two tokens. The system's agent takes the grant up at its next check-in, verifies it, and connects out to the support relay with its own certificate.
 
 The console shows the sysadmin a code once, made of the session and the other token. The sysadmin connects with ssh, using `lintune support connect` as its proxy command. The relay checks the agent's grant against the roots and the agent's certificate against the system the grant names, checks each side's token against the grant, and joins the two connections, once. What passes is the sysadmin's own SSH connection to the system's SSH server, made with their security key and LinTune certificate and encrypted from end to end; the relay cannot read it.
@@ -381,6 +387,8 @@ The delivery items of phase 4 are in place, with these pieces left over:
 - **Thunderbird accounts.** Account settings from each person's directory entry need a helper that runs as the person. They arrive with the desktop companion, as do login and logout scripts.
 - **The office suite.** Only the LibreOffice package from the Ubuntu archive is covered. A LibreOffice snap or Flatpak keeps its configuration inside its own package.
 
+**The desktop companion in this release.** It is installed like any application from LinTune's package repository, which every enrolled system already uses for its agent; the roles do not yet name it, so a tenant adds it to its application catalogue and assigns it to its workstations. The restart notice through `wall` remains for people in a terminal. Requests for a blocked device, for elevation and for help, the enrolment of security keys, and attended remote support at the desktop are later parts of the companion, as are the per-person helper and network shares below.
+
 **Printers in this release.** Print queues reach agents of 0.16.0 or later, and the two printing settings are held back from older agents, as other new settings are. A driver that is not driverless must already be installed on the system, through its package; LinTune does not fetch drivers. Queues are made for the whole system: a printer offered to some people on a shared machine and not to others is not yet possible. Printing to Windows or Samba print servers through `smb://` addresses is not offered, as it needs a credential held for each person; it arrives, with network shares, through the desktop companion.
 
 **Application configuration in this release.** Profile changes take effect without a second administrator's approval, which arrives with phase 7. The catalogue's structured editors refuse what they cannot edit safely rather than guess: a YAML file holding several documents, and keys inside YAML lists, flow mappings or arrays of TOML tables. A YAML or TOML value LinTune sets is written on one line. JSON files are written back with their keys in order and their indentation kept, since JSON has no comments to keep. A template's facts are those the server knows from inventory. A secret is sealed to a system's key only once the agent has reported it, with its first application configuration report, so the first manifest after an agent is updated configures everything but the items that need a secret; the next one, moments later, carries them. MySQL is restarted to take up a change, so its profiles are best assigned to groups whose maintenance allows it until the change calendar of phase 8 arrives. The PHP definition has no check of its own, as PHP reports a mistake in its settings only as a warning when it starts.
@@ -391,14 +399,16 @@ The delivery items of phase 4 are in place, with these pieces left over:
 
 The delivery items of phase 3 are in place. These pieces are left over:
 - the content repository's own hosting of internal packages, and its mirrors of the advisory feeds and of the firmware service;
-- rings longer than pilot and broad, and pilot systems taking staged applications in their window;
-- the desktop notice and deferral of restarts, which arrive with the desktop companion of phase 5.
+- rings longer than pilot and broad, and pilot systems taking staged applications in their window.
+
+The desktop notice and deferral of restarts, once listed here, arrived with the desktop companion in 0.17.0.
 
 ## What remains of phase 5
 
-Application configuration, remote support at the command line, the desktop settings, typed policy for the browsers, mail client and office suite, the roles with their standard tooling, and printers are in place. These pieces of phase 5 are still to come:
-- attended remote support at a workstation's desktop, and the recording of server sessions;
-- the desktop companion, with its helper that applies per-person settings at login;
+Application configuration, remote support at the command line, the desktop settings, typed policy for the browsers, mail client and office suite, the roles with their standard tooling, printers, and the desktop companion's first part (health, restarts and applications) are in place. These pieces of phase 5 are still to come:
+- the companion's requests for a blocked device, for elevation and for help, and its enrolment of security keys;
+- attended remote support at a workstation's desktop, which the companion asks the person to allow, and the recording of server sessions;
+- the helper that applies per-person settings at login, with Thunderbird accounts and login and logout scripts;
 - network shares, which arrive with the desktop companion so that each person's credentials for a share stay in their own keyring rather than in a file the system holds.
 
 The toolkit pipeline for tools not in the archive, which earlier versions of this page listed here, belongs to phase 6 in the specification, with the security teams' toolkits it builds.

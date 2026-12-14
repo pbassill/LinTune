@@ -53,6 +53,8 @@ Each is written to the application's own system-wide policy, which nobody can ch
 
 **Printers.** A printer is defined once, by its address, and offered to every system, a group or one system, where it can also be the default. Most printers need no driver at all. The agent keeps the print queues in CUPS, never shares them on, and leaves alone any printer someone added by hand; a printer that cannot be reached is reported in CUPS's own words. A setting stops printers found on the network appearing by themselves, so people see the printers their organisation offers.
 
+**The desktop companion.** On a workstation, a small application in the system tray shows people that their computer is managed and healthy. When security updates need a restart it says by when, and lets them choose a moment that suits them within the limit, rather than being interrupted. It also offers the applications their organisation makes available on that computer, to install with a click and no administrator. It holds no privilege: it asks a service of the agent's, which learns from the kernel who is asking and answers each person only about themselves.
+
 **Remote support.** No managed system listens on the network for support listens on the network for support. An administrator opens a session for a system, with a reason and a time limit; the system connects out to LinTune's relay, and a sysadmin connects to it from the other side with a code shown once. What passes is the sysadmin's own SSH connection, made with their security key and encrypted from end to end; the relay holds nothing that could open a session and cannot read what passes. Every session is recorded.
 
 **The self-service portal.** People set up their sign-in with a one-time enrolment code, then change or reset their own password with their authenticator or a recovery code. They enrol their YubiKeys for sign-in, and report one lost, there too. Administrators keep their SSH keys and certificates there.
@@ -101,8 +103,10 @@ The screenshots show invented demonstration data.
 | What one workstation reports: each typed setting, where it comes from and its state | The roles LinTune supplies, and how far each is in place |
 | ![A role](docs/images/console-role.png) | ![Printers](docs/images/console-printers.png) |
 | The SOC workstation's tooling, need by need, and what adopting it would do | Printers, where each is offered, and the drivers they need |
-| ![A system's printers](docs/images/console-system-printers.png) | |
-| One workstation's print queues, its default, and what its agent reported | |
+| ![A system's printers](docs/images/console-system-printers.png) | ![The desktop companion](docs/images/companion-computer.png) |
+| One workstation's print queues, its default, and what its agent reported | The desktop companion: the computer's health, and the moment for its restart |
+| ![The companion's applications](docs/images/companion-applications.png) | ![The companion in the VT100 style](docs/images/companion-computer-terminal.png) |
+| Applications a person may install from the companion | The companion in the VT100 style |
 | ![Applications in the portal](docs/images/portal-applications.png) | |
 | Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |
@@ -129,6 +133,7 @@ Identity and software reach systems as signed resources of eleven kinds (groups,
 | `core/shamir` | Secret sharing over GF(2⁸) for the root key ceremony | Apache-2.0 |
 | `core/pki` | The transport certificate authority, server and agent certificates | Apache-2.0 |
 | `core/agent`, `core/cmd/lintune-agent`, `core/cmd/lintune` | The agent and its local command | Apache-2.0 |
+| `desktop/companion` | The desktop companion for workstations, in Python with GTK 4 and libadwaita | Apache-2.0 |
 | `core/signer`, `core/cmd/lintune-signer` | The signing service, including the SSH user authority | AGPL-3.0-or-later |
 | `core/cmd/lintune-rootkey` | The offline key ceremony tool | AGPL-3.0-or-later |
 | `server` | The control plane: console, self-service portal, agent API, administrative API and worker | AGPL-3.0-or-later |

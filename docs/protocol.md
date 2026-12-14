@@ -295,6 +295,7 @@ All other calls present the agent's client certificate. The server accepts it on
 | `POST /agent/v1/app-config` | the application configuration report, as above | `{ok}` |
 | `POST /agent/v1/support/{id}` | `{event}`: `accept`, `connected`, `ended` with the bytes each way, `failed` with `detail`, or `status` | for `accept`, `{grant, token}`, once; otherwise `{state}` |
 | `POST /agent/v1/settings` | the settings report: `{generation, evaluated_at, settings: [{id, mode, profile, desired, current, state, detail}], events: [{seq, at, kind, settings, detail}]}` | `{ok}` |
+| `POST /agent/v1/companion` | the desktop companion's waiting requests: `{requests: [{id, user, kind, application_id, at}]}` | `{results: {id: {outcome, detail, at}}, offers: {username: [{id, name, publisher, description, kind, state}]}}` |
 
 A report's `status` is `applied`, `observed`, `failed` or `refused`.
 
@@ -311,6 +312,22 @@ Inventory facts may include `privileged`: what the agent's privileged half colle
 It never carries a password hash or a key's full text.
 
 `status` in a heartbeat is `pending`, `active` or `retired`; `generation` is the newest generation for which a signed, unexpired manifest is waiting, and is zero for a system that is not active. Errors are returned as `{"error": "…"}` with an appropriate HTTP status.
+
+## The desktop companion
+
+The desktop companion asks the agent's service, `lintune-agent companion`, over the Unix socket `/run/lintune-companion.sock`. Each request is one line of JSON of at most 4 KiB, `{op, application_id?, at?}`, and each answer one line, `{ok, error?, status?, applications?, fetched_at?, queued?}`; unknown fields are refused. The service takes the caller's UID from `SO_PEERCRED` and answers only UIDs of 1000 and above, each about themselves. Its operations:
+- `status`: `{user, managed, hostname, tenant, server_status, last_checkin, healthy, note, agent_version, restart}`, where `healthy` means active and in touch within fifteen minutes, and `restart` is `{needed, since, due, urgent, class, chosen, planned}`;
+- `applications`: the person's offers, each with `pending` (`install` or `remove`) while a request waits and `refused` with the server's reason;
+- `install` and `remove`, with `application_id`, which must be offered to the person; a newer request replaces an older one for the same application, a person may have ten waiting and the computer fifty, and a request waits at most seven days;
+- `restart`, with `at` as `now` or an RFC 3339 time, which must not be after `due`; a time already past means now.
+
+The companion is deployed as the package `lintune-companion`, which the package rules, alone of LinTune's own packages, allow in policy, present or absent, with no version or hold.
+
+The service writes `/var/lib/lintune/companion/outbox.json` and `restart-choice.json` (`{at, user, uid, chosen_at}`), in a directory owned by its account and group `lintune`, mode 2750. The fetcher reads the outbox, sends the waiting requests by `POST /agent/v1/companion` whenever there are any, whenever the system's generation has moved on and otherwise every fifteen minutes, and writes `offers.json` and `results.json` (kept thirty days) to `/var/lib/lintune/companion-in`, owned by `lintune` with group `lintune-companion`, mode 2750. A server without the call answers 404, which the fetcher takes as nothing to do.
+
+The server answers each request with `accepted` or `refused`. It honours a request only from an active system, for an active person of the system's tenant whose username matches, who is offered the application on that system; it then records the choice as the portal does, raises the system's generation and audits `companion.app_installed` or `companion.app_removed`. It answers at most fifty requests in a call, and only those with an identifier of 24 hexadecimal characters.
+
+The applier publishes the restart state to `/var/lib/lintune/status/restart.json`, readable by everyone, when it changes. It reads `restart-choice.json` without following a link, and honours it only on a workstation, for the restart pending when it was made, and only if `at` is not after the restart is due: at that moment it restarts with a minute's warning.
 
 ## The signing log
 

@@ -24,7 +24,7 @@ On a build machine with Go, `apt-utils` and `gnupg`:
 packaging/deb/build.sh dist
 ```
 
-This produces `lintune-agent`, `lintune-server`, `lintune-signer` and `lintune-keytools`. Builds are reproducible: anyone building the same commit gets the same `SHA256SUMS`.
+This produces `lintune-agent`, `lintune-companion`, `lintune-server`, `lintune-signer`, `lintune-relay` and `lintune-keytools`. Builds are reproducible: anyone building the same commit gets the same `SHA256SUMS`.
 
 Create the repository signing key once, on the build machine, and keep it there:
 
@@ -377,3 +377,11 @@ Install `lintune-relay` on the server whose name agents already reach, or on ano
 It needs no signing key, and must be given none. Open its port, 8446 by default, to managed systems and to sysadmins, and start it with `systemctl enable --now lintune-relay`. Then set `support_relay` in `common.php` to the name and port that agents and sysadmins use.
 
 To help someone, open the system's page, choose **Remote support**, and give the reason, whom it is for and how long it may last. The console shows a command once. From a machine with the `lintune` command and LinTune's `ca.pem`, run it, putting your administrative account in place of `you-adm`. SSH then asks for your security key as always. End the session in the console when you are done, or let it expire.
+
+## 20. The desktop companion
+
+The desktop companion is for workstations. Its package, `lintune-companion`, is published in the same repository as the agent, which every enrolled system already uses, and needs Python, GTK 4 and libadwaita from Ubuntu's main archive. Add it to the application catalogue as a Debian package named `lintune-companion`, with no repository of its own, and assign it as required to your workstation groups. On its next check-in each workstation installs it; it creates the account `lintune-companion` and its two directories, enables `lintune-companion.socket`, and adds the companion to everyone's desktop session at login.
+
+The companion shows its icon in the system tray through the AppIndicator extension, which Ubuntu's desktop enables by default. Where the extension is turned off, the companion still runs: people find **LinTune** in their applications and still receive its notices.
+
+People choose when their computer restarts from the companion, within the number of days the patching policy allows. Applications they install from it are those you make available, exactly as in the portal; each request is in the audit record as `companion.app_installed` or `companion.app_removed`.
