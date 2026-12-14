@@ -206,7 +206,8 @@ $db->prepare("DELETE FROM app_assignments WHERE application_id IN (SELECT id FRO
 $db->prepare("DELETE FROM applications WHERE tenant_id = ? AND (package LIKE 'e2e-%' OR package = 'cowsay')")->execute([$tenant]);
 $db->prepare("DELETE FROM repositories WHERE tenant_id = ? AND name = 'e2e'")->execute([$tenant]);
 // Applications: a catalogue, a repository, assignments, and what one workstation reported.
-if ((int) $db->query("SELECT COUNT(*) FROM applications WHERE tenant_id = '$tenant' AND package = 'libreoffice-writer'")->fetchColumn() === 0) {
+// The test may already have put some of these packages in the catalogue, by adopting a role; GIMP is the seed's own.
+if ((int) $db->query("SELECT COUNT(*) FROM applications WHERE tenant_id = '$tenant' AND package = 'gimp'")->fetchColumn() === 0) {
     $body = "\x04\x65\x00\x00\x00\x16";
     for ($i = 0; $i < 40; $i++) {
         $body .= chr(7 + $i);
@@ -227,9 +228,13 @@ if ((int) $db->query("SELECT COUNT(*) FROM applications WHERE tenant_id = '$tena
         ['Telnet client', '', 'telnet', null, '', 0, 'Plain-text remote login; not to be used'],
         ['Nmap', 'Nmap Project', 'nmap', null, '', 0, 'Network scanner for the penetration testing team'],
     ] as [$name, $pub, $pkg, $r, $ver, $hold, $desc]) {
-        $id = Util::uuid();
-        $db->prepare("INSERT INTO applications (id, tenant_id, name, publisher, description, kind, package, repository_id, version, hold, created_by, created_at)
-                      VALUES (?,?,?,?,?, 'deb', ?,?,?,?,?,?)")->execute([$id, $tenant, $name, $pub, $desc, $pkg, $r, $ver, $hold, $actor['id'], $ago('20 days')]);
+        $have = $db->prepare("SELECT id FROM applications WHERE tenant_id = ? AND kind = 'deb' AND package = ?");
+        $have->execute([$tenant, $pkg]);
+        if (($id = $have->fetchColumn()) === false) {
+            $id = Util::uuid();
+            $db->prepare("INSERT INTO applications (id, tenant_id, name, publisher, description, kind, package, repository_id, version, hold, created_by, created_at)
+                          VALUES (?,?,?,?,?, 'deb', ?,?,?,?,?,?)")->execute([$id, $tenant, $name, $pub, $desc, $pkg, $r, $ver, $hold, $actor['id'], $ago('20 days')]);
+        }
         $apps[$pkg] = $id;
     }
     $wsAll = (string) $db->query("SELECT id FROM system_groups WHERE tenant_id = '$tenant' AND kind = 'builtin_workstations'")->fetchColumn();
@@ -421,7 +426,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.14.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.15.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
