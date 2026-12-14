@@ -51,7 +51,9 @@ Each is written to the application's own system-wide policy, which nobody can ch
 
 **Roles and standard tooling.** LinTune supplies the office, penetration testing and SOC workstations, the key issuing station and the cracking server as roles. Each names every tool its people need and where it comes from, with its configuration, its standards and who may log in. Adopting a role makes its group, adds its applications and profile, and assigns its standards, showing first exactly what it would do. A machine then takes the role by joining the group.
 
-**Remote support.** No managed system listens on the network for support. An administrator opens a session for a system, with a reason and a time limit; the system connects out to LinTune's relay, and a sysadmin connects to it from the other side with a code shown once. What passes is the sysadmin's own SSH connection, made with their security key and encrypted from end to end; the relay holds nothing that could open a session and cannot read what passes. Every session is recorded.
+**Printers.** A printer is defined once, by its address, and offered to every system, a group or one system, where it can also be the default. Most printers need no driver at all. The agent keeps the print queues in CUPS, never shares them on, and leaves alone any printer someone added by hand; a printer that cannot be reached is reported in CUPS's own words. A setting stops printers found on the network appearing by themselves, so people see the printers their organisation offers.
+
+**Remote support.** No managed system listens on the network for support listens on the network for support. An administrator opens a session for a system, with a reason and a time limit; the system connects out to LinTune's relay, and a sysadmin connects to it from the other side with a code shown once. What passes is the sysadmin's own SSH connection, made with their security key and encrypted from end to end; the relay holds nothing that could open a session and cannot read what passes. Every session is recorded.
 
 **The self-service portal.** People set up their sign-in with a one-time enrolment code, then change or reset their own password with their authenticator or a recovery code. They enrol their YubiKeys for sign-in, and report one lost, there too. Administrators keep their SSH keys and certificates there.
 
@@ -97,8 +99,10 @@ The screenshots show invented demonstration data.
 | Remote support for one system: opening a session, and the record of every session | A profile for the workstations' desktop, browsers, Thunderbird and LibreOffice |
 | ![A workstation's configuration](docs/images/console-workstation-configuration.png) | ![Roles](docs/images/console-roles.png) |
 | What one workstation reports: each typed setting, where it comes from and its state | The roles LinTune supplies, and how far each is in place |
-| ![A role](docs/images/console-role.png) | |
-| The SOC workstation's tooling, need by need, and what adopting it would do | |
+| ![A role](docs/images/console-role.png) | ![Printers](docs/images/console-printers.png) |
+| The SOC workstation's tooling, need by need, and what adopting it would do | Printers, where each is offered, and the drivers they need |
+| ![A system's printers](docs/images/console-system-printers.png) | |
+| One workstation's print queues, its default, and what its agent reported | |
 | ![Applications in the portal](docs/images/portal-applications.png) | |
 | Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |

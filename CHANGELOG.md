@@ -2,6 +2,21 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.16.0 (2026-12-14): printers
+
+The fifth part of phase 5 of the specification.
+
+### Added
+
+- **Print queues** (the `printers` resource): up to fifty queues and a default, checked by the signing service and the agent. The agent keeps them in CUPS with `lpadmin` over the scheduler's local socket, never shared, changing and removing only the queues it made, taking away a half-made queue when CUPS refuses one, and checking them every five minutes between manifests.
+- **Printers in the console:** a printer is defined once and offered to every system, a group or one system, with the nearest default winning. Each system has a page of its queues and what its agent last reported of each. Changes are in the audit record as `printer.created`, `printer.changed`, `printer.deleted`, `printer.assigned` and `printer.unassigned`.
+- **Two settings:** `printing.discovered_printers`, which stops cups-browsed adding printers it finds on the network, and `desktop.nextcloud_server`, which starts the Nextcloud sync client at login with the organisation's server.
+- **Tests:** Go tests of the resource's rules and of the agent against a stand-in for CUPS; a PHP test of the console's rules and of how the default is chosen. The end-to-end test makes a queue in a real CUPS, has CUPS refuse a driverless printer it cannot reach, leaves a queue added by hand alone, moves a printer and deletes them, and applies and withdraws the two settings.
+
+### Changed
+
+- The status page now places the toolkit pipeline in phase 6, as the specification does, and says that network shares arrive with the desktop companion.
+
 ## 0.15.0 (2026-12-14): roles and standard tooling
 
 The fourth part of phase 5 of the specification.

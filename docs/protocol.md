@@ -187,6 +187,18 @@ The agent's report, `results/appconfig.json`, is sent with `POST /agent/v1/app-c
 
 `secrets_key` is the public half of the key the agent keeps in `/var/lib/lintune/applier/secrets.key` (readable by root alone). When it changes, the server records it and compiles the system again.
 
+### Print queues
+
+A `printers` resource, whose `id` is always `cups`, carries the print queues a system is given. The server sends it only to agents of 0.16.0 or later, and only where the tenant offers printers somewhere. Its spec is `{queues, default}`:
+- `queues` holds up to 50 queues, each `{name, description, location, uri, driver}`. A name is 1 to 40 letters, digits, dots, dashes and underscores, beginning with a letter or digit, and no two names may differ only in case. A description or location is a single line of at most 127 characters.
+- `uri` is an `ipps`, `ipp`, `socket` or `lpd` address: a host of letters, digits, dots and dashes, an optional port and an optional path, with no `..`. It is at most 500 characters.
+- `driver` is `everywhere`, which requires an `ipp` or `ipps` address, or a model name of at most 200 characters of letters, digits and `:/._+,() -`, with no `..`.
+- `default`, where present, must be the name of one of the queues.
+
+Both the signing service and the agent refuse the resource unless it satisfies these rules. The agent makes or changes a queue with `lpadmin -p NAME -E -v URI -m DRIVER -o printer-is-shared=false`, adding `-D` and `-L` where the description and location are set, and only when the queue is new, its spec has changed or its address in CUPS differs. It removes with `lpadmin -x` only the queues it made, which it records in `/var/lib/lintune/applier/printers.json` with a digest of each, and removes a queue it was making when CUPS refused it. It sets the default with `lpadmin -d`. Between manifests it checks the queues every five minutes.
+
+Each queue is reported as a resource result of kind `printer`, with the queue's name as its `id`: `unchanged`, with the address; `changed`, with `added`, `updated` or `removed`; or `failed`, with CUPS's words. Setting the default is reported under the id `(default)`. A queue is reported on every new manifest, and otherwise only when its outcome is not `unchanged`.
+
 ### Secrets
 
 A tenant may have a secrets key, an X25519 key pair made with `lintune-rootkey secrets-init`, held by the signing service and different from its escrow key. The signing service publishes its public half in the trust response as `secrets_keys`. The worker passes it to the console through Valkey, and the console seals each secret to it with a sealed box the moment it is entered.
