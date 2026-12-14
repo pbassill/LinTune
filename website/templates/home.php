@@ -110,7 +110,7 @@ $tags = ['built' => 'Available now', 'next' => 'Being built', 'planned' => 'Plan
   <div class="lt-wrap lt-status-grid">
     <div>
       <h2>Progress</h2>
-      <p class="lt-intro">LinTune is built in ten phases, each published as it is finished. Version 0.16.0 completes the fourth and brings remote support, desktop settings, typed policy for the browsers, mail and office suite, roles with their standard tooling, and printers in the fifth.</p>
+      <p class="lt-intro">LinTune is built in ten phases, each published as it is finished. Version 0.17.0 completes the fourth and brings remote support, desktop settings, typed policy for the browsers, mail and office suite, roles with their standard tooling, printers and the desktop companion in the fifth.</p>
       <p><a href="<?= Site::e($config['github']) ?>/blob/main/docs/STATUS.md">Read exactly what works today</a></p>
     </div>
     <ol class="lt-phases">
