@@ -187,7 +187,16 @@ func TestCompanionSocket(t *testing.T) {
 	if a := ask(strings.Repeat(" ", 5000) + `{"op":"status"}`); a.OK {
 		t.Fatal("an oversized request was read")
 	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// An account below the people's range is not answered. (The service is
+	// started again, so that no handler is still reading what changes.)
 	c.minUID = uint32(os.Getuid()) + 1
+	ln, _ = CompanionListener(sock)
+	ctx, cancel = context.WithCancel(context.Background())
+	go func() { done <- c.Serve(ctx, ln, 0) }()
 	if a := ask(`{"op":"status"}`); a.OK || !strings.Contains(a.Error, "people signed in") {
 		t.Fatalf("a system account was answered: %+v", a)
 	}
