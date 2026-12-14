@@ -907,8 +907,16 @@ else:
         check('both printers are deleted', call('/printers/' + rid + '/delete', {'_csrf': csrf})[0] == 303 and call('/printers/' + bid + '/delete', {'_csrf': csrf})[0] == 303)
         check('the printing profile is deleted', call('/configuration/profiles/' + pid + '/delete', {'_csrf': csrf})[0] == 303)
     elif cmd == 'companionoffer':
+        s, h, _ = call('/applications'); csrf = field(h, '_csrf')
+        s, h, _ = call('/applications', {'_csrf': csrf, 'name': 'LinTune companion', 'kind': 'deb', 'package': 'lintune-companion', 'version': '0.1*'})
+        check('the desktop companion takes no version of its own', s == 400)
+        s, h, hd = call('/applications', {'_csrf': csrf, 'name': 'LinTune companion', 'kind': 'deb', 'package': 'lintune-companion', 'publisher': 'LinTune'})
+        cid = hd.get('Location', '').split('/')[2].split('?')[0]
+        check('alone of LinTune\'s packages, the desktop companion can be in the catalogue', s == 303 and len(cid) == 36)
+        check('and is required on this workstation', call('/applications/' + cid + '/assignments',
+              {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'intent': 'required'})[0] == 303)
+        st['apps']['lintune-companion'] = cid
         aid = st['apps']['e2e-extra']
-        s, h, _ = call('/applications/' + aid); csrf = field(h, '_csrf')
         check('extra is offered to the workstation group again', call('/applications/' + aid + '/assignments',
               {'_csrf': csrf, 'target_type': 'group', 'group_id': st['gid'], 'intent': 'available'})[0] == 303)
     elif cmd == 'companioncheck':
@@ -917,10 +925,10 @@ else:
         s, h, _ = call('/systems/' + sid + '/applications')
         check('the system page shows the application as chosen', s == 200 and 'E2E Extra' in h)
     elif cmd == 'companionwithdraw':
-        aid = st['apps']['e2e-extra']
-        s, h, _ = call('/applications/' + aid); csrf = field(h, '_csrf')
-        for x in re.findall(r'action="/assignments/([0-9a-f-]{36})/delete"', h):
-            call('/assignments/' + x + '/delete', {'_csrf': csrf})
+        for aid in (st['apps']['e2e-extra'], st['apps']['lintune-companion']):
+            s, h, _ = call('/applications/' + aid); csrf = field(h, '_csrf')
+            for x in re.findall(r'action="/assignments/([0-9a-f-]{36})/delete"', h):
+                call('/assignments/' + x + '/delete', {'_csrf': csrf})
     elif cmd == 'vulncheck':
         s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
         check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h

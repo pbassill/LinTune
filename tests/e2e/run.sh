@@ -721,21 +721,22 @@ expect "withdrawn, cups-browsed's configuration is as it was and the sync client
 lpadmin -x Home-Inkjet 2>/dev/null || true; rm -f /etc/cups/cups-browsed.conf.e2e-was; [ -n "${NCD_KEEP:-}" ] || rm -f $NCD
 
 echo "== the desktop companion"
-dpkg -i "$W"/dist/lintune-companion_*.deb >/dev/null
+unlimit; drive companionoffer "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "policy installs the desktop companion from LinTune's own repository" "dpkg -s lintune-companion 2>/dev/null | grep -q 'Status: install ok installed' && apt-cache policy lintune-companion | grep -q localhost:8443/repo"
 expect "the companion's account and its two directories are made" "getent passwd lintune-companion >/dev/null && [ \"\$(stat -c %U:%G:%a /var/lib/lintune/companion)\" = lintune-companion:lintune:2750 ] && [ \"\$(stat -c %U:%G:%a /var/lib/lintune/companion-in)\" = lintune:lintune-companion:2750 ]"
 if [ -d /run/systemd/system ]; then
 expect "its socket is enabled, for the service to start on demand" "systemctl is-enabled lintune-companion.socket >/dev/null"
 fi
 expect "the service refuses to run as root" "! /usr/sbin/lintune-agent companion -socket /tmp/lintune-e2e-root.sock 2>/dev/null"
 # The service on a socket of the test's own, whether or not systemd runs here.
-CS=/run/lintune-companion-e2e.sock
+install -d -o lintune-companion -m 0755 /run/lintune-companion-e2e
+CS=/run/lintune-companion-e2e/companion.sock
 runuser -u lintune-companion -- /usr/sbin/lintune-agent companion -socket $CS -idle 30m & CPID=$!
 sleep 1
 C() { runuser -u bob -- env LINTUNE_COMPANION_SOCKET=$CS /usr/bin/lintune-companion "$@"; }
 expect "bob sees that his computer is managed, healthy and in touch" "C --status | grep -q 'Managed by: LinTune (acme)' && C --status | grep -q 'Health:     all is well'"
 expect "root, who is not a person, is not answered" "! env LINTUNE_COMPANION_SOCKET=$CS /usr/bin/lintune-companion --status 2>/dev/null"
-unlimit; drive companionoffer "$SID" "$W"
-worker; F
 EXTRA=$(q "select id from applications where name='E2E Extra'")
 expect "the fetcher brings what each person is offered on this computer" "C --apps | grep -qx '$EXTRA  E2E Extra: available'"
 expect "something not offered cannot be asked for" "! C --install 00000000-0000-4000-8000-000000000000 2>/dev/null"
@@ -761,7 +762,7 @@ expect "bob chooses a time before it is due, which the service records as his" \
 expect "his status shows the time he chose" "C --status | grep -q 'you chose'"
 expect "the lintune command shows the restart" "lintune status | grep -q '^Restart:       needed by'"
 rm -f /var/lib/lintune/status/restart.json /var/lib/lintune/companion/restart-choice.json
-kill $CPID 2>/dev/null || true; rm -f $CS
+kill $CPID 2>/dev/null || true; rm -rf /run/lintune-companion-e2e
 unlimit; drive companionwithdraw "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once; F
 
