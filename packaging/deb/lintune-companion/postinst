@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -e
+if [ "$1" = configure ]; then
+    if ! getent passwd lintune-companion >/dev/null; then
+        adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin --quiet lintune-companion
+    fi
+    # The service's own directory, which the fetcher reads; and what the
+    # fetcher leaves for the service. Set-group so new files keep the group.
+    install -d -o lintune-companion -g lintune -m 2750 /var/lib/lintune/companion
+    install -d -o lintune -g lintune-companion -m 2750 /var/lib/lintune/companion-in
+    deb-systemd-helper unmask lintune-companion.socket >/dev/null || true
+    deb-systemd-helper enable lintune-companion.socket >/dev/null || true
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        deb-systemd-invoke restart lintune-companion.socket >/dev/null || true
+        # A running fetcher may now write for the companion.
+        if [ -f /etc/lintune/agent.json ]; then
+            deb-systemd-invoke try-restart lintune-fetcher.service >/dev/null || true
+        fi
+    fi
+    if command -v gtk-update-icon-cache >/dev/null; then
+        gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+    fi
+fi
+exit 0

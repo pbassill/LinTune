@@ -9,6 +9,7 @@
 #
 # Packages:
 #   lintune-agent     the agent (fetcher, applier, first-boot enrolment)  Apache-2.0
+#   lintune-companion the desktop companion for workstations              Apache-2.0
 #   lintune-server    the control plane (console, agent API, worker)      AGPL-3.0-or-later
 #   lintune-signer    the signing service                                 AGPL-3.0-or-later
 #   lintune-keytools  the offline key ceremony tool                       AGPL-3.0-or-later
@@ -73,6 +74,30 @@ for u in lintune-fetcher lintune-applier lintune-enrol lintune-firewall; do inst
 install -D -m 0755 "$REPO/server/resources/lintune-bootstrap" "$R/usr/sbin/lintune-bootstrap"
 cp "$REPO/LICENSES/Apache-2.0.txt" "$R/usr/share/doc/lintune-agent/"
 finish lintune-agent
+
+# lintune-companion: the application in the tray, and the units of the
+# agent's service that answers it. For workstations only.
+stage lintune-companion all "LinTune desktop companion
+ Shows people that their computer is managed and healthy, says when it
+ needs a restart and lets them choose the moment within the limit, and
+ offers the applications their organisation makes available on it. It
+ holds no privilege and speaks only to the LinTune agent on the computer." \
+    "lintune-agent (= $VERSION), adduser, python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5)"
+echo "Recommends: gnome-shell-extension-appindicator" >> "$WORK/lintune-companion/DEBIAN/control"
+R=$WORK/lintune-companion
+C=$REPO/desktop/companion
+install -D -m 0755 "$C/lintune-companion" "$R/usr/bin/lintune-companion"
+for f in "$C"/lintune_companion/*.py; do install -D -m 0644 "$f" "$R/usr/lib/lintune-companion/lintune_companion/$(basename "$f")"; done
+sed -i "s/^VERSION = .*/VERSION = \"$VERSION\"/" "$R/usr/lib/lintune-companion/lintune_companion/__init__.py"
+install -D -m 0644 "$C/data/io.lintune.Companion.desktop" "$R/usr/share/applications/io.lintune.Companion.desktop"
+install -D -m 0644 "$C/data/io.lintune.Companion-autostart.desktop" "$R/etc/xdg/autostart/io.lintune.Companion-autostart.desktop"
+install -D -m 0644 "$C/data/io.lintune.Companion.svg" "$R/usr/share/icons/hicolor/scalable/apps/io.lintune.Companion.svg"
+for i in io.lintune.Companion-symbolic io.lintune.Companion-attention-symbolic; do
+    install -D -m 0644 "$C/data/$i.svg" "$R/usr/share/icons/hicolor/symbolic/apps/$i.svg"
+done
+for u in lintune-companion.socket lintune-companion.service; do install -D -m 0644 "$REPO/packaging/systemd/$u" "$R/usr/lib/systemd/system/$u"; done
+cp "$REPO/LICENSES/Apache-2.0.txt" "$R/usr/share/doc/lintune-companion/"
+finish lintune-companion
 
 # lintune-signer
 stage lintune-signer "$ARCH" "LinTune signing service

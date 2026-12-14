@@ -1,0 +1,17 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: Apache-2.0
+"""Starts the LinTune desktop companion, or answers in the terminal."""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/lintune-companion")
+
+from lintune_companion.cli import parser, run, wants_terminal  # noqa: E402
+
+args = parser().parse_args()
+if wants_terminal(args):
+    sys.exit(run(args))
+
+from lintune_companion.app import main  # noqa: E402
+
+sys.exit(main())

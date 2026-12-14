@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=LinTune
+GenericName=Computer management
+Comment=See that this computer is managed and healthy, choose when it restarts, and install the applications your organisation offers
+Icon=io.lintune.Companion
+Exec=lintune-companion
+Categories=System;Settings;
+Keywords=restart;updates;install;applications;managed;
+StartupNotify=true
+DBusActivatable=false
+X-GNOME-UsesNotifications=true
