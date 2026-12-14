@@ -997,7 +997,7 @@ final class Applications
      * or takes it away again. Only what the worker has offered them can be
      * chosen; the system is told to fetch a new manifest.
      */
-    public static function choose(PDO $db, array $person, string $systemId, string $appId, bool $install, string $ip): void
+    public static function choose(PDO $db, array $person, string $systemId, string $appId, bool $install, string $ip, string $via = 'portal'): void
     {
         $st = $db->prepare('SELECT o.hostname, a.name FROM self_service o JOIN applications a ON a.id = o.application_id
                             WHERE o.user_id = ? AND o.tenant_id = ? AND o.system_id = ? AND o.application_id = ?');
@@ -1008,7 +1008,7 @@ final class Applications
                       ON DUPLICATE KEY UPDATE state = VALUES(state), changed_at = VALUES(changed_at)')
             ->execute([Util::uuid(), $person['tenant_id'], $person['id'], $systemId, $appId, $install ? 'installed' : 'removed', Util::sql()]);
         $db->prepare('UPDATE systems SET desired_generation = desired_generation + 1 WHERE id = ? AND tenant_id = ?')->execute([$systemId, $person['tenant_id']]);
-        Audit::record($db, $person['tenant_id'], 'user', $person['id'], $person['username'], $install ? 'portal.app_installed' : 'portal.app_removed',
+        Audit::record($db, $person['tenant_id'], 'user', $person['id'], $person['username'], $via . ($install ? '.app_installed' : '.app_removed'),
             'system', $systemId, ['application' => $o['name'], 'hostname' => $o['hostname']], $ip);
         $db->commit();
     }
