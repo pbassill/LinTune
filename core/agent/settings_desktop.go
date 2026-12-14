@@ -27,6 +27,9 @@ const (
 	mimeappsList    = "/etc/xdg/mimeapps.list"
 	autostartDir    = "/etc/xdg/autostart"
 	localeFile      = "/etc/default/locale"
+	cupsBrowsedConf = "/etc/cups/cups-browsed.conf"
+	nextcloudID     = "com.nextcloud.desktopclient.nextcloud.desktop"
+	nextcloudServer = "desktop.nextcloud_server"
 	keyboardFile    = "/etc/default/keyboard"
 )
 
@@ -35,6 +38,7 @@ func init() {
 	providers["mimeapps"] = mimeappsProvider
 	providers["autostart"] = autostartProvider
 	providers["locale"] = localeProvider
+	providers["cupsbrowsed"] = cupsBrowsedProvider
 }
 
 // dconfKey splits a catalogue key into its database and its path: keys for
@@ -338,16 +342,31 @@ func autostartPath(id string) string { return autostartDir + "/lintune-" + id }
 var autostartProvider = provider{
 	files: func(e *cfgEngine, enforce []item) []fileSpec {
 		want := map[string][]byte{}
+		ids := map[string]bool{}
+		server := ""
 		for _, it := range enforce {
-			for _, id := range it.list() {
-				name, exec, ok := desktopEntry(e, id)
-				if !ok {
-					continue
-				}
-				clean := strings.NewReplacer("\n", " ", "\r", " ")
-				want[autostartPath(id)] = []byte(managedHeader + "[Desktop Entry]\nType=Application\nName=" + clean.Replace(name) + "\nExec=" + clean.Replace(exec) +
-					"\nX-GNOME-Autostart-enabled=true\n")
+			if it.def.ID == nextcloudServer {
+				// The sync client starts at login, told where the
+				// organisation's Nextcloud is.
+				server = it.text()
+				ids[nextcloudID] = true
+				continue
 			}
+			for _, id := range it.list() {
+				ids[id] = true
+			}
+		}
+		for id := range ids {
+			name, exec, ok := desktopEntry(e, id)
+			if !ok {
+				continue
+			}
+			if id == nextcloudID && server != "" {
+				exec += " --overrideserverurl " + server
+			}
+			clean := strings.NewReplacer("\n", " ", "\r", " ")
+			want[autostartPath(id)] = []byte(managedHeader + "[Desktop Entry]\nType=Application\nName=" + clean.Replace(name) + "\nExec=" + clean.Replace(exec) +
+				"\nX-GNOME-Autostart-enabled=true\n")
 		}
 		var specs []fileSpec
 		old, _ := filepath.Glob(e.path(autostartDir + "/lintune-*.desktop"))
@@ -368,6 +387,14 @@ var autostartProvider = provider{
 		return specs
 	},
 	current: func(e *cfgEngine, it item) (string, bool) {
+		if it.def.ID == nextcloudServer {
+			_, _, installed := desktopEntry(e, nextcloudID)
+			data, err := os.ReadFile(e.path(autostartPath(nextcloudID)))
+			if !installed || (err == nil && strings.Contains(string(data), " --overrideserverurl "+it.text()+"\n")) {
+				return it.text(), true
+			}
+			return "", err == nil
+		}
 		var got []string
 		for _, id := range it.list() {
 			_, _, installed := desktopEntry(e, id)
@@ -377,7 +404,12 @@ var autostartProvider = provider{
 		}
 		return listText(got), true
 	},
-	desired: func(it item) string { return listText(it.list()) },
+	desired: func(it item) string {
+		if it.def.ID == nextcloudServer {
+			return it.text()
+		}
+		return listText(it.list())
+	},
 }
 
 // shellValues reads a file of NAME=value lines, such as /etc/default/locale.
@@ -474,5 +506,43 @@ var localeProvider = provider{
 			return shellValues(data)["XKBLAYOUT"], true
 		}
 		return "", false
+	},
+}
+
+// Printers found on the network: cups-browsed makes no queues for them while
+// this is off, and the distribution's configuration is put back when it is
+// no longer set.
+var cupsBrowsedProvider = provider{
+	files: func(e *cfgEngine, enforce []item) []fileSpec {
+		spec := fileSpec{Path: cupsBrowsedConf, Distro: true}
+		for _, it := range enforce {
+			if !it.boolean() {
+				spec.Content = []byte(managedHeader + "# Printers found on the network are not added; LinTune's print queues are.\n" +
+					"BrowseRemoteProtocols none\nCreateIPPPrinterQueues No\n")
+				spec.Mode = 0o644
+			}
+		}
+		return []fileSpec{spec}
+	},
+	activate: func(e *cfgEngine, enforce []item) error {
+		if !e.live() {
+			return nil
+		}
+		_, err := e.run("systemctl", "try-restart", "cups-browsed.service")
+		return err
+	},
+	current: func(e *cfgEngine, it item) (string, bool) {
+		data, err := os.ReadFile(e.path(cupsBrowsedConf))
+		if err != nil {
+			return "true", true // nothing installed stops it, and nothing would add them
+		}
+		off := false
+		for _, l := range strings.Split(string(data), "\n") {
+			f := strings.Fields(l)
+			if len(f) == 2 && strings.EqualFold(f[0], "CreateIPPPrinterQueues") && strings.EqualFold(f[1], "No") {
+				off = true
+			}
+		}
+		return fmt.Sprint(!off), true
 	},
 }

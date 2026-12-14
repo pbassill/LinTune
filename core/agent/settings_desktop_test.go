@@ -252,3 +252,32 @@ func TestApplicationConfigurationLeavesTypedPoliciesAlone(t *testing.T) {
 		t.Errorf("the profile did not take the file over: %q", r.read("etc/firefox/policies/policies.json"))
 	}
 }
+
+func TestNetworkPrintersAndTheSyncClient(t *testing.T) {
+	r := newSettingsRig(t)
+	write(t, r.root, "etc/cups/cups-browsed.conf", "BrowseRemoteProtocols dnssd cups\n", 0o644)
+	write(t, r.root, "usr/share/applications/com.nextcloud.desktopclient.nextcloud.desktop", "[Desktop Entry]\nName=Nextcloud\nExec=nextcloud %u\n", 0o644)
+	settings := map[string][2]string{
+		"printing.discovered_printers": {`false`, "enforce"},
+		"desktop.nextcloud_server":     {`"https://cloud.acme.example"`, "enforce"},
+		"desktop.autostart":            {`["com.nextcloud.desktopclient.nextcloud.desktop"]`, "enforce"},
+	}
+	r.a.settingsTick(1, r.manifest(settings), true)
+	if c := r.read("etc/cups/cups-browsed.conf"); !strings.Contains(c, "CreateIPPPrinterQueues No\n") || !strings.Contains(c, "BrowseRemoteProtocols none\n") {
+		t.Errorf("cups-browsed: %q", c)
+	}
+	if a := r.read("etc/xdg/autostart/lintune-com.nextcloud.desktopclient.nextcloud.desktop"); !strings.Contains(a, "Exec=nextcloud --overrideserverurl https://cloud.acme.example\n") {
+		t.Errorf("the sync client at login: %q", a)
+	}
+	r.a.settingsTick(2, r.manifest(settings), true)
+	rep := r.report()
+	for _, id := range []string{"printing.discovered_printers", "desktop.nextcloud_server", "desktop.autostart"} {
+		if s := stateOf(rep, id); s.State != "compliant" {
+			t.Errorf("%s: %+v", id, s)
+		}
+	}
+	r.a.settingsTick(3, r.manifest(map[string][2]string{}), true)
+	if r.read("etc/cups/cups-browsed.conf") != "BrowseRemoteProtocols dnssd cups\n" || r.read("etc/xdg/autostart/lintune-com.nextcloud.desktopclient.nextcloud.desktop") != "" {
+		t.Error("withdrawal did not put the distribution's configuration back")
+	}
+}
