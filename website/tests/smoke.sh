@@ -77,8 +77,10 @@ if (\$p !== '/' && is_file('$S/public' . \$p)) { return false; }
 require '$S/public/index.php';
 PHP
 env -u LINTUNE_SITE_CONFIG php -S 127.0.0.1:8099 -t "$S/public" "$T/router2.php" > "$T/server2.log" 2>&1 & SRV2=$!
-for i in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8099/ && break; sleep 0.2; done
+for i in $(seq 50); do [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/)" = 200 ] && break; sleep 0.2; done
+F0=$FAIL
 expect "deployed as one directory, the site finds its configuration in it" "curl -sf http://127.0.0.1:8099/ | grep -q 'mailing list'"
+[ "$FAIL" = "$F0" ] || { echo "--- the server said:"; tail -20 "$T/server2.log"; curl -si http://127.0.0.1:8099/ | head -20; }
 expect "PHP is confined to the site's own directory" "env -u LINTUNE_SITE_CONFIG php -r 'require \"$S/src/Site.php\"; LinTuneSite\\Site::config(); echo ini_get(\"open_basedir\"), \"|\", (int) @is_readable(\"/etc/hostname\");' | grep -qx '$S/|0'"
 expect "the site carries its own Apache rules" "grep -q '^FallbackResource /index.php' $S/public/.htaccess && grep -q 'Require all denied' $S/public/.htaccess"
 chmod 0644 "$S/config/config.php"
