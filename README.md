@@ -8,7 +8,7 @@ The design is set out in full in the [LinTune Design Specification, version 0.9]
 
 ## What it does today
 
-Version 0.14.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, applications, daily patching and vulnerability management, operating system configuration, standard configurations for Cyber Essentials and two levels of hardening, managed disk encryption with recovery keys in escrow, application configuration with variables and secrets, remote support at the command line through a relay, and desktop settings with typed policy for the browsers, mail client and office suite. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
+Version 0.15.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, applications, daily patching and vulnerability management, operating system configuration, standard configurations for Cyber Essentials and two levels of hardening, managed disk encryption with recovery keys in escrow, application configuration with variables and secrets, remote support at the command line through a relay, desktop settings with typed policy for the browsers, mail client and office suite, and roles with the standard tooling for office, penetration testing and SOC workstations. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
 
 **Building and enrolling systems.** A zero-touch build turns a bare machine into an enrolled one with an Ubuntu autoinstall file; `lintune-bootstrap` enrols an installed one with a single command, after checking the server against the root key named in its token. Systems carry an inventory, labels, an asset record and group memberships, and existing systems can be adopted in observe mode, with a discovery report of what would change.
 
@@ -48,6 +48,8 @@ The same catalogue governs where most hostile content arrives:
 - **Documents.** LibreOffice runs no macros and fetches no links unasked.
 
 Each is written to the application's own system-wide policy, which nobody can change from within the application, and is in place before the application is first installed.
+
+**Roles and standard tooling.** LinTune supplies the office, penetration testing and SOC workstations, the key issuing station and the cracking server as roles. Each names every tool its people need and where it comes from, with its configuration, its standards and who may log in. Adopting a role makes its group, adds its applications and profile, and assigns its standards, showing first exactly what it would do. A machine then takes the role by joining the group.
 
 **Remote support.** No managed system listens on the network for support. An administrator opens a session for a system, with a reason and a time limit; the system connects out to LinTune's relay, and a sysadmin connects to it from the other side with a code shown once. What passes is the sysadmin's own SSH connection, made with their security key and encrypted from end to end; the relay holds nothing that could open a session and cannot read what passes. Every session is recorded.
 
@@ -93,8 +95,10 @@ The screenshots show invented demonstration data.
 | Variables for every system, a group or one system, and secrets that are never shown again | One system's applications: each item, where it comes from, and what the agent found |
 | ![Remote support](docs/images/console-system-support.png) | ![A workstation profile](docs/images/console-workstation-profile.png) |
 | Remote support for one system: opening a session, and the record of every session | A profile for the workstations' desktop, browsers, Thunderbird and LibreOffice |
-| ![A workstation's configuration](docs/images/console-workstation-configuration.png) | |
-| What one workstation reports: each typed setting, where it comes from and its state | |
+| ![A workstation's configuration](docs/images/console-workstation-configuration.png) | ![Roles](docs/images/console-roles.png) |
+| What one workstation reports: each typed setting, where it comes from and its state | The roles LinTune supplies, and how far each is in place |
+| ![A role](docs/images/console-role.png) | |
+| The SOC workstation's tooling, need by need, and what adopting it would do | |
 | ![Applications in the portal](docs/images/portal-applications.png) | |
 | Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |

@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.14.0 as of 13 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.15.0 as of 14 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -133,6 +133,38 @@ With its own key, the agent keeps a recovery key for every managed volume in a k
 A disk encryption policy, assigned one to a target like a patching policy, says how volumes unlock at boot: bound to the TPM and sealed to the PCRs given (7, the Secure Boot state, by default), or left as each volume is set up now. A volume bound to the TPM has `tpm2-device=auto` added to its line in `/etc/crypttab`. The root volume is bound only where the initial filesystem is built by dracut, as on Ubuntu 26.04, which is then rebuilt; on 24.04, whose initramfs-tools cannot use the TPM, the root volume is reported as not unlockable by the TPM at boot and is not bound. The policy can withdraw TPM unlocking from a system that has not checked in for a set number of days, so that a machine kept offline needs its recovery key to start; it is bound again when the system checks in. The policy also says which mounted filesystems must be encrypted: all, the root, or none.
 
 Each system's disks page shows every volume, its key slots and who made each one, its recovery key and when it was last proved, its TPM binding, the filesystems not on encrypted storage, and what the agent did. Alerts are raised for filesystems that policy says must be encrypted and are not, for volumes awaiting handover or without a recovery key in escrow, for a recovery key that stopped working, for TPM unlocking withdrawn, for a volume that could not be managed, and for every recovery key released.
+
+**Roles and standard tooling.** LinTune supplies five roles, from the specification's standard builds, as examples a tenant can adopt:
+- the office workstation;
+- the penetration testing workstation and the SOC workstation, each of which builds on the office workstation;
+- the key issuing station;
+- the cracking server.
+
+A role names everything a kind of machine needs:
+- its tooling, need by need, with where each tool comes from;
+- the configuration profile for the desktop, browsers, mail client and office suite, where it has one;
+- its standard configurations;
+- the user groups that may log in.
+
+The role catalogue is data (`core/catalogue/roles.json`), shipped read-only with the server and checked by the tests of every build: every package against the patterns the console accepts, every setting against the settings catalogue, and every standard against those supplied. Every package from the archive was checked against Ubuntu 26.04's own indexes for the component it comes from.
+
+The console shows each role and what adopting it would do here, tool by tool. Adoption is confirmed with a fresh second factor. It does the following:
+- makes the role's system group;
+- admits its universe packages by name to the component policy;
+- adds its applications to the catalogue, and requires them for the group;
+- makes its profile and assigns it;
+- assigns its standards, in audit mode, as every standard starts;
+- lets its user groups log in, where the administrator manages access.
+
+Adoption adds only what is missing, and changes nothing an administrator has already made: an application already in the catalogue, a profile of the same name, an assignment in place. It can therefore be repeated once a publisher's repository has been added.
+
+A tool from a publisher's own repository (Element, Metasploit, Zeek, osquery) waits until that repository is added. The role page gives its address and the location of its key, to be checked against the publisher's instructions and named by the signing service's operator, as for any repository.
+
+Some tools are listed and not deployed, each with a note saying why:
+- tools the toolkit pipeline is to build;
+- products that are licensed and installed by their own installers, such as Burp Suite Professional and Nessus;
+- services used in the browser;
+- parts of LinTune still to come.
 
 **Desktop settings.** The catalogue holds the settings that shape a workstation's desktop session:
 - the favourite applications in the dock, the wallpaper, and the interface, document and monospace fonts;
@@ -333,6 +365,10 @@ The delivery items of phase 4 are in place, with these pieces left over:
 
 **Remote support in this release.** Sessions at the command line are built; attended sessions at a workstation's desktop, through GNOME's remote desktop and the user's consent, arrive with the desktop companion, which asks the user. Opening a session takes effect without a second administrator; the record is the control until the approvals of phase 7. The relay does not consult the list of revoked certificates; it trusts an agent's certificate for the system a grant names, and a grant is made only for an active system. Recording of sessions on chosen groups of servers is still to come.
 
+**Roles in this release.** A machine takes a role by joining its group; the asset record and the build do not yet name a role, so the build's stage that identifies the role, and its verification and build record, are still to come. Universe packages are admitted by name for the tenant, not for one role alone. The engagement and case workspaces, the scope guard, the analysis virtual machines and the role's Wazuh group arrive with the security controls of phase 6. The cracking server's job queue arrives with a later phase. The company's document templates are not delivered yet.
+
+**The toolkit pipeline is not built yet.** It is to fetch, verify, package and sign the tools not in the archive (ProjectDiscovery's tools, Impacket and NetExec, Ghidra, Volatility, Velociraptor and CyberChef, among others), so for now those tools are listed and not deployed.
+
 **Desktop settings and typed policy in this release.** These limits apply:
 - **Older agents.** Settings new in 0.14.0 are held back from agents older than 0.14.0, which would refuse them, until those agents are updated.
 - **Certificates in Chromium and Chrome.** Certificate authorities are given to Firefox alone: on Linux, Chromium and Chrome keep certificates in each person's own store, which typed settings do not reach.
@@ -352,9 +388,9 @@ The delivery items of phase 3 are in place. These pieces are left over:
 
 ## What remains of phase 5
 
-Application configuration, remote support at the command line, the desktop settings and typed policy for the browsers, mail client and office suite are in place. These pieces of phase 5 are still to come:
+Application configuration, remote support at the command line, the desktop settings, typed policy for the browsers, mail client and office suite, and the roles with their standard tooling are in place. These pieces of phase 5 are still to come:
 - attended remote support at a workstation's desktop, and the recording of server sessions;
-- the standard tooling for office, penetration testing and SOC workstations, as catalogued applications and profiles ready to assign;
+- the toolkit pipeline for tools not in the archive;
 - printers and shares;
 - the desktop companion, with its helper that applies per-person settings at login.
 

@@ -1,0 +1,1034 @@
+{
+ "note": "Roles LinTune supplies as examples, from section Standard builds of design specification v0.9. A tenant adopts one into a system group of its own and may change everything afterwards.",
+ "repositories": [
+  {
+   "id": "element",
+   "name": "element",
+   "title": "Element",
+   "publisher": "Element",
+   "uri": "https://packages.element.io/debian/",
+   "suites": "default",
+   "components": "main",
+   "key_url": "https://packages.element.io/debian/element-io-archive-keyring.gpg",
+   "instructions": "https://element.io/download"
+  },
+  {
+   "id": "metasploit",
+   "name": "metasploit",
+   "title": "Metasploit Framework",
+   "publisher": "Rapid7",
+   "uri": "https://apt.metasploit.com/",
+   "suites": "lucid",
+   "components": "main",
+   "key_url": "https://apt.metasploit.com/metasploit-framework.gpg.key",
+   "instructions": "https://docs.metasploit.com/docs/using-metasploit/getting-started/nightly-installers.html"
+  },
+  {
+   "id": "zeek",
+   "name": "zeek",
+   "title": "Zeek",
+   "publisher": "The Zeek project",
+   "uri": "https://download.opensuse.org/repositories/security:/zeek/xUbuntu_26.04/",
+   "suites": "/",
+   "components": "",
+   "key_url": "https://download.opensuse.org/repositories/security:/zeek/xUbuntu_26.04/Release.key",
+   "instructions": "https://docs.zeek.org/en/master/install.html"
+  },
+  {
+   "id": "osquery",
+   "name": "osquery",
+   "title": "osquery",
+   "publisher": "The osquery project",
+   "uri": "https://pkg.osquery.io/deb",
+   "suites": "deb",
+   "components": "main",
+   "key_url": "https://pkg.osquery.io/deb/pubkey.gpg",
+   "instructions": "https://osquery.io/downloads"
+  }
+ ],
+ "roles": [
+  {
+   "id": "office",
+   "order": 1,
+   "name": "Office workstation",
+   "group": "Office workstations",
+   "login": [
+    "allstaff"
+   ],
+   "description": "Every member of staff: the standard desktop and office tooling, with Cyber Essentials and Level 1 hardening.",
+   "standards": [
+    "ce",
+    "level1"
+   ],
+   "profile": {
+    "name": "Office desktop and applications",
+    "description": "The desktop, browsers, Thunderbird and LibreOffice on every workstation",
+    "settings": {
+     "browser.password_manager": false,
+     "browser.telemetry": false,
+     "browser.block_other_extensions": true,
+     "mail.remote_content": false,
+     "mail.telemetry": false,
+     "mail.block_other_add_ons": true,
+     "office.macros": false,
+     "office.macro_security": "very_high",
+     "office.update_links": "on_request",
+     "office.remote_content": false,
+     "office.remove_personal_info": true,
+     "office.default_format": "odf",
+     "desktop.user_extensions": false,
+     "desktop.login_user_list": false,
+     "desktop.lock_preferences": false,
+     "desktop.favourite_apps": [
+      "firefox_firefox.desktop",
+      "org.gnome.Nautilus.desktop",
+      "libreoffice-writer.desktop",
+      "element-desktop.desktop",
+      "org.gnome.Ptyxis.desktop"
+     ],
+     "desktop.keyboard_layouts": [
+      "gb"
+     ],
+     "desktop.default_apps": [
+      "application/pdf=org.gnome.Papers.desktop",
+      "text/html=firefox_firefox.desktop"
+     ],
+     "desktop.autostart": [
+      "com.nextcloud.desktopclient.nextcloud.desktop",
+      "element-desktop.desktop"
+     ],
+     "language.locale": "en_GB.UTF-8",
+     "language.keyboard": "gb"
+    }
+   },
+   "items": [
+    {
+     "need": "Desktop and files",
+     "name": "GNOME Files",
+     "kind": "deb",
+     "package": "nautilus",
+     "source": "main"
+    },
+    {
+     "need": "Desktop and files",
+     "name": "Text Editor",
+     "kind": "deb",
+     "package": "gnome-text-editor",
+     "source": "main"
+    },
+    {
+     "need": "Desktop and files",
+     "name": "Ptyxis terminal",
+     "kind": "deb",
+     "package": "ptyxis",
+     "source": "main"
+    },
+    {
+     "need": "Desktop and files",
+     "name": "Papers document viewer",
+     "kind": "deb",
+     "package": "papers",
+     "source": "main"
+    },
+    {
+     "need": "Desktop and files",
+     "name": "Loupe image viewer",
+     "kind": "deb",
+     "package": "loupe",
+     "source": "main"
+    },
+    {
+     "need": "Desktop and files",
+     "name": "Calculator",
+     "kind": "deb",
+     "package": "gnome-calculator",
+     "source": "main"
+    },
+    {
+     "need": "Desktop and files",
+     "name": "Disks",
+     "kind": "deb",
+     "package": "gnome-disk-utility",
+     "source": "main"
+    },
+    {
+     "need": "Desktop and files",
+     "name": "Document Scanner",
+     "kind": "deb",
+     "package": "simple-scan",
+     "source": "main"
+    },
+    {
+     "need": "Desktop and files",
+     "name": "Snapshot camera",
+     "kind": "deb",
+     "package": "gnome-snapshot",
+     "source": "main"
+    },
+    {
+     "need": "Desktop and files",
+     "name": "Showtime video player",
+     "kind": "deb",
+     "package": "showtime",
+     "source": "main"
+    },
+    {
+     "need": "Office suite",
+     "name": "LibreOffice Writer",
+     "kind": "deb",
+     "package": "libreoffice-writer",
+     "source": "main"
+    },
+    {
+     "need": "Office suite",
+     "name": "LibreOffice Calc",
+     "kind": "deb",
+     "package": "libreoffice-calc",
+     "source": "main"
+    },
+    {
+     "need": "Office suite",
+     "name": "LibreOffice Impress",
+     "kind": "deb",
+     "package": "libreoffice-impress",
+     "source": "main"
+    },
+    {
+     "need": "Office suite",
+     "name": "LibreOffice Draw",
+     "kind": "deb",
+     "package": "libreoffice-draw",
+     "source": "main"
+    },
+    {
+     "need": "Office suite",
+     "name": "LibreOffice in British English",
+     "kind": "deb",
+     "package": "libreoffice-l10n-en-gb",
+     "source": "main"
+    },
+    {
+     "need": "Office suite",
+     "name": "LibreOffice help in British English",
+     "kind": "deb",
+     "package": "libreoffice-help-en-gb",
+     "source": "main"
+    },
+    {
+     "need": "Office suite",
+     "name": "British English spelling",
+     "kind": "deb",
+     "package": "hunspell-en-gb",
+     "source": "main"
+    },
+    {
+     "need": "Office suite",
+     "name": "British English hyphenation",
+     "kind": "deb",
+     "package": "hyphen-en-gb",
+     "source": "main"
+    },
+    {
+     "need": "Web browser",
+     "name": "Firefox",
+     "kind": "snap",
+     "package": "firefox",
+     "source": "snap",
+     "publisher": "Mozilla",
+     "note": "Its policy is set by the role's configuration profile."
+    },
+    {
+     "need": "Email",
+     "name": "Pulse Mail",
+     "source": "web",
+     "note": "In the browser."
+    },
+    {
+     "need": "Email",
+     "name": "Thunderbird",
+     "kind": "snap",
+     "package": "thunderbird",
+     "source": "snap",
+     "publisher": "Mozilla",
+     "note": "Where a desktop client is needed."
+    },
+    {
+     "need": "Files, calendar and contacts",
+     "name": "GNOME Online Accounts",
+     "kind": "deb",
+     "package": "gnome-online-accounts",
+     "source": "main",
+     "note": "For the company Nextcloud; documents are edited in Collabora in the browser."
+    },
+    {
+     "need": "File synchronisation",
+     "name": "Nextcloud desktop client",
+     "kind": "deb",
+     "package": "nextcloud-desktop",
+     "source": "universe",
+     "note": "The one universe package on every workstation, admitted by name and watched."
+    },
+    {
+     "need": "Chat",
+     "name": "Element Desktop",
+     "kind": "deb",
+     "package": "element-desktop",
+     "source": "repository:element",
+     "note": "Connected to the company Matrix server."
+    },
+    {
+     "need": "Video calls",
+     "name": "Jitsi",
+     "source": "web",
+     "note": "In the browser."
+    },
+    {
+     "need": "Remote desktop",
+     "name": "Remmina",
+     "kind": "deb",
+     "package": "remmina",
+     "source": "main"
+    },
+    {
+     "need": "Encryption and keys",
+     "name": "GnuPG",
+     "kind": "deb",
+     "package": "gnupg",
+     "source": "main"
+    },
+    {
+     "need": "Encryption and keys",
+     "name": "Passwords and Keys",
+     "kind": "deb",
+     "package": "seahorse",
+     "source": "main"
+    },
+    {
+     "need": "Password manager",
+     "name": "Nextcloud Passwords",
+     "source": "web",
+     "note": "The Passwords app in the company Nextcloud, with its browser extension."
+    },
+    {
+     "need": "Fonts",
+     "name": "Liberation fonts",
+     "kind": "deb",
+     "package": "fonts-liberation",
+     "source": "main"
+    },
+    {
+     "need": "Fonts",
+     "name": "Carlito and Caladea",
+     "source": "toolkit",
+     "note": "Metrically compatible with Calibri and Cambria, delivered as managed font files. Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Printing and scanning",
+     "name": "CUPS",
+     "kind": "deb",
+     "package": "cups",
+     "source": "main",
+     "note": "Driverless printing."
+    },
+    {
+     "need": "Printing and scanning",
+     "name": "HPLIP",
+     "kind": "deb",
+     "package": "hplip",
+     "source": "main"
+    },
+    {
+     "need": "Fingerprint login",
+     "name": "fprintd",
+     "kind": "deb",
+     "package": "fprintd",
+     "source": "main",
+     "note": "Where the hardware has a reader."
+    },
+    {
+     "need": "Fingerprint login",
+     "name": "Fingerprint sign-in",
+     "kind": "deb",
+     "package": "libpam-fprintd",
+     "source": "main"
+    },
+    {
+     "need": "Protection",
+     "name": "ClamAV",
+     "kind": "deb",
+     "package": "clamav",
+     "source": "main"
+    },
+    {
+     "need": "Protection",
+     "name": "Wazuh agent",
+     "source": "planned",
+     "note": "Deployed and kept in step by the security controls of phase 6."
+    },
+    {
+     "need": "Protection",
+     "name": "LinTune desktop companion",
+     "source": "planned",
+     "note": "Arrives with the last part of phase 5."
+    }
+   ],
+   "class": "workstation"
+  },
+  {
+   "id": "pentest",
+   "order": 2,
+   "name": "Penetration testing workstation",
+   "group": "Penetration testing workstations",
+   "login": [
+    "pentest"
+   ],
+   "extends": "office",
+   "description": "The pentest group: the office workstation and the penetration testing toolkit. Engagement workspaces and the scope guard arrive with the security controls.",
+   "standards": [],
+   "items": [
+    {
+     "need": "Discovery and scanning",
+     "name": "Nmap",
+     "kind": "deb",
+     "package": "nmap",
+     "source": "universe"
+    },
+    {
+     "need": "Discovery and scanning",
+     "name": "Ncat",
+     "kind": "deb",
+     "package": "ncat",
+     "source": "universe"
+    },
+    {
+     "need": "Discovery and scanning",
+     "name": "Masscan",
+     "kind": "deb",
+     "package": "masscan",
+     "source": "universe"
+    },
+    {
+     "need": "Discovery and scanning",
+     "name": "arp-scan",
+     "kind": "deb",
+     "package": "arp-scan",
+     "source": "universe"
+    },
+    {
+     "need": "Discovery and scanning",
+     "name": "ike-scan",
+     "kind": "deb",
+     "package": "ike-scan",
+     "source": "universe"
+    },
+    {
+     "need": "Discovery and scanning",
+     "name": "onesixtyone",
+     "kind": "deb",
+     "package": "onesixtyone",
+     "source": "universe"
+    },
+    {
+     "need": "Reconnaissance and web discovery",
+     "name": "nuclei, httpx, subfinder, naabu and katana; ffuf, gobuster and feroxbuster; Amass",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Web application testing",
+     "name": "Burp Suite Professional",
+     "source": "publisher",
+     "note": "From PortSwigger, licensed for each tester; installed by its own installer, outside LinTune's packages."
+    },
+    {
+     "need": "Web application testing",
+     "name": "OWASP ZAP, Nikto, WPScan",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Web application testing",
+     "name": "sqlmap",
+     "kind": "deb",
+     "package": "sqlmap",
+     "source": "universe"
+    },
+    {
+     "need": "Web application testing",
+     "name": "testssl.sh",
+     "kind": "deb",
+     "package": "testssl.sh",
+     "source": "universe"
+    },
+    {
+     "need": "Network and Active Directory",
+     "name": "Impacket, NetExec, Responder, Certipy, the BloodHound collector, evil-winrm, Kerbrute",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Network and Active Directory",
+     "name": "Samba client",
+     "kind": "deb",
+     "package": "smbclient",
+     "source": "main"
+    },
+    {
+     "need": "Network and Active Directory",
+     "name": "LDAP utilities",
+     "kind": "deb",
+     "package": "ldap-utils",
+     "source": "main"
+    },
+    {
+     "need": "Network and Active Directory",
+     "name": "SNMP tools",
+     "kind": "deb",
+     "package": "snmp",
+     "source": "main"
+    },
+    {
+     "need": "Exploitation",
+     "name": "Metasploit Framework",
+     "kind": "deb",
+     "package": "metasploit-framework",
+     "source": "repository:metasploit"
+    },
+    {
+     "need": "Exploitation",
+     "name": "Exploit Database and searchsploit",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Credentials",
+     "name": "John the Ripper",
+     "kind": "deb",
+     "package": "john",
+     "source": "main"
+    },
+    {
+     "need": "Credentials",
+     "name": "Hydra",
+     "kind": "deb",
+     "package": "hydra",
+     "source": "universe"
+    },
+    {
+     "need": "Credentials",
+     "name": "hashcat, on the cracking server; SecLists and wordlists",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Wireless",
+     "name": "Aircrack-ng",
+     "kind": "deb",
+     "package": "aircrack-ng",
+     "source": "universe"
+    },
+    {
+     "need": "Traffic",
+     "name": "Wireshark",
+     "kind": "deb",
+     "package": "wireshark",
+     "source": "universe"
+    },
+    {
+     "need": "Traffic",
+     "name": "tshark",
+     "kind": "deb",
+     "package": "tshark",
+     "source": "universe"
+    },
+    {
+     "need": "Traffic",
+     "name": "tcpdump",
+     "kind": "deb",
+     "package": "tcpdump",
+     "source": "main"
+    },
+    {
+     "need": "Traffic",
+     "name": "mitmproxy",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Pivoting and tunnelling",
+     "name": "proxychains4",
+     "kind": "deb",
+     "package": "proxychains4",
+     "source": "universe"
+    },
+    {
+     "need": "Pivoting and tunnelling",
+     "name": "socat",
+     "kind": "deb",
+     "package": "socat",
+     "source": "main"
+    },
+    {
+     "need": "Pivoting and tunnelling",
+     "name": "OpenVPN",
+     "kind": "deb",
+     "package": "openvpn",
+     "source": "main"
+    },
+    {
+     "need": "Pivoting and tunnelling",
+     "name": "WireGuard",
+     "kind": "deb",
+     "package": "wireguard-tools",
+     "source": "main"
+    },
+    {
+     "need": "Pivoting and tunnelling",
+     "name": "Chisel, Ligolo-ng",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "OpenJDK 25, for Ghidra",
+     "kind": "deb",
+     "package": "openjdk-25-jdk",
+     "source": "main"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "Ghidra; pwntools",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "radare2",
+     "kind": "deb",
+     "package": "radare2",
+     "source": "universe"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "binwalk",
+     "kind": "deb",
+     "package": "binwalk",
+     "source": "universe"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "ExifTool",
+     "kind": "deb",
+     "package": "libimage-exiftool-perl",
+     "source": "universe"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "GDB",
+     "kind": "deb",
+     "package": "gdb",
+     "source": "main"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "strace",
+     "kind": "deb",
+     "package": "strace",
+     "source": "main"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "Compilers",
+     "kind": "deb",
+     "package": "build-essential",
+     "source": "main"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "Python 3",
+     "kind": "deb",
+     "package": "python3",
+     "source": "main"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "Go",
+     "kind": "deb",
+     "package": "golang-go",
+     "source": "main"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "Rust",
+     "kind": "deb",
+     "package": "rustc",
+     "source": "main"
+    },
+    {
+     "need": "Reverse engineering and exploit development",
+     "name": "Cargo",
+     "kind": "deb",
+     "package": "cargo",
+     "source": "main"
+    },
+    {
+     "need": "Remote access testing",
+     "name": "FreeRDP",
+     "kind": "deb",
+     "package": "freerdp3-x11",
+     "source": "universe"
+    },
+    {
+     "need": "Vulnerability scanning",
+     "name": "Nessus Professional",
+     "source": "publisher",
+     "note": "Tenable's package, where licensed; installed by hand, outside LinTune's packages."
+    },
+    {
+     "need": "Engagement virtual machines",
+     "name": "QEMU",
+     "kind": "deb",
+     "package": "qemu-system-x86",
+     "source": "main"
+    },
+    {
+     "need": "Engagement virtual machines",
+     "name": "Software TPM",
+     "kind": "deb",
+     "package": "swtpm",
+     "source": "main"
+    },
+    {
+     "need": "Engagement virtual machines",
+     "name": "Software TPM tools",
+     "kind": "deb",
+     "package": "swtpm-tools",
+     "source": "main"
+    },
+    {
+     "need": "Engagement virtual machines",
+     "name": "UEFI firmware",
+     "kind": "deb",
+     "package": "ovmf",
+     "source": "main"
+    },
+    {
+     "need": "Reporting",
+     "name": "LibreOffice with the company template",
+     "kind": "deb",
+     "package": "libreoffice-writer",
+     "source": "main",
+     "note": "The template is delivered with the office tooling."
+    }
+   ],
+   "class": "workstation"
+  },
+  {
+   "id": "soc",
+   "order": 3,
+   "name": "SOC workstation",
+   "group": "SOC workstations",
+   "login": [
+    "soc"
+   ],
+   "extends": "office",
+   "description": "The SOC group: the office workstation and the SOC toolkit. Case workspaces and analysis virtual machines arrive with the security controls.",
+   "standards": [],
+   "items": [
+    {
+     "need": "Consoles",
+     "name": "Pulse, Graylog and the Wazuh dashboard",
+     "source": "web",
+     "note": "In Firefox."
+    },
+    {
+     "need": "Working with data",
+     "name": "jq",
+     "kind": "deb",
+     "package": "jq",
+     "source": "main"
+    },
+    {
+     "need": "Working with data",
+     "name": "Python 3",
+     "kind": "deb",
+     "package": "python3",
+     "source": "main"
+    },
+    {
+     "need": "Working with data",
+     "name": "An analyst Python environment; ripgrep and yq",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Detection engineering",
+     "name": "sigma-cli and pySigma; YARA-X",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Windows event log triage",
+     "name": "Chainsaw, Hayabusa",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Network analysis",
+     "name": "Wireshark",
+     "kind": "deb",
+     "package": "wireshark",
+     "source": "universe"
+    },
+    {
+     "need": "Network analysis",
+     "name": "tshark",
+     "kind": "deb",
+     "package": "tshark",
+     "source": "universe"
+    },
+    {
+     "need": "Network analysis",
+     "name": "tcpdump",
+     "kind": "deb",
+     "package": "tcpdump",
+     "source": "main"
+    },
+    {
+     "need": "Network analysis",
+     "name": "Zeek",
+     "kind": "deb",
+     "package": "zeek",
+     "source": "repository:zeek"
+    },
+    {
+     "need": "Network analysis",
+     "name": "Suricata, for replaying captures",
+     "kind": "deb",
+     "package": "suricata",
+     "source": "universe"
+    },
+    {
+     "need": "Disk and timeline forensics",
+     "name": "The Sleuth Kit",
+     "kind": "deb",
+     "package": "sleuthkit",
+     "source": "universe"
+    },
+    {
+     "need": "Disk and timeline forensics",
+     "name": "Plaso",
+     "kind": "deb",
+     "package": "plaso",
+     "source": "universe"
+    },
+    {
+     "need": "Disk and timeline forensics",
+     "name": "ewf-tools",
+     "kind": "deb",
+     "package": "ewf-tools",
+     "source": "universe"
+    },
+    {
+     "need": "Disk and timeline forensics",
+     "name": "dc3dd",
+     "kind": "deb",
+     "package": "dc3dd",
+     "source": "universe"
+    },
+    {
+     "need": "Memory forensics",
+     "name": "Volatility 3",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Live response",
+     "name": "Velociraptor",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Live response",
+     "name": "osquery",
+     "kind": "deb",
+     "package": "osquery",
+     "source": "repository:osquery"
+    },
+    {
+     "need": "Malware triage, in the analysis virtual machine",
+     "name": "Ghidra, capa, FLOSS, oletools, pdfid",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Malware triage, in the analysis virtual machine",
+     "name": "radare2",
+     "kind": "deb",
+     "package": "radare2",
+     "source": "universe"
+    },
+    {
+     "need": "Malware triage, in the analysis virtual machine",
+     "name": "UPX",
+     "kind": "deb",
+     "package": "upx-ucl",
+     "source": "universe"
+    },
+    {
+     "need": "Decoding",
+     "name": "CyberChef, served locally and opened in Firefox",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Hashing and similarity",
+     "name": "ssdeep",
+     "kind": "deb",
+     "package": "ssdeep",
+     "source": "universe"
+    },
+    {
+     "need": "Hashing and similarity",
+     "name": "hashdeep",
+     "kind": "deb",
+     "package": "hashdeep",
+     "source": "universe"
+    },
+    {
+     "need": "Host inspection",
+     "name": "AIDE",
+     "kind": "deb",
+     "package": "aide",
+     "source": "main"
+    },
+    {
+     "need": "Host inspection",
+     "name": "auditd",
+     "kind": "deb",
+     "package": "auditd",
+     "source": "main"
+    },
+    {
+     "need": "Host inspection",
+     "name": "bpftrace",
+     "kind": "deb",
+     "package": "bpftrace",
+     "source": "main"
+    },
+    {
+     "need": "Host inspection",
+     "name": "The BCC tools",
+     "kind": "deb",
+     "package": "bpfcc-tools",
+     "source": "main"
+    },
+    {
+     "need": "Analysis virtual machines",
+     "name": "QEMU",
+     "kind": "deb",
+     "package": "qemu-system-x86",
+     "source": "main"
+    },
+    {
+     "need": "Analysis virtual machines",
+     "name": "Software TPM",
+     "kind": "deb",
+     "package": "swtpm",
+     "source": "main"
+    },
+    {
+     "need": "Analysis virtual machines",
+     "name": "Software TPM tools",
+     "kind": "deb",
+     "package": "swtpm-tools",
+     "source": "main"
+    },
+    {
+     "need": "Analysis virtual machines",
+     "name": "UEFI firmware",
+     "kind": "deb",
+     "package": "ovmf",
+     "source": "main"
+    }
+   ],
+   "class": "workstation"
+  },
+  {
+   "id": "key-station",
+   "order": 4,
+   "name": "Key issuing station",
+   "group": "Key issuing stations",
+   "login": [
+    "sysadmin"
+   ],
+   "description": "Administrative accounts of the sysadmin group only: YubiKey attestation, Yubico's management tool and the asset register, with Cyber Essentials and Level 2 hardening.",
+   "standards": [
+    "ce",
+    "level2"
+   ],
+   "items": [
+    {
+     "need": "The asset register",
+     "name": "Firefox",
+     "kind": "snap",
+     "package": "firefox",
+     "source": "snap",
+     "publisher": "Mozilla",
+     "note": "For the LinTune console's issuing station."
+    },
+    {
+     "need": "Security keys",
+     "name": "PC/SC daemon",
+     "kind": "deb",
+     "package": "pcscd",
+     "source": "universe",
+     "note": "Admitted by name for this role and watched."
+    },
+    {
+     "need": "Security keys",
+     "name": "Yubico's management tool",
+     "kind": "deb",
+     "package": "yubikey-manager",
+     "source": "universe",
+     "note": "Admitted by name for this role and watched."
+    }
+   ],
+   "class": "workstation"
+  },
+  {
+   "id": "cracking-server",
+   "order": 5,
+   "name": "Cracking server",
+   "group": "Cracking servers",
+   "login": [],
+   "description": "No interactive login; jobs are submitted by the pentest group. GPU drivers and hashcat, with Level 2 hardening.",
+   "standards": [
+    "level2"
+   ],
+   "items": [
+    {
+     "need": "GPU drivers",
+     "name": "Driver selection",
+     "kind": "deb",
+     "package": "ubuntu-drivers-common",
+     "source": "main",
+     "note": "ubuntu-drivers picks the driver series the hardware needs, from restricted."
+    },
+    {
+     "need": "Cracking",
+     "name": "hashcat; SecLists and wordlists",
+     "source": "toolkit",
+     "note": "Built by LinTune's toolkit pipeline, which verifies each upstream release and packages it; it is not yet built, so this tool is listed and not deployed."
+    },
+    {
+     "need": "Cracking",
+     "name": "Job queue",
+     "source": "planned",
+     "note": "Jobs submitted by the pentest group arrive with the cracking server's own work in a later phase."
+    }
+   ],
+   "class": "server"
+  }
+ ]
+}

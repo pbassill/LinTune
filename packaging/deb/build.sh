@@ -120,6 +120,7 @@ chmod 0755 "$R"/usr/share/lintune/server/bin/* "$R/usr/share/lintune/server/reso
 install -D -m 0644 "$REPO/core/catalogue/settings.json" "$R/usr/share/lintune/server/data/settings.json"
 install -D -m 0644 "$REPO/core/catalogue/standards.json" "$R/usr/share/lintune/server/data/standards.json"
 install -D -m 0644 "$REPO/core/catalogue/applications.json" "$R/usr/share/lintune/server/data/applications.json"
+install -D -m 0644 "$REPO/core/catalogue/roles.json" "$R/usr/share/lintune/server/data/roles.json"
 for f in lintune-common.conf lintune-agent.conf lintune-console.conf lintune-portal.conf setup-instances.sh; do install -D -m 0644 "$REPO/packaging/apache/$f" "$R/usr/share/lintune/apache/$f"; done
 chmod 0755 "$R/usr/share/lintune/apache/setup-instances.sh"
 for f in grants.sql.in grants-app.sql; do install -D -m 0644 "$REPO/packaging/mysql/$f" "$R/usr/share/lintune/mysql/$f"; done

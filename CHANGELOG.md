@@ -2,6 +2,16 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.15.0 (2026-12-14): roles and standard tooling
+
+The fourth part of phase 5 of the specification.
+
+### Added
+
+- **The role catalogue** (`core/catalogue/roles.json`): the office workstation, the penetration testing and SOC workstations that build on it, the key issuing station and the cracking server. Each names its tooling need by need, with the source of every tool (Ubuntu main, universe or restricted, the Snap Store, a publisher's repository, the toolkit pipeline, a licensed product, the browser, or a later part of LinTune). Each also names the office profile for the desktop, browsers, mail and office suite, its standards and the user groups that may log in. Every archive package is checked against Ubuntu 26.04's indexes.
+- **Roles in the console:** each role and what adopting it would do here, tool by tool. Adoption is confirmed with a fresh second factor, and makes the group, admits universe packages by name, adds and requires applications, makes and assigns the profile, assigns standards in audit mode and grants login. It adds only what is missing, so it can be repeated once a publisher's repository is added. It is recorded in the audit record as `role.adopted`.
+- **Tests:** a Go test and a PHP test hold the role catalogue to the settings and standards catalogues and to the console's rules. The end-to-end test adopts the office and penetration testing roles.
+
 ## 0.14.0 (2026-12-13): desktop settings, and typed policy for the browsers, mail client and office suite
 
 The third part of phase 5 of the specification.

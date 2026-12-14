@@ -12,6 +12,7 @@ $manages = [
     ['fa-hard-drive', 'Disk encryption', 'built', 'Disks unlocked by each machine\'s TPM, with recovery keys held in escrow that the server itself cannot read.'],
     ['fa-gears', 'Application configuration', 'built', 'Set keys in an application\'s own configuration file, or place whole files and templates, with secrets sealed to each machine. Every change is checked before it applies.'],
     ['fa-window-maximize', 'Desktops, browsers and documents', 'built', 'Set the desktop, the browsers, Thunderbird and LibreOffice from typed policy people cannot change: approved extensions only, no remote content in mail, no macros.'],
+    ['fa-id-card', 'Roles and standard tooling', 'built', 'Office, penetration testing and SOC workstations ready to adopt, each with every tool its people need and where it comes from.'],
     ['fa-headset', 'Remote support', 'built', 'Reach any machine through a relay for a session you open, with nothing listening on the network and every session recorded.'],
     ['fa-shield-halved', 'Security controls', 'planned', 'USB device control, malware protection, and the Wazuh agent deployed and kept in step.'],
 ];
@@ -109,7 +110,7 @@ $tags = ['built' => 'Available now', 'next' => 'Being built', 'planned' => 'Plan
   <div class="lt-wrap lt-status-grid">
     <div>
       <h2>Progress</h2>
-      <p class="lt-intro">LinTune is built in ten phases, each published as it is finished. Version 0.14.0 completes the fourth and brings remote support, desktop settings and typed policy for the browsers, mail and office suite in the fifth.</p>
+      <p class="lt-intro">LinTune is built in ten phases, each published as it is finished. Version 0.15.0 completes the fourth and brings remote support, desktop settings, typed policy for the browsers, mail and office suite, and roles with their standard tooling in the fifth.</p>
       <p><a href="<?= Site::e($config['github']) ?>/blob/main/docs/STATUS.md">Read exactly what works today</a></p>
     </div>
     <ol class="lt-phases">

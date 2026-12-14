@@ -40,6 +40,7 @@ final class Console
     use DiskPages;
     use AppConfigPages;
     use SupportPages;
+    use RolePages;
 
     private const PRE_COOKIE = '__Host-lintune_pre';
 
@@ -139,6 +140,7 @@ final class Console
         $this->diskRoutes($r);
         $this->appConfigRoutes($r);
         $this->supportRoutes($r);
+        $this->roleRoutes($r);
         $r->add('GET', '/profile', fn() => $this->profile());
         $r->add('POST', '/profile/theme', fn() => $this->saveTheme());
         $r->add('POST', '/profile/password', fn() => $this->changePassword());
