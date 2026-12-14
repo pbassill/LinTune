@@ -102,8 +102,17 @@ var ProtectedPackages = map[string]bool{
 // ProtectedPrefixes extend ProtectedPackages to whole families.
 var ProtectedPrefixes = []string{"lintune-", "linux-image-", "linux-modules-", "linux-firmware"}
 
+// CompanionPackage is the one LinTune package that policy may install or
+// remove: the desktop companion, which belongs on workstations only. It
+// comes from LinTune's own repository, which the agent's installation set
+// up, and is updated with the agent, so it takes no version pin or hold.
+const CompanionPackage = "lintune-companion"
+
 // Protected reports whether a package must never be removed by LinTune.
 func Protected(name string) bool {
+	if name == CompanionPackage {
+		return false
+	}
 	if ProtectedPackages[name] {
 		return true
 	}
@@ -209,7 +218,10 @@ func validateSoftware(kind, id string, spec []byte) (any, error) {
 		if p.Version != "" && !debVersionRE.MatchString(p.Version) {
 			return nil, errors.New("package: invalid version")
 		}
-		if strings.HasPrefix(id, "lintune-") {
+		if id == CompanionPackage && (p.Version != "" || p.Hold) {
+			return nil, errors.New("package: the desktop companion is updated with the agent and takes no version or hold")
+		}
+		if strings.HasPrefix(id, "lintune-") && id != CompanionPackage {
 			return nil, errors.New("package: LinTune's own packages are managed by the agent's update, not by policy")
 		}
 		return p, nil

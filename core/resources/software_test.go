@@ -52,3 +52,22 @@ func TestKeyFingerprintsRefuseOddPackets(t *testing.T) {
 		}
 	}
 }
+
+func TestLinTunePackagesInPolicy(t *testing.T) {
+	ok := func(id, spec string) bool {
+		_, err := Validate(KindPackage, id, []byte(spec))
+		return err == nil
+	}
+	if ok("lintune-agent", `{"state":"present"}`) || ok("lintune-agent", `{"state":"absent"}`) {
+		t.Error("the agent's own package was taken into policy")
+	}
+	if !ok(CompanionPackage, `{"state":"present"}`) || !ok(CompanionPackage, `{"state":"absent"}`) {
+		t.Error("the desktop companion cannot be installed or removed by policy")
+	}
+	if ok(CompanionPackage, `{"state":"present","version":"0.16.0"}`) || ok(CompanionPackage, `{"state":"present","hold":true}`) {
+		t.Error("the desktop companion was pinned or held apart from the agent")
+	}
+	if !Protected("lintune-server") || Protected(CompanionPackage) {
+		t.Error("protection of LinTune's packages")
+	}
+}
