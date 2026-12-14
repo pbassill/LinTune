@@ -2771,6 +2771,38 @@
    "stricter": "none",
    "default": "gb",
    "since": "0.14.0"
+  },
+  {
+   "id": "printing.discovered_printers",
+   "domain": "printing",
+   "title": "Add printers found on the network",
+   "description": "Whether cups-browsed makes print queues for printers it finds on the local network. With this off, the printers are those LinTune's print queues assign, and a printer that merely appears on the network is not offered.",
+   "type": "bool",
+   "provider": "cupsbrowsed",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "false",
+   "default": false,
+   "since": "0.16.0",
+   "function": "Network printers are no longer added by themselves; LinTune's print queues are."
+  },
+  {
+   "id": "desktop.nextcloud_server",
+   "domain": "desktop",
+   "title": "Nextcloud server for the sync client",
+   "description": "The address of the organisation's Nextcloud, given to the Nextcloud desktop client when it starts at login, so that setting up the account goes straight to signing in. The client starts at login once it is installed.",
+   "type": "string",
+   "provider": "autostart",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^https://[A-Za-z0-9.-]{1,120}(:[0-9]{1,5})?(/[A-Za-z0-9._%/-]{0,120})?$",
+   "stricter": "none",
+   "default": "https://cloud.example.org",
+   "since": "0.16.0"
   }
  ]
 }

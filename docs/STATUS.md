@@ -1,6 +1,6 @@
 # Status
 
-LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.15.0 as of 14 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
+LinTune is under construction and is not ready for production use. This page says exactly what exists, so that nobody relies on something that has not been built. It is updated with every change that alters what LinTune can do. It describes version 0.16.0 as of 14 December 2026 (UTC), measured against the delivery phases in the design specification, version 0.9.
 
 ## What works today
 
@@ -224,6 +224,12 @@ The agent configures an application only once it is installed, after software ha
 
 Each system's application configuration page shows every item in force, where it comes from, what it overrides and what the agent found, with the variables in force and any that a template needs and the system lacks. Alerts are raised for configuration that could not be applied and for changes made by hand.
 
+**Printers.** A printer is defined once in the console, with its name, a description and location for the print dialogue, its address and its driver, and is offered to every system, to a group or to one system. Where it is offered, it can be made the default; the nearest default wins, so a system's own comes before its groups', and its groups' before every system's. The address is an `ipps://`, `ipp://`, `socket://` or `lpd://` address. The driver is `everywhere` for a printer that speaks IPP Everywhere, as most printers made in the last ten years do, and otherwise the model's name as `lpinfo -m` gives it, whose driver package is deployed like any other.
+
+The agent keeps the queues in CUPS with `lpadmin`, which talks to the scheduler over its local socket, so the applier still needs no network: for a driverless printer it is the scheduler that asks the printer for its description. Queues are never shared on to the network. The agent changes and removes only the queues it made, so a printer someone added by hand, or one the desktop found, is left alone. When CUPS refuses a queue, for instance because a driverless printer cannot be reached, the refusal is reported with CUPS's own words, any half-made queue is taken away, and the queue is tried again at the next check. The agent checks its queues every five minutes between manifests and puts back one that was removed or changed. Each system has a page of the queues it is given and what its agent last reported of each.
+
+Two settings go with printers. **Add printers found on the network** (`printing.discovered_printers`) stops cups-browsed making queues for printers it finds, so that people see only the printers their organisation offers; the distribution's configuration comes back when the setting is withdrawn. **Nextcloud server** (`desktop.nextcloud_server`) starts the Nextcloud sync client at login, told the address of the organisation's Nextcloud, so that a person signing in for the first time is taken straight to the right server.
+
 **Remote support at the command line.** No managed system listens on the network for support. An administrator opens a session from the system's page, with the reason, whom it is for, and a length of up to four hours, confirmed with a fresh second factor. The worker has the signing service sign a grant for it, naming the system, the session, the relay and the SHA-256 of two tokens. The system's agent takes the grant up at its next check-in, verifies it, and connects out to the support relay with its own certificate.
 
 The console shows the sysadmin a code once, made of the session and the other token. The sysadmin connects with ssh, using `lintune support connect` as its proxy command. The relay checks the agent's grant against the roots and the agent's certificate against the system the grant names, checks each side's token against the grant, and joins the two connections, once. What passes is the sysadmin's own SSH connection to the system's SSH server, made with their security key and LinTune certificate and encrypted from end to end; the relay cannot read it.
@@ -305,7 +311,7 @@ Each condition is one alert while it lasts, counted rather than repeated, and it
 
 ## What is deliberately limited in this release
 
-**Manifests carry identity, software and operating system settings, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps, the component policy, the patch policy, the operating system settings in force the disk encryption policy and application configuration, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. A standard configuration reaches a system as those settings: the agent neither knows nor needs to know which standard a setting came from beyond its name in the report. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
+**Manifests carry identity, software and operating system settings, and nothing else.** The signing service signs accounts, groups, sudo roles, the root, SSH and sign-in policies, the break-glass account, repositories, packages, snaps, the component policy, the patch policy, the operating system settings in force, the disk encryption policy, application configuration and print queues, once each passes strict rules that the agent enforces again, and refuses every other kind of resource. A standard configuration reaches a system as those settings: the agent neither knows nor needs to know which standard a setting came from beyond its name in the report. Before phase 7, the signing service does not itself demand an administrator's signature on these changes; it bounds software instead by its operator's lists of repository keys and classic snaps. [threat-model.md](threat-model.md) sets out what a compromised server could and could not do meanwhile.
 
 **The rings are two: pilot and broad.** The specification allows a longer series of groups with delays between them. Pilot systems receive a staged application at once rather than in their window. An assignment made without a staged rollout still takes effect at each system's next check-in. A workstation's users are warned of a coming restart by `wall`, which reaches terminals and not the graphical desktop, and cannot yet put a restart off themselves.
 
@@ -367,13 +373,15 @@ The delivery items of phase 4 are in place, with these pieces left over:
 
 **Roles in this release.** A machine takes a role by joining its group; the asset record and the build do not yet name a role, so the build's stage that identifies the role, and its verification and build record, are still to come. Universe packages are admitted by name for the tenant, not for one role alone. The engagement and case workspaces, the scope guard, the analysis virtual machines and the role's Wazuh group arrive with the security controls of phase 6. The cracking server's job queue arrives with a later phase. The company's document templates are not delivered yet.
 
-**The toolkit pipeline is not built yet.** It is to fetch, verify, package and sign the tools not in the archive (ProjectDiscovery's tools, Impacket and NetExec, Ghidra, Volatility, Velociraptor and CyberChef, among others), so for now those tools are listed and not deployed.
+**The toolkit pipeline is not built yet.** It belongs to phase 6. It is to fetch, verify, package and sign the tools not in the archive (ProjectDiscovery's tools, Impacket and NetExec, Ghidra, Volatility, Velociraptor and CyberChef, among others), so for now those tools are listed and not deployed.
 
 **Desktop settings and typed policy in this release.** These limits apply:
 - **Older agents.** Settings new in 0.14.0 are held back from agents older than 0.14.0, which would refuse them, until those agents are updated.
 - **Certificates in Chromium and Chrome.** Certificate authorities are given to Firefox alone: on Linux, Chromium and Chrome keep certificates in each person's own store, which typed settings do not reach.
 - **Thunderbird accounts.** Account settings from each person's directory entry need a helper that runs as the person. They arrive with the desktop companion, as do login and logout scripts.
 - **The office suite.** Only the LibreOffice package from the Ubuntu archive is covered. A LibreOffice snap or Flatpak keeps its configuration inside its own package.
+
+**Printers in this release.** Print queues reach agents of 0.16.0 or later, and the two printing settings are held back from older agents, as other new settings are. A driver that is not driverless must already be installed on the system, through its package; LinTune does not fetch drivers. Queues are made for the whole system: a printer offered to some people on a shared machine and not to others is not yet possible. Printing to Windows or Samba print servers through `smb://` addresses is not offered, as it needs a credential held for each person; it arrives, with network shares, through the desktop companion.
 
 **Application configuration in this release.** Profile changes take effect without a second administrator's approval, which arrives with phase 7. The catalogue's structured editors refuse what they cannot edit safely rather than guess: a YAML file holding several documents, and keys inside YAML lists, flow mappings or arrays of TOML tables. A YAML or TOML value LinTune sets is written on one line. JSON files are written back with their keys in order and their indentation kept, since JSON has no comments to keep. A template's facts are those the server knows from inventory. A secret is sealed to a system's key only once the agent has reported it, with its first application configuration report, so the first manifest after an agent is updated configures everything but the items that need a secret; the next one, moments later, carries them. MySQL is restarted to take up a change, so its profiles are best assigned to groups whose maintenance allows it until the change calendar of phase 8 arrives. The PHP definition has no check of its own, as PHP reports a mistake in its settings only as a warning when it starts.
 
@@ -388,11 +396,12 @@ The delivery items of phase 3 are in place. These pieces are left over:
 
 ## What remains of phase 5
 
-Application configuration, remote support at the command line, the desktop settings, typed policy for the browsers, mail client and office suite, and the roles with their standard tooling are in place. These pieces of phase 5 are still to come:
+Application configuration, remote support at the command line, the desktop settings, typed policy for the browsers, mail client and office suite, the roles with their standard tooling, and printers are in place. These pieces of phase 5 are still to come:
 - attended remote support at a workstation's desktop, and the recording of server sessions;
-- the toolkit pipeline for tools not in the archive;
-- printers and shares;
-- the desktop companion, with its helper that applies per-person settings at login.
+- the desktop companion, with its helper that applies per-person settings at login;
+- network shares, which arrive with the desktop companion so that each person's credentials for a share stay in their own keyring rather than in a file the system holds.
+
+The toolkit pipeline for tools not in the archive, which earlier versions of this page listed here, belongs to phase 6 in the specification, with the security teams' toolkits it builds.
 
 ## Phases not yet started
 

@@ -65,7 +65,7 @@ final class Configuration
     public const DOMAINS = ['kernel' => 'Kernel', 'ssh' => 'SSH server', 'accounts' => 'Accounts and authentication', 'privilege' => 'Privilege', 'time' => 'Time',
         'dns' => 'Name resolution', 'firewall' => 'Host firewall', 'logging' => 'Logging and audit', 'filesystems' => 'Filesystems', 'updates' => 'Updates',
         'services' => 'Services', 'banners' => 'Banners', 'desktop' => 'Desktop session', 'language' => 'Language and keyboard', 'browser' => 'Web browsers',
-        'mail' => 'Mail client', 'office' => 'Office suite', 'mac' => 'Mandatory access control', 'boot' => 'Boot'];
+        'mail' => 'Mail client', 'office' => 'Office suite', 'printing' => 'Printing', 'mac' => 'Mandatory access control', 'boot' => 'Boot'];
 
     /** The catalogue grouped by domain. */
     public static function byDomain(): array

@@ -863,6 +863,49 @@ else:
         check('the penetration testing role is adopted, on top of the office tooling', s == 200 and 'Made the system group Penetration testing workstations' in h
               and 'Assigned the profile Office desktop and applications' in h and 'Made the profile' not in h)
         s, h, _ = call('/roles'); check('the list shows the roles adopted', 'Adopted as' in h and 'Office workstations' in h)
+    elif cmd == 'printers':
+        s, h, _ = call('/printers'); csrf = field(h, '_csrf')
+        check('the printers page invites the first printer', s == 200 and 'No printers yet' in h and 'Add a printer' in h)
+        base = {'_csrf': csrf, 'name': 'Reception', 'description': 'Reception desk', 'location': 'Duxford', 'uri': 'socket://127.0.0.1:9100', 'driver': 'drv:///sample.drv/generic.ppd'}
+        s, h, _ = call('/printers', {**base, 'uri': 'http://127.0.0.1/ipp/print'}); check('an address CUPS should not be given is refused', s == 400 and 'alert-danger' in h)
+        s, h, _ = call('/printers', {**base, 'uri': 'socket://127.0.0.1:9100', 'driver': 'everywhere'}); check('a driverless printer must speak IPP', s == 400)
+        s, h, _ = call('/printers', {**base, 'driver': '../../etc/shadow'}); check('a driver that climbs out of its folder is refused', s == 400)
+        s, h, hd = call('/printers', base)
+        rid = hd.get('Location', '').split('/')[2].split('?')[0]; check('a printer is added', s == 303 and len(rid) == 36)
+        s, h, _ = call('/printers', {**base, 'name': 'reception'}); check('a second printer of the same name is refused', s == 409)
+        s, h, hd = call('/printers', {'_csrf': csrf, 'name': 'Boardroom', 'description': '', 'location': '', 'uri': 'ipp://127.0.0.1:8631/ipp/print', 'driver': 'everywhere'})
+        bid = hd.get('Location', '').split('/')[2].split('?')[0]; check('a driverless printer is added', s == 303 and len(bid) == 36)
+        check('the reception printer is offered to every system, as the default', call('/printers/' + rid + '/assignments', {'_csrf': csrf, 'target_type': 'tenant', 'is_default': '1'})[0] == 303)
+        check('offering it there twice is refused', call('/printers/' + rid + '/assignments', {'_csrf': csrf, 'target_type': 'tenant'})[0] == 409)
+        check('the boardroom printer is offered to this system', call('/printers/' + bid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid})[0] == 303)
+        s, h, _ = call('/systems/' + sid + '/printers')
+        check('the system shows both queues, the reception printer its default', s == 200 and 'Reception' in h and 'Boardroom' in h and 'default</span>' in h and 'not yet reported' in h)
+        s, h, _ = call('/configuration'); csrf = field(h, '_csrf')
+        s, h, hd = call('/configuration/profiles', {'_csrf': csrf, 'name': 'E2E printing', 'description': 'Printers and the sync client'})
+        pid = hd.get('Location', '').split('/')[3].split('?')[0]
+        form = {'_csrf': csrf, 'name': 'E2E printing', 'note': '', 'action': 'save', 'inc[printing.discovered_printers]': '1', 'val[printing.discovered_printers]': 'false',
+                'inc[desktop.nextcloud_server]': '1', 'val[desktop.nextcloud_server]': 'https://cloud.e2e.internal'}
+        s, h, _ = call('/configuration/profiles/' + pid, {**form, 'val[desktop.nextcloud_server]': 'https://cloud.e2e.internal/ --debug'})
+        check('a Nextcloud address with anything after it is refused', s == 400)
+        check('the printing profile is saved', call('/configuration/profiles/' + pid, form)[0] == 303)
+        check('and enforced on the system', call('/configuration/profiles/' + pid + '/assignments', {'_csrf': csrf, 'target_type': 'system', 'system_id': sid, 'mode': 'enforce', 'action': 'assign'})[0] == 303)
+        st['printers'] = {'reception': rid, 'boardroom': bid, 'profile': pid}
+    elif cmd == 'printerscheck':
+        rid, bid, pid = st['printers']['reception'], st['printers']['boardroom'], st['printers']['profile']
+        s, h, _ = call('/systems/' + sid + '/printers')
+        check('the system page shows the queue added and the one CUPS refused, with why', s == 200 and 'changed</span>' in h and 'failed</span>' in h and 'Unable to connect' in h)
+        s, h, _ = call('/printers/' + rid); csrf = field(h, '_csrf')
+        check('the reception printer is moved', call('/printers/' + rid, {'_csrf': csrf, 'name': 'Reception', 'description': 'Reception desk', 'location': 'Penryn',
+              'uri': 'socket://127.0.0.1:9100', 'driver': 'drv:///sample.drv/generic.ppd'})[0] == 303)
+        s, h, _ = call('/printers/' + bid)
+        aid = re.findall(r'action="/printer-assignments/([0-9a-f-]{36})/delete"', h)
+        check('the boardroom printer is no longer offered', len(aid) == 1 and call('/printer-assignments/' + aid[0] + '/delete', {'_csrf': csrf})[0] == 303)
+        s, h, _ = call('/printers'); check('the list shows where each is offered', '1 place' in h and 'nowhere yet' in h and 'Penryn' in h)
+    elif cmd == 'printersgone':
+        rid, bid, pid = st['printers']['reception'], st['printers']['boardroom'], st['printers']['profile']
+        s, h, _ = call('/printers'); csrf = field(h, '_csrf')
+        check('both printers are deleted', call('/printers/' + rid + '/delete', {'_csrf': csrf})[0] == 303 and call('/printers/' + bid + '/delete', {'_csrf': csrf})[0] == 303)
+        check('the printing profile is deleted', call('/configuration/profiles/' + pid + '/delete', {'_csrf': csrf})[0] == 303)
     elif cmd == 'vulncheck':
         s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
         check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h

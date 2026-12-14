@@ -426,7 +426,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.15.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.16.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
@@ -733,5 +733,33 @@ foreach ([[$web1, 'connected', 'PHP sessions are being lost after the cache chan
     $sup->execute([Util::uuid(), $tenant, $sys, 'ssh', $why, $who, $actor['id'], $actor['username'], $mins, 'agent.acme.example:8446', $state, $h(), $h(),
                    $ago($when), $ago($when . ' +10 seconds'), $ago($when . ' +40 seconds'), $connected, $endWhen ? $ago($endWhen) : ($state === 'expired' || $state === 'failed' ? $ago($when . ' +' . $mins . ' minutes') : null),
                    Util::sql($now->modify('-' . $when)->modify('+' . $mins . ' minutes')), $endBy, $in, $out, $detail]);
+}
+// Printers: driverless ones for the offices and an older laser in the post room, and what ws-dux-014 reported of them.
+$db->exec("DELETE FROM printers WHERE tenant_id = '$tenant'");
+$printer = function (string $name, string $desc, string $loc, string $uri, string $driver, array $where) use ($db, $tenant, $actor, $ago): void {
+    $id = Util::uuid();
+    $db->prepare('INSERT INTO printers (id, tenant_id, name, description, location, uri, driver, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        ->execute([$id, $tenant, $name, $desc, $loc, $uri, $driver, $actor['id'], $ago('12 days'), $ago('3 days')]);
+    foreach ($where as [$type, $target, $default]) {
+        $db->prepare('INSERT INTO printer_assignments (id, tenant_id, printer_id, target_type, target_id, is_default, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)')
+            ->execute([Util::uuid(), $tenant, $id, $type, $target, $default, $actor['id'], $ago('12 days')]);
+    }
+};
+$wsDux = (string) $db->query("SELECT id FROM systems WHERE tenant_id = '$tenant' AND hostname = 'ws-dux-014'")->fetchColumn();
+$printer('Reception', 'Reception, ground floor', 'Duxford', 'ipps://print-rec.acme.example/ipp/print', 'everywhere', [['tenant', null, 1]]);
+$printer('Duxford-Colour', 'Colour printer, first floor', 'Duxford', 'ipps://print-dux.acme.example/ipp/print', 'everywhere', [['group', $dux, 1]]);
+$printer('SOC-Mono', 'Security operations centre', 'Penryn', 'ipps://print-soc.acme.example/ipp/print', 'everywhere', [['group', $soc, 1]]);
+$printer('Post-Room', 'Post room laser', 'Duxford', 'socket://10.20.1.40:9100', 'drv:///sample.drv/laserjet.ppd', [['system', $wsDux, 0]]);
+$printer('Boardroom', 'Boardroom, awaiting its network point', 'Duxford', 'ipps://print-board.acme.example/ipp/print', 'everywhere', []);
+$rep = $db->query("SELECT id, result FROM reports WHERE system_id = '$wsDux' ORDER BY id DESC LIMIT 1")->fetch();
+if ($rep) {
+    $res = json_decode((string) $rep['result'], true);
+    $res['resources'] = array_values(array_filter($res['resources'] ?? [], fn($r) => ($r['kind'] ?? '') !== 'printer'));
+    array_push($res['resources'],
+        ['kind' => 'printer', 'id' => 'Duxford-Colour', 'outcome' => 'unchanged', 'detail' => 'ipps://print-dux.acme.example/ipp/print'],
+        ['kind' => 'printer', 'id' => 'Post-Room', 'outcome' => 'changed', 'detail' => 'added: socket://10.20.1.40:9100'],
+        ['kind' => 'printer', 'id' => 'Reception', 'outcome' => 'unchanged', 'detail' => 'ipps://print-rec.acme.example/ipp/print'],
+        ['kind' => 'printer', 'id' => '(default)', 'outcome' => 'changed', 'detail' => 'Duxford-Colour is the default printer']);
+    $db->prepare('UPDATE reports SET result = ? WHERE id = ?')->execute([json_encode($res), $rep['id']]);
 }
 echo "seeded\n";

@@ -14,7 +14,7 @@ $way = fn($d) => is_array($d) ? 'strictest first: ' . implode(', ', $d) : match 
 <h1 class="h3 mb-1">Settings catalogue</h1>
 <p class="lt-lede">Every setting LinTune can manage, described as data. The profile forms are built from it, and the signing service and each agent check every value against it before anything acts on it. Where two profiles of equal standing set the same setting, the stricter value applies.</p>
 <?php foreach ($domains as $domain => $settings): ?>
-<h2 class="h5 mt-4"><?= e(Configuration::DOMAINS[$domain] ?? $domain) ?></h2>
+<h2 class="h5 mt-4" id="<?= e($domain) ?>"><?= e(Configuration::DOMAINS[$domain] ?? $domain) ?></h2>
 <div class="table-responsive"><table class="table table-sm align-middle">
   <thead><tr><th scope="col">Setting</th><th scope="col">Values</th><th scope="col">Stricter</th><th scope="col">How</th></tr></thead>
   <tbody>

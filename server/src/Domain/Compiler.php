@@ -43,6 +43,7 @@ final class Compiler
         $config = [];
         $disks = [];
         $appcfg = [];
+        $printers = [];
         $refused = [];
         $seen = [];
         $compiled = [];
@@ -96,6 +97,11 @@ final class Compiler
                     $disks[$s['tenant_id']] ??= Disks::load($this->db, $s['tenant_id']);
                     array_push($resources, ...Disks::build($disks[$s['tenant_id']], $s, $groups,
                         isset($escrow[$s['tenant_slug']]) ? (string) $escrow[$s['tenant_slug']] : null));
+                }
+                // Print queues, for agents that keep them.
+                if (Printers::agentSupports($s['agent_version'])) {
+                    $printers[$s['tenant_id']] ??= Printers::load($this->db, $s['tenant_id']);
+                    array_push($resources, ...Printers::build($printers[$s['tenant_id']], $s['id'], $groups));
                 }
                 // Applications are configured by agents that understand it.
                 if (AppConfig::agentSupports($s['agent_version'])) {

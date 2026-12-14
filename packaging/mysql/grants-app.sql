@@ -271,3 +271,11 @@ GRANT SELECT, UPDATE ON lintune.support_sessions TO 'lintune_agent'@'localhost';
 -- The worker has the signing service sign each grant, and ends expired sessions.
 GRANT SELECT, UPDATE ON lintune.support_sessions TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;
+
+-- Added by migration 0014: print queues.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.printers TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.printer_assignments TO 'lintune_console'@'localhost';
+-- The worker compiles the queues into each system's manifest.
+GRANT SELECT ON lintune.printers TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.printer_assignments TO 'lintune_worker'@'localhost';
+FLUSH PRIVILEGES;
