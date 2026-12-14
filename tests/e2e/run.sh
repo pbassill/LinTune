@@ -682,6 +682,18 @@ expect "spent token is refused" "! LINTUNE_ROOT=$W/agent3 LINTUNE_TOKEN='$TOKEN'
 echo "$TOKEN" > $W/loose.token; chmod 0644 $W/loose.token
 expect "a token file readable by others is refused" "! LINTUNE_ROOT=$W/agent3 /usr/sbin/lintune-agent enrol -token-file $W/loose.token >/dev/null 2>&1"
 
+echo "== roles and standard tooling"
+unlimit; drive roles "$SID" "$W"
+OG=$(q "select id from system_groups where name='Office workstations'"); PG=$(q "select id from system_groups where name='Penetration testing workstations'")
+expect "the office role's applications are in the catalogue, the repository's one left out" "[ \"\$(q \"select count(*) from applications where package in ('libreoffice-writer','nextcloud-desktop','papers','ptyxis','remmina','clamav') or (kind='snap' and package in ('firefox','thunderbird'))\")\" = 8 ] && [ \"\$(q \"select count(*) from applications where package='element-desktop'\")\" = 0 ]"
+expect "and required for its group, in enforce mode" "[ \"\$(q \"select count(*) from app_assignments where target_id='$OG' and intent='required' and mode='enforce'\")\" = 31 ]"
+expect "the penetration testing group requires the office tooling and its own, the two from publishers' repositories left out" "[ \"\$(q \"select count(*) from app_assignments where target_id='$PG' and intent='required'\")\" = 68 ] && [ \"\$(q \"select count(*) from applications where package in ('element-desktop','metasploit-framework')\")\" = 0 ]"
+expect "the universe packages are admitted by name" "q \"select component_exceptions from tenants where slug='acme'\" | grep -q '\"nextcloud-desktop\"' && q \"select component_exceptions from tenants where slug='acme'\" | grep -q '\"masscan\"'"
+expect "the profile is made once and assigned to both groups" "[ \"\$(q \"select count(*) from config_profiles where name='Office desktop and applications'\")\" = 1 ] && [ \"\$(q \"select count(*) from config_assignments a join config_profiles p on p.id=a.profile_id where p.name='Office desktop and applications' and a.target_id in ('$OG','$PG')\")\" = 2 ]"
+expect "Cyber Essentials and Level 1 are assigned to the office group, in audit mode" "[ \"\$(q \"select group_concat(standard order by standard) from standard_assignments where target_id='$OG' and mode='audit'\")\" = 'ce,level1' ]"
+expect "allstaff and pentest may log in to their groups" "[ \"\$(q \"select count(*) from grants g join user_groups u on u.id=g.user_group_id where (u.name='allstaff' and g.system_group_id='$OG') or (u.name='pentest' and g.system_group_id='$PG')\")\" = 2 ]"
+expect "adoption is in the audit record" "[ \"\$(q \"select count(*) from audit_log where action='role.adopted'\")\" = 3 ]"
+
 echo "== console pages, retirement and the audit record"
 drive pages "$SID" "$W"
 drive retire "$SID" "$W"

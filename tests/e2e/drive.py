@@ -845,6 +845,24 @@ else:
         s, h, _ = call('/support'); sess = re.findall(r'/support-sessions/([0-9a-f-]{36})/end', call('/systems/' + sid + '/support')[1])
         check('the estate\'s sessions are listed', s == 200 and 'Opened in error' in h and len(sess) == 1)
         check('and the open one is ended in the console', call('/support-sessions/' + sess[0] + '/end', {'_csrf': csrf})[0] == 303)
+    elif cmd == 'roles':
+        s, h, _ = call('/roles')
+        check('the roles are listed', s == 200 and all(n in h for n in ('Office workstation', 'Penetration testing workstation', 'SOC workstation', 'Key issuing station', 'Cracking server')))
+        s, h, _ = call('/roles/office'); csrf = field(h, '_csrf')
+        check('a role shows what adopting it would do, item by item', s == 200 and 'nextcloud-desktop' in h and 'to add and assign' in h and 'waits for its repository' in h
+              and 'packages.element.io' in h and 'listed' in h and 'Office desktop and applications' in h)
+        s, h, _ = call('/roles/office/adopt', {'_csrf': csrf}); check('adopting needs a fresh second factor', s == 400 and 'authenticator code' in h)
+        s, h, _ = call('/roles/office/adopt', {'_csrf': csrf, 'code': fresh(st['secret'])})
+        check('the office role is adopted', s == 200 and 'The role has been adopted' in h and 'Made the system group Office workstations' in h
+              and 'Let allstaff log in to the group' in h and 'waits for its publisher' in h, h[:0])
+        s, h, _ = call('/roles/office')
+        check('afterwards only what waits for its repository is left', s == 200 and 'to add and assign' not in h and 'in place' in h and 'waits for its repository' in h)
+        s, h, _ = call('/roles/office/adopt', {'_csrf': csrf, 'code': fresh(st['secret'])})
+        check('adopting again makes nothing twice', s == 200 and 'Made the' not in h and 'Added' not in h)
+        s, h, _ = call('/roles/pentest/adopt', {'_csrf': csrf, 'code': fresh(st['secret'])})
+        check('the penetration testing role is adopted, on top of the office tooling', s == 200 and 'Made the system group Penetration testing workstations' in h
+              and 'Assigned the profile Office desktop and applications' in h and 'Made the profile' not in h)
+        s, h, _ = call('/roles'); check('the list shows the roles adopted', 'Adopted as' in h and 'Office workstations' in h)
     elif cmd == 'vulncheck':
         s, h, _ = call('/vulnerabilities'); csrf = field(h, '_csrf')
         check('the vulnerability page puts the flaw known to be exploited first', s == 200 and 'CVE-2099-0001' in h and 'CVE-2099-0002' in h
