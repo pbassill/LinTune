@@ -152,7 +152,7 @@ func TestRestartWhenDue(t *testing.T) {
 		return "", nil
 	}
 	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
-	a := &Applier{runner: run, now: func() time.Time { return now }, rebootCheck: func() bool { return true }}
+	a := &Applier{p: Paths{Root: t.TempDir()}, runner: run, now: func() time.Time { return now }, rebootCheck: func() bool { return true }}
 	server := &resources.PatchPolicy{RebootDays: 7, Class: "server"}
 	st := patchState{RebootSince: now.Add(-8 * 24 * time.Hour)}
 	if a.restartIfDue(&st, server, false) || len(calls) != 0 {

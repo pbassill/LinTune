@@ -43,6 +43,10 @@ UMask=0077
 # Reads the system's facts for inventory; writes only its own state.
 ReadWritePaths=/var/lib/lintune/fetcher /var/lib/lintune/spool /var/lib/lintune/status
 ReadOnlyPaths=/var/lib/lintune/results
+# The desktop companion's requests, and what the fetcher leaves for it, where
+# the companion is installed.
+ReadWritePaths=-/var/lib/lintune/companion-in
+ReadOnlyPaths=-/var/lib/lintune/companion
 
 [Install]
 WantedBy=multi-user.target

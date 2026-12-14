@@ -77,6 +77,22 @@ func main() {
 		if err := f.Once(); err != nil {
 			log.Fatal(err)
 		}
+	case "companion":
+		// The desktop companion's local service, as its own account.
+		if os.Geteuid() == 0 && p.Root == "" {
+			log.Fatal("the companion service must not run as root; it runs as the lintune-companion account")
+		}
+		fs := flag.NewFlagSet("companion", flag.ExitOnError)
+		sock := fs.String("socket", p.CompanionSocket(), "where to listen when systemd does not pass a socket")
+		idle := fs.Duration("idle", 0, "end after this long without a request (systemd starts it again on demand)")
+		_ = fs.Parse(os.Args[2:])
+		ln, err := agent.CompanionListener(*sock)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := agent.NewCompanion(p).Serve(ctx, ln, *idle); err != nil {
+			log.Fatal(err)
+		}
 	case "applier":
 		a, err := agent.NewApplier(p)
 		if err != nil {
@@ -123,7 +139,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: lintune-agent enrol|fetcher|applier|version")
+	fmt.Fprintln(os.Stderr, "usage: lintune-agent enrol|fetcher|applier|companion|version")
 	os.Exit(2)
 }
 

@@ -173,6 +173,17 @@ func status() int {
 			fmt.Printf("%-14s %s: %s (%s)\n", label, a.ID, strings.ReplaceAll(a.State, "_", " "), a.Detail)
 		}
 	}
+	var rs agent.RestartStatus
+	if b, err := os.ReadFile(p.RestartStatus()); err == nil && json.Unmarshal(b, &rs) == nil && rs.Needed {
+		line := "needed by " + rs.Due.UTC().Format("2006-01-02 15:04 UTC")
+		if rs.Chosen != nil {
+			line += ", chosen for " + rs.Chosen.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		if rs.Planned {
+			line += ", now scheduled"
+		}
+		fmt.Printf("Restart:       %s\n", line)
+	}
 	fmt.Printf("Agent:         %s\n", agent.Version)
 	return 0
 }

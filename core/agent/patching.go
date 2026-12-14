@@ -221,13 +221,16 @@ func rebootNeeded() bool {
 // restartIfDue restarts the machine once its restart debt is due: a server
 // in its window, a workstation at once if nobody is signed in and otherwise
 // after a quarter of an hour's warning. Before that a workstation's users are
-// told once a day that a restart is coming.
+// told once a day that a restart is coming, and the desktop companion lets a
+// person choose the moment, which is kept if it falls before the restart is
+// due. The state is published for the companion and the lintune command.
 func (a *Applier) restartIfDue(st *patchState, p *resources.PatchPolicy, open bool) bool {
 	needed := rebootNeeded
 	if a.rebootCheck != nil {
 		needed = a.rebootCheck
 	}
 	if !needed() {
+		a.publishRestart(RestartStatus{Class: p.Class})
 		if !st.RebootSince.IsZero() {
 			st.RebootSince, st.RebootPlan = time.Time{}, time.Time{}
 			return true
@@ -235,38 +238,62 @@ func (a *Applier) restartIfDue(st *patchState, p *resources.PatchPolicy, open bo
 		return false
 	}
 	now := a.now()
-	if st.RebootSince.IsZero() {
+	first := st.RebootSince.IsZero()
+	if first {
 		st.RebootSince = now
-		return true
 	}
 	due := st.RebootSince.Add(time.Duration(p.RebootDays) * 24 * time.Hour)
 	if p.RebootUrgent {
 		due = st.RebootSince
 	}
-	if !st.RebootPlan.IsZero() && now.Sub(st.RebootPlan) < 2*time.Hour {
-		return false
+	planned := !st.RebootPlan.IsZero() && now.Sub(st.RebootPlan) < 2*time.Hour
+	rs := RestartStatus{Needed: true, Since: st.RebootSince, Due: due, Urgent: p.RebootUrgent, Class: p.Class, Planned: planned}
+	// A choice counts only if it was made for this restart and falls before
+	// it is due; a server's restarts keep to its window.
+	var chosen *time.Time
+	if ch := a.readRestartChoice(); ch != nil && p.Class == "workstation" && !ch.ChosenAt.Before(st.RebootSince) && !ch.At.After(due) {
+		chosen = &ch.At
+		rs.Chosen = chosen
+	}
+	a.publishRestart(rs)
+	if first || planned {
+		return first
 	}
 	msg := "LinTune: security updates need a restart of this computer"
+	delay := "+5"
 	switch {
+	case chosen != nil && !now.Before(*chosen) && now.Before(due):
+		// The moment the person chose: they are expecting it.
+		delay, msg = "+1", "LinTune: restarting at the time you chose, to finish installing security updates"
 	case now.Before(due):
 		if p.Class == "workstation" && st.NoticeDay != now.UTC().Format("2006-01-02") {
 			st.NoticeDay = now.UTC().Format("2006-01-02")
-			_, _ = a.runner(msg+" by "+due.UTC().Format("2 January 15:04")+" UTC. Save your work and restart when you can.\n", "wall")
+			when := " by " + due.UTC().Format("2 January 15:04") + " UTC. Save your work and restart when you can."
+			if chosen != nil {
+				when = " at " + chosen.UTC().Format("2 January 15:04") + " UTC, the time chosen."
+			}
+			_, _ = a.runner(msg+when+"\n", "wall")
 			return true
 		}
 		return false
 	case p.Class == "server" && !open:
 		return false
+	default:
+		if p.Class == "workstation" && signedIn(a.runner) {
+			delay = "+15"
+		}
 	}
-	delay := "+5"
-	if p.Class == "workstation" && signedIn(a.runner) {
-		delay = "+15"
+	mins := strings.TrimPrefix(delay, "+") + " minutes"
+	if delay == "+1" {
+		mins = "a minute"
 	}
-	if _, err := a.runner("", "shutdown", "-r", delay, msg+": restarting in "+strings.TrimPrefix(delay, "+")+" minutes."); err != nil {
+	if _, err := a.runner("", "shutdown", "-r", delay, msg+": restarting in "+mins+"."); err != nil {
 		log.Printf("patching: could not schedule the restart: %v", err)
 		return false
 	}
 	st.RebootPlan = now
+	rs.Planned = true
+	a.publishRestart(rs)
 	log.Printf("patching: restart scheduled (%s minutes), due since %s", strings.TrimPrefix(delay, "+"), due.Format(time.RFC3339))
 	return true
 }
