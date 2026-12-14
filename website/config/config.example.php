@@ -1,9 +1,11 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Configuration for www.lintune.com. Install as /etc/lintune-website/config.php,
-// owned by root, group www-data, mode 0640. It holds the database password
-// and the secret, so it is kept outside the document root.
+// Configuration for www.lintune.com. Install as config/config.php in the
+// site's own directory (/var/www/sites/lintune.com/config/config.php), beside
+// public/ and never inside it, owned by root, group www-data, mode 0640. It
+// holds the database password and the secret; the site refuses to start if
+// it is under public/ or readable by everyone.
 
 return [
     'base_url' => 'https://www.lintune.com',
@@ -20,7 +22,8 @@ return [
         'from' => 'LinTune <hello@lintune.com>',
         'envelope' => 'bounces@lintune.com',
         // 'sendmail' hands messages to the local mail system. 'file:/path'
-        // writes them to a directory instead, for development.
+        // writes them to a directory instead, for development; use one within
+        // the site's directory, such as /var/www/sites/lintune.com/var/mail.
         'transport' => 'sendmail',
     ],
     // The controller of the mailing list, shown on the privacy page.

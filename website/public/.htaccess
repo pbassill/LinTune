@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Apache rules for www.lintune.com, kept with the site so that nothing it
+# needs lives outside its own directory. They take effect where the site's
+# directory allows overrides (AllowOverride All); apache/lintune.com.conf
+# carries the same rules for a server whose configuration you manage.
+
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+# Only the front controller runs; every other path that is not a file goes to it.
+FallbackResource /index.php
+<FilesMatch "\.(php|phtml|phar|inc)$">
+    Require all denied
+</FilesMatch>
+<Files "index.php">
+    Require all granted
+</Files>
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# Forms here are small.
+LimitRequestBody 16384
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # One name: lintune.com goes to www.lintune.com.
+    RewriteCond %{HTTP_HOST} ^lintune\.com$ [NC]
+    RewriteRule ^ https://www.lintune.com%{REQUEST_URI} [R=301,L]
+    # HTTPS only, whether the server or a proxy in front of it ends TLS.
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+    RewriteCond %{HTTP_HOST} ^www\.lintune\.com$ [NC]
+    RewriteRule ^ https://www.lintune.com%{REQUEST_URI} [R=301,L]
+</IfModule>
+
+# Pages set their own headers; these cover the styles, scripts, fonts and images.
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "no-referrer"
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header always set Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains" "expr=%{HTTPS} == 'on' || %{HTTP:X-Forwarded-Proto} == 'https'"
+    Header always unset X-Powered-By
+</IfModule>

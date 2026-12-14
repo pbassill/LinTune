@@ -27,18 +27,78 @@ final class Site
     private static ?array $config = null;
     private static ?PDO $db = null;
 
+    /** The site's own directory, which holds everything it needs. */
+    public static function root(): string
+    {
+        return dirname(__DIR__);
+    }
+
+    /**
+     * The configuration, from config/config.php in the site's own directory,
+     * beside the code and outside the document root. LINTUNE_SITE_CONFIG may
+     * name another file, for tests.
+     */
     public static function config(): array
     {
         if (self::$config === null) {
-            $path = getenv('LINTUNE_SITE_CONFIG') ?: '/etc/lintune-website/config.php';
-            $c = require $path;
+            $path = getenv('LINTUNE_SITE_CONFIG') ?: self::root() . '/config/config.php';
+            $real = realpath($path);
+            if ($real === false || !is_file($real) || !is_readable($real)) {
+                throw new \RuntimeException("the website configuration {$path} is missing or cannot be read");
+            }
+            // It holds the database password and the secret: never under the
+            // document root, and never readable or writable by everyone.
+            if (str_starts_with($real, self::root() . '/public/')) {
+                throw new \RuntimeException('the website configuration must not be under public/, where it could be served');
+            }
+            if ((fileperms($real) & 0o006) !== 0) {
+                throw new \RuntimeException("the website configuration {$real} is readable or writable by everyone: chmod 0640 it");
+            }
+            $c = require $real;
             if (!is_array($c) || !preg_match('/^[0-9a-f]{64}$/', (string) ($c['secret'] ?? ''))) {
                 throw new \RuntimeException('the website configuration is missing or has no 64-character hexadecimal secret');
             }
             $c['base_url'] = rtrim((string) $c['base_url'], '/');
             self::$config = $c;
+            self::contain(dirname($real), (string) ($c['mail']['transport'] ?? 'sendmail'));
         }
         return self::$config;
+    }
+
+    /**
+     * Confines PHP to the site's own directory, its configuration and, in
+     * development, the directory mail is written to, whatever the server's
+     * own settings, so that nothing outside them can be read or written.
+     */
+    private static function contain(string $configDir, string $transport): void
+    {
+        $dirs = [self::root(), $configDir];
+        if (str_starts_with($transport, 'file:') && ($m = realpath(substr($transport, 5))) !== false) {
+            $dirs[] = $m;
+        }
+        $dirs = array_values(array_unique(array_map(fn($d) => rtrim($d, '/') . '/', $dirs)));
+        // A directory within another adds nothing.
+        $dirs = array_values(array_filter($dirs, fn($d) => !array_filter($dirs, fn($o) => $o !== $d && str_starts_with($d, $o))));
+        $current = (string) ini_get('open_basedir');
+        if ($current === '') {
+            ini_set('open_basedir', implode(PATH_SEPARATOR, $dirs));
+        }
+    }
+
+    /**
+     * Deletes addresses never confirmed within seven days, and request
+     * counts older than a day. It runs as part of every request to join, so
+     * the site needs no timer of its own; bin/prune.php runs it from cron.
+     */
+    public static function prune(): array
+    {
+        $db = self::db();
+        $st = $db->prepare("DELETE FROM subscribers WHERE state = 'pending' AND token_at < ?");
+        $st->execute([gmdate('Y-m-d H:i:s', time() - self::CONFIRM_DAYS * 86400)]);
+        $pending = $st->rowCount();
+        $st = $db->prepare('DELETE FROM rate_events WHERE at < ?');
+        $st->execute([gmdate('Y-m-d H:i:s', time() - 86400)]);
+        return [$pending, $st->rowCount()];
     }
 
     public static function db(): PDO
@@ -86,6 +146,11 @@ final class Site
         header('Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()');
         header('Cross-Origin-Opener-Policy: same-origin');
         header('Cache-Control: no-store');
+        header_remove('X-Powered-By');
+        // On HTTPS, whether the site terminates it or a proxy in front does.
+        if (($_SERVER['HTTPS'] ?? '') === 'on' || str_starts_with(self::config()['base_url'], 'https://')) {
+            header('Strict-Transport-Security: max-age=63072000; includeSubDomains');
+        }
     }
 
     public static function render(string $template, array $vars = [], int $status = 200): void
