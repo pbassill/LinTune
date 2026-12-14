@@ -76,7 +76,7 @@ Point the web server's document root for `www.lintune.com` at `/var/www/sites/li
 - `lintune.com` goes to `www.lintune.com`, and HTTP to HTTPS, including behind a proxy that ends TLS;
 - the security headers are set for static files.
 
-Apache reads `.htaccess` where the site's directory allows overrides (`AllowOverride All`), with `mod_rewrite` and `mod_headers` enabled. Where you manage the Apache configuration yourself, `apache/lintune.com.conf` carries the same rules as a virtual host instead, along with TLS settings. Its PHP limits apply only under mod_php: PHP-FPM has no `php_admin_value`, and Apache refuses to start with it, so they sit inside `<IfModule php_module>`. The site enforces what matters of them itself either way.
+Apache reads `.htaccess` where the site's directory allows overrides (`AllowOverride All`), with `mod_rewrite` and `mod_headers` enabled. Where you manage the Apache configuration yourself, `apache/lintune.com.conf` carries the same rules as a virtual host instead, along with TLS settings. Under PHP-FPM it hands `index.php` to PHP's socket, `/run/php/php-fpm.sock` on Ubuntu, which needs `a2enmod proxy_fcgi setenvif`; without that handler Apache sends the script's source as text. Its PHP limits apply only under mod_php: PHP-FPM has no `php_admin_value`, and Apache refuses to start with it, so they sit inside `<IfModule php_module>`. The site enforces what matters of them itself either way.
 
 Pending addresses and old request counts are deleted whenever someone asks to join. To have them deleted on quiet days too, add `bin/prune.php` to the web server account's crontab, which is kept in `/var/spool/cron` and not in `/etc`:
 
