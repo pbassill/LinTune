@@ -18,7 +18,7 @@
 # Requires: apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring
 #           mysql-server valkey-server golang-go apt-utils gnupg python3-yaml
 #           jq curl openssl git openssh-client openssh-server sudo libpam-u2f libpam-pwquality cryptsetup-bin
-#           python3-cryptography perl
+#           python3-cryptography perl cups
 # Usage:    sudo tests/e2e/run.sh
 
 set -euo pipefail
@@ -693,6 +693,32 @@ expect "the profile is made once and assigned to both groups" "[ \"\$(q \"select
 expect "Cyber Essentials and Level 1 are assigned to the office group, in audit mode" "[ \"\$(q \"select group_concat(standard order by standard) from standard_assignments where target_id='$OG' and mode='audit'\")\" = 'ce,level1' ]"
 expect "allstaff and pentest may log in to their groups" "[ \"\$(q \"select count(*) from grants g join user_groups u on u.id=g.user_group_id where (u.name='allstaff' and g.system_group_id='$OG') or (u.name='pentest' and g.system_group_id='$PG')\")\" = 2 ]"
 expect "adoption is in the audit record" "[ \"\$(q \"select count(*) from audit_log where action='role.adopted'\")\" = 3 ]"
+
+echo "== printers, and the printing and sync client settings"
+pgrep -x cupsd >/dev/null || systemctl start cups 2>/dev/null || /usr/sbin/cupsd
+for p in Home-Inkjet Reception Boardroom; do lpadmin -x $p 2>/dev/null || true; done
+# A printer added by hand, and the sync client's desktop file as its package would install it.
+lpadmin -p Home-Inkjet -v socket://127.0.0.1:9101
+NCD=/usr/share/applications/com.nextcloud.desktopclient.nextcloud.desktop
+[ -e $NCD ] && NCD_KEEP=1 || { printf '[Desktop Entry]\nType=Application\nName=Nextcloud Desktop\nExec=nextcloud %%u\n' > $NCD; chmod 0644 $NCD; }
+rm -f /etc/cups/cups-browsed.conf.e2e-was; [ -e /etc/cups/cups-browsed.conf ] && cp -p /etc/cups/cups-browsed.conf /etc/cups/cups-browsed.conf.e2e-was
+unlimit; drive printers "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "the reception queue is made, with its address, description and location, and shared with no one" "lpstat -v Reception | grep -q 'socket://127.0.0.1:9100' && lpstat -l -p Reception | grep -q 'Description: Reception desk' && lpstat -l -p Reception | grep -q 'Location: Duxford' && lpoptions -p Reception | grep -q 'printer-is-shared=false'"
+expect "and it is the default printer" "lpstat -d | grep -qx 'system default destination: Reception'"
+expect "the driverless printer CUPS could not reach leaves no half-made queue" "! lpstat -v Boardroom 2>/dev/null | grep -q device"
+expect "the printer added by hand is left alone" "lpstat -v Home-Inkjet | grep -q 'socket://127.0.0.1:9101'"
+expect "the agent reports the queue added and the refusal" "[ \"\$(q \"select count(*) from reports r, json_table(r.result, '\$.resources[*]' columns (kind varchar(32) path '\$.kind', rid varchar(64) path '\$.id', outcome varchar(16) path '\$.outcome', detail varchar(400) path '\$.detail')) j where r.system_id='$SID' and j.kind='printer' and ((j.rid='Reception' and j.outcome='changed' and j.detail like 'added: socket%') or (j.rid='Boardroom' and j.outcome='failed' and j.detail like 'CUPS refused the queue%'))\")\" = 2 ]"
+expect "printers found on the network are not added" "grep -qx 'CreateIPPPrinterQueues No' /etc/cups/cups-browsed.conf && grep -qx 'BrowseRemoteProtocols none' /etc/cups/cups-browsed.conf"
+expect "the sync client starts at login, told where the organisation's Nextcloud is" "grep -qx 'Exec=nextcloud --overrideserverurl https://cloud.e2e.internal' /etc/xdg/autostart/lintune-com.nextcloud.desktopclient.nextcloud.desktop"
+unlimit; drive printerscheck "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "a printer moved is moved on the system" "lpstat -l -p Reception | grep -q 'Location: Penryn'"
+unlimit; drive printersgone "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+expect "printers deleted, LinTune's queue goes and the one added by hand stays" "! lpstat -v Reception 2>/dev/null | grep -q device && lpstat -v Home-Inkjet | grep -q device"
+expect "withdrawn, cups-browsed's configuration is as it was and the sync client no longer starts at login" "{ [ -e /etc/cups/cups-browsed.conf.e2e-was ] && cmp -s /etc/cups/cups-browsed.conf /etc/cups/cups-browsed.conf.e2e-was || [ ! -e /etc/cups/cups-browsed.conf ]; } && [ ! -e /etc/xdg/autostart/lintune-com.nextcloud.desktopclient.nextcloud.desktop ]"
+lpadmin -x Home-Inkjet 2>/dev/null || true; rm -f /etc/cups/cups-browsed.conf.e2e-was; [ -n "${NCD_KEEP:-}" ] || rm -f $NCD
 
 echo "== console pages, retirement and the audit record"
 drive pages "$SID" "$W"
