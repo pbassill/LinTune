@@ -8,7 +8,7 @@ The design is set out in full in the [LinTune Design Specification, version 0.9]
 
 ## What it does today
 
-Version 0.13.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, applications, daily patching and vulnerability management, operating system configuration, standard configurations for Cyber Essentials and two levels of hardening, managed disk encryption with recovery keys in escrow, application configuration with variables and secrets, and remote support at the command line through a relay. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
+Version 0.14.0 covers the specification's foundations, the adoption and operation of an estate, its identity phase with security keys throughout, applications, daily patching and vulnerability management, operating system configuration, standard configurations for Cyber Essentials and two levels of hardening, managed disk encryption with recovery keys in escrow, application configuration with variables and secrets, remote support at the command line through a relay, and desktop settings with typed policy for the browsers, mail client and office suite. [docs/STATUS.md](docs/STATUS.md) gives the detail and the limits.
 
 **Building and enrolling systems.** A zero-touch build turns a bare machine into an enrolled one with an Ubuntu autoinstall file; `lintune-bootstrap` enrols an installed one with a single command, after checking the server against the root key named in its token. Systems carry an inventory, labels, an asset record and group memberships, and existing systems can be adopted in observe mode, with a discovery report of what would change.
 
@@ -39,6 +39,15 @@ Version 0.13.0 covers the specification's foundations, the adoption and operatio
 **Disk encryption.** LinTune manages LUKS2 volumes. It keeps a recovery key for each in escrow, sealed so that the server cannot read it, replaces it after it has been read with a second administrator's approval, and proves it still works without using it. It binds volumes to the TPM where policy asks, withdraws that from a machine out of contact too long, and reports every key slot it did not make and every filesystem left unencrypted.
 
 **Application configuration.** A profile sets the configuration of one application: keys in its INI, JSON, YAML, TOML or XML file, leaving the rest of the file as it was; whole files; and files from logic-less templates that take their values from variables, the system's facts and secrets. Secrets are sealed as they are entered and sealed again for each system, so that nothing on the server can read one. Which files each application allows, how a change is checked and how the application takes it up are fixed in definitions built into LinTune, never in a profile. A change the application's own check refuses is put back.
+
+**Desktops, browsers and documents.** Typed settings shape the desktop: the dock, wallpaper, fonts, keyboard layouts, power, default applications, applications that start at login, and the login screen. Security settings are always locked; preferences are where each desktop starts, or are locked too, as you choose.
+
+The same catalogue governs where most hostile content arrives:
+- **Browsers.** Firefox, Chromium and Chrome get one home page, approved extensions only, secure DNS and no browser password store.
+- **Mail.** Thunderbird loads no remote content.
+- **Documents.** LibreOffice runs no macros and fetches no links unasked.
+
+Each is written to the application's own system-wide policy, which nobody can change from within the application, and is in place before the application is first installed.
 
 **Remote support.** No managed system listens on the network for support. An administrator opens a session for a system, with a reason and a time limit; the system connects out to LinTune's relay, and a sysadmin connects to it from the other side with a code shown once. What passes is the sysadmin's own SSH connection, made with their security key and encrypted from end to end; the relay holds nothing that could open a session and cannot read what passes. Every session is recorded.
 
@@ -82,8 +91,10 @@ The screenshots show invented demonstration data.
 | One system's volumes, key slots and who made each, its recovery key, and what the agent did | A profile for PHP: a key in php.ini, and a template with a variable, a fact and a secret |
 | ![Variables and secrets](docs/images/console-variables.png) | ![A system's application configuration](docs/images/console-system-apps.png) |
 | Variables for every system, a group or one system, and secrets that are never shown again | One system's applications: each item, where it comes from, and what the agent found |
-| ![Remote support](docs/images/console-system-support.png) | |
-| Remote support for one system: opening a session, and the record of every session | |
+| ![Remote support](docs/images/console-system-support.png) | ![A workstation profile](docs/images/console-workstation-profile.png) |
+| Remote support for one system: opening a session, and the record of every session | A profile for the workstations' desktop, browsers, Thunderbird and LibreOffice |
+| ![A workstation's configuration](docs/images/console-workstation-configuration.png) | |
+| What one workstation reports: each typed setting, where it comes from and its state | |
 | ![Applications in the portal](docs/images/portal-applications.png) | |
 | Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |

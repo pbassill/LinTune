@@ -90,7 +90,7 @@ final class Compiler
                 }
                 if (Configuration::agentSupports($s['agent_version'])) {
                     $config[$s['tenant_id']] ??= Configuration::load($this->db, $s['tenant_id']);
-                    array_push($resources, ...Configuration::build($config[$s['tenant_id']], $s['id'], $groups, $s['class']));
+                    array_push($resources, ...Configuration::build($config[$s['tenant_id']], $s['id'], $groups, $s['class'], $s['agent_version']));
                 }
                 if (Disks::agentSupports($s['agent_version'])) {
                     $disks[$s['tenant_id']] ??= Disks::load($this->db, $s['tenant_id']);

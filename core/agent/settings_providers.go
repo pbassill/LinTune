@@ -46,6 +46,10 @@ type fileSpec struct {
 	// Distro: a whole file the distribution ships, kept and put back when
 	// LinTune no longer manages it.
 	Distro bool
+	// Track: a file whose format has no room for LinTune's header, such as
+	// JSON or XML. LinTune keeps a digest of what it wrote, and removes the
+	// file only while it is still as LinTune wrote it.
+	Track bool
 }
 
 // provider puts one kind of setting into effect and reads it back.
@@ -834,69 +838,6 @@ var providers = map[string]provider{
 			return string(data), err == nil
 		},
 	},
-	"dconf": {
-		applicable: func(e *cfgEngine, it item) (bool, string) {
-			if !e.has("/usr/bin/dconf") {
-				return false, "no desktop (dconf is not installed)"
-			}
-			return true, ""
-		},
-		files: func(e *cfgEngine, enforce []item) []fileSpec {
-			db, locks, profile := "/etc/dconf/db/local.d/60-lintune", "/etc/dconf/db/local.d/locks/60-lintune", "/etc/dconf/profile/user"
-			if len(enforce) == 0 || !e.has("/usr/bin/dconf") {
-				return []fileSpec{{Path: db}, {Path: locks}}
-			}
-			sections := map[string][]string{}
-			var order, lockKeys []string
-			for _, it := range sortItems(enforce) {
-				for _, k := range it.def.Keys {
-					sec, key := filepath.Dir(k), filepath.Base(k)
-					if _, ok := sections[sec]; !ok {
-						order = append(order, sec)
-					}
-					sections[sec] = append(sections[sec], key+"="+dconfText(it))
-					lockKeys = append(lockKeys, "/"+k)
-				}
-			}
-			var b strings.Builder
-			b.WriteString(managedHeader)
-			for _, sec := range order {
-				b.WriteString("[" + sec + "]\n" + strings.Join(sections[sec], "\n") + "\n")
-			}
-			specs := []fileSpec{{Path: db, Content: []byte(b.String()), Mode: 0o644},
-				{Path: locks, Content: []byte(managedHeader + strings.Join(lockKeys, "\n") + "\n"), Mode: 0o644}}
-			// The system database is read only if the profile names it.
-			if data, err := os.ReadFile(e.path(profile)); err != nil || !strings.Contains(string(data), "system-db:local") {
-				specs = append(specs, fileSpec{Path: profile, Content: []byte("user-db:user\nsystem-db:local\n"), Mode: 0o644, Distro: true})
-			}
-			return specs
-		},
-		activate: func(e *cfgEngine, enforce []item) error {
-			if !e.live() || !e.has("/usr/bin/dconf") {
-				return nil
-			}
-			_, err := e.run("dconf", "update")
-			return err
-		},
-		current: func(e *cfgEngine, it item) (string, bool) {
-			data, err := os.ReadFile(e.path("/etc/dconf/db/local.d/60-lintune"))
-			if err != nil {
-				return "", false
-			}
-			want := dconfText(it)
-			key := filepath.Base(it.def.Keys[0])
-			for _, l := range strings.Split(string(data), "\n") {
-				if k, v, ok := strings.Cut(l, "="); ok && k == key {
-					if v == want {
-						return it.text(), true
-					}
-					return v, true
-				}
-			}
-			return "", false
-		},
-		desired: func(it item) string { return it.text() },
-	},
 	"check": {
 		current: func(e *cfgEngine, it item) (string, bool) {
 			switch it.def.Key {
@@ -962,24 +903,6 @@ func sshText(it item) string {
 		if m, ok := it.def.Map[it.text()]; ok {
 			return m
 		}
-	}
-	return it.text()
-}
-
-func dconfText(it item) string {
-	switch it.def.Type {
-	case "bool":
-		b := it.boolean()
-		if it.def.Invert {
-			b = !b
-		}
-		return fmt.Sprint(b)
-	case "int":
-		if it.def.DconfType != "" {
-			return it.def.DconfType + " " + it.text()
-		}
-	case "string", "enum":
-		return "'" + strings.ReplaceAll(it.text(), "'", "") + "'"
 	}
 	return it.text()
 }

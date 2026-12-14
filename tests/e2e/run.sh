@@ -54,6 +54,8 @@ for f in su sudo login gdm-password polkit-1 passwd; do [ -f /etc/pam.d/$f ] && 
 # Software a previous run installed, and the repositories LinTune configured.
 for p in e2e-hello e2e-goodbye e2e-audit e2e-extra; do apt-mark unhold $p >/dev/null 2>&1 || true; dpkg --purge $p >/dev/null 2>&1 || true; done
 rm -f /etc/apt/sources.list.d/lintune-*.sources /etc/apt/keyrings/lintune-*.gpg /etc/apt/preferences.d/lintune-*.pref
+# Policies a previous run left for the browsers, the mail client and the office suite.
+rm -rf /etc/firefox /etc/chromium-browser /etc/opt/chrome /etc/thunderbird /etc/libreoffice/registry/lintune.xcd /etc/xdg/mimeapps.list /usr/local/share/ca-certificates/e2e-root.crt
 mkdir -p "$W"; chmod 755 "$W"
 
 echo "== build packages"
@@ -534,6 +536,28 @@ expect "a snippet apache2ctl refuses is put back, and reported" "grep -qx 'Serve
 unlimit; drive appcfgcheck "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once; F
 expect "withdrawn profiles leave nothing behind, and php.ini is as it was" "[ ! -e /etc/apache2/conf-enabled/lintune-e2e.conf ] && [ ! -e /etc/php/$PHPV/apache2/conf.d/99-lintune-sessions.ini ] && cmp -s /etc/php/$PHPV/cli/php.ini $W/php.ini.orig"
+
+echo "== desktop settings, and typed policy for the browsers, mail client and office suite"
+# A policies file written by hand before LinTune, and the organisation's own certificate authority.
+install -d -m 0755 /etc/firefox/policies; printf '{"policies": {"DisableAppUpdate": true}}\n' > /etc/firefox/policies/policies.json
+printf -- '-----BEGIN CERTIFICATE-----\nMIIBe2e\n-----END CERTIFICATE-----\n' > /usr/local/share/ca-certificates/e2e-root.crt
+unlimit; drive typed "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F; worker
+FFP=/etc/firefox/policies/policies.json
+expect "Firefox's policies are written, the hand-written file kept aside" "jq -e '.policies.Homepage.URL == \"https://intranet.e2e.internal/\" and .policies.ExtensionSettings[\"*\"].installation_mode == \"blocked\" and .policies.ExtensionSettings[\"passwords@nextcloud\"].installation_mode == \"force_installed\" and (.policies | has(\"DisableAppUpdate\") | not)' $FFP >/dev/null"
+expect "with the organisation's authority beside them, all readable by the people who run Firefox" "cmp -s /usr/local/share/ca-certificates/e2e-root.crt /etc/firefox/policies/certificates/e2e-root.crt && jq -e '.policies.Certificates.Install == [\"/etc/firefox/policies/certificates/e2e-root.crt\"]' $FFP >/dev/null && [ \"\$(stat -c %a /etc/firefox/policies/certificates /etc/chromium-browser /etc/chromium-browser/policies/managed /etc/thunderbird/policies $FFP | tr '\\n' ' ')\" = '755 755 755 755 644 ' ]"
+expect "Chromium and Chrome get the same policies, in their own form" "jq -e '.ExtensionInstallBlocklist == [\"*\"] and .HomepageLocation == \"https://intranet.e2e.internal/\" and .DnsOverHttpsMode == \"off\"' /etc/chromium-browser/policies/managed/00-lintune.json >/dev/null && cmp -s /etc/chromium-browser/policies/managed/00-lintune.json /etc/opt/chrome/policies/managed/00-lintune.json"
+expect "Thunderbird blocks remote content, and people cannot change it" "jq -e '.policies.Preferences[\"mailnews.message_display.disable_remote_image\"] == {\"Value\": true, \"Status\": \"locked\"}' /etc/thunderbird/policies/policies.json >/dev/null"
+expect "LibreOffice's layer is well formed, with macros off and every value final" "python3 -I -c 'import sys, xml.dom.minidom as m; m.parse(sys.argv[1])' /etc/libreoffice/registry/lintune.xcd && grep -q '<prop oor:name=\"DisableMacrosExecution\" oor:type=\"xs:boolean\" oor:finalized=\"true\"><value>true</value>' /etc/libreoffice/registry/lintune.xcd && ! grep -q 'finalized=\"false\"' /etc/libreoffice/registry/lintune.xcd"
+expect "the default applications are set" "grep -qx 'application/pdf=org.gnome.Papers.desktop;' /etc/xdg/mimeapps.list"
+expect "the agent reports every typed setting in force, none failed" "[ \"\$(q \"select concat(count(*), ':', sum(state in ('compliant','changed'))) from system_settings where system_id='$SID' and (setting_id like 'browser.%' or setting_id like 'mail.%' or setting_id like 'office.%' or setting_id = 'desktop.default_apps')\")\" = 10:10 ]"
+# A change made within an application's policy is found and put right.
+printf '{"policies": {}}\n' > /etc/thunderbird/policies/policies.json; sleep 31; /usr/sbin/lintune-agent applier-once
+expect "a policy changed by hand is put right" "grep -q disable_remote_image /etc/thunderbird/policies/policies.json"
+F; worker
+unlimit; drive typedcheck "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "withdrawn, LinTune's policies go and the hand-written file comes back" "[ ! -e /etc/chromium-browser/policies/managed/00-lintune.json ] && [ ! -e /etc/opt/chrome/policies/managed/00-lintune.json ] && [ ! -e /etc/thunderbird/policies/policies.json ] && [ ! -e /etc/libreoffice/registry/lintune.xcd ] && [ ! -e /etc/xdg/mimeapps.list ] && [ ! -e /etc/firefox/policies/certificates/e2e-root.crt ] && jq -e '.policies.DisableAppUpdate == true' $FFP >/dev/null"
 
 echo "== remote support through the relay"
 dpkg -i "$W"/dist/lintune-relay_*.deb >/dev/null

@@ -298,8 +298,24 @@ func (e *cfgEngine) render(spec fileSpec) (content []byte, keep bool, err error)
 		out = append(out, spec.Content...)
 		return append(out, []byte(lintuneEnd+"\n")...), true, nil
 	case spec.Content == nil && spec.Distro:
+		if _, err := os.Stat(e.original(spec.Path) + ".absent"); err == nil {
+			// There was no such file before LinTune wrote one.
+			if curErr != nil || (spec.Track && e.tracked(spec.Path) != digest(cur)) || (!spec.Track && !bytes.HasPrefix(cur, []byte(managedHeader))) {
+				_ = os.Remove(e.original(spec.Path) + ".absent")
+			}
+			return nil, false, nil
+		}
 		if orig, err := os.ReadFile(e.original(spec.Path)); err == nil {
+			if spec.Track {
+				if e.tracked(spec.Path) != digest(cur) {
+					return cur, curErr == nil, nil // changed by someone else since: left as it is
+				}
+				e.untrack(spec.Path)
+			}
 			return orig, true, nil
+		}
+		if spec.Track {
+			return nil, false, nil // removed if it is still as LinTune wrote it
 		}
 		return cur, curErr == nil, nil
 	case spec.Content == nil:
@@ -341,20 +357,43 @@ func (e *cfgEngine) write(spec fileSpec) (bool, backup, error) {
 	if !keep {
 		// Only a file LinTune wrote is ever removed: one that another tool
 		// put at the same path is left alone.
-		if !b.Existed || !bytes.HasPrefix(b.Content, []byte(managedHeader)) {
+		ours := bytes.HasPrefix(b.Content, []byte(managedHeader))
+		if spec.Track {
+			ours = e.tracked(spec.Path) == digest(b.Content)
+			if !b.Existed || !ours {
+				e.untrack(spec.Path)
+			}
+		}
+		if !b.Existed || !ours {
 			return false, b, nil
 		}
+		if spec.Track {
+			e.untrack(spec.Path)
+		}
+		_ = os.Remove(e.original(spec.Path) + ".absent")
 		return true, b, os.Remove(full)
 	}
 	if b.Existed && bytes.Equal(b.Content, want) {
+		if spec.Track && spec.Content != nil && e.tracked(spec.Path) == "" {
+			e.track(spec.Path, want)
+		}
 		return false, b, nil
 	}
 	// A distribution's own file is kept, the first time LinTune takes it
 	// over, so that it can be put back.
 	if spec.Distro && spec.Content != nil && b.Existed {
-		if _, err := os.Stat(e.original(spec.Path)); os.IsNotExist(err) && !strings.HasPrefix(string(b.Content), managedHeader) {
+		mine := strings.HasPrefix(string(b.Content), managedHeader) || (spec.Track && e.tracked(spec.Path) == digest(b.Content))
+		_, absent := os.Stat(e.original(spec.Path) + ".absent")
+		if _, err := os.Stat(e.original(spec.Path)); os.IsNotExist(err) && !mine && absent != nil {
 			_ = os.MkdirAll(e.origDir, 0o700)
 			_ = os.WriteFile(e.original(spec.Path), b.Content, 0o600)
+		}
+	}
+	if spec.Distro && spec.Content != nil && !b.Existed {
+		// Nothing to put back but the file's absence.
+		if _, err := os.Stat(e.original(spec.Path)); os.IsNotExist(err) {
+			_ = os.MkdirAll(e.origDir, 0o700)
+			_ = os.WriteFile(e.original(spec.Path)+".absent", nil, 0o600)
 		}
 	}
 	mode := spec.Mode
@@ -364,7 +403,7 @@ func (e *cfgEngine) write(spec fileSpec) (bool, backup, error) {
 			mode = 0o644
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+	if err := mkdirReadable(filepath.Dir(full)); err != nil {
 		return false, b, err
 	}
 	tmp := full + ".lintune-new"
@@ -372,7 +411,59 @@ func (e *cfgEngine) write(spec fileSpec) (bool, backup, error) {
 		return false, b, err
 	}
 	_ = os.Chmod(tmp, mode)
-	return true, b, os.Rename(tmp, full)
+	if err := os.Rename(tmp, full); err != nil {
+		return false, b, err
+	}
+	if spec.Track && spec.Content != nil {
+		e.track(spec.Path, want)
+	}
+	return true, b, nil
+}
+
+// mkdirReadable makes the folders a file needs, readable by everyone as
+// configuration folders are: the applier's umask would otherwise leave them
+// closed to the people whose applications read them.
+func mkdirReadable(dir string) error {
+	var made []string
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); err == nil || d == filepath.Dir(d) {
+			break
+		}
+		made = append(made, d)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for _, d := range made {
+		if err := os.Chmod(d, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// tracked is the digest of what LinTune last wrote to a file it tracks.
+func (e *cfgEngine) tracked(p string) string {
+	data, _ := os.ReadFile(trackFile(e.origDir, p))
+	return strings.TrimSpace(string(data))
+}
+
+func (e *cfgEngine) track(p string, content []byte) {
+	_ = os.MkdirAll(e.origDir, 0o700)
+	_ = os.WriteFile(trackFile(e.origDir, p), []byte(digest(content)+"\n"), 0o600)
+}
+
+func (e *cfgEngine) untrack(p string) { _ = os.Remove(trackFile(e.origDir, p)) }
+
+func trackFile(dir, p string) string {
+	return filepath.Join(dir, strings.ReplaceAll(strings.TrimPrefix(p, "/"), "/", "_")+".lintune-written")
+}
+
+// typedOwner says whether typed settings manage a file at present, so that
+// application configuration leaves it to them.
+func typedOwner(applierDir, p string) bool {
+	_, err := os.Stat(trackFile(filepath.Join(applierDir, "originals"), p))
+	return err == nil
 }
 
 // group is the settings one provider handles.

@@ -2047,6 +2047,730 @@
    "check_only": true,
    "stricter": "true",
    "default": true
+  },
+  {
+   "id": "browser.home_page",
+   "domain": "browser",
+   "title": "Home page",
+   "description": "The page every browser opens at start and on its home button, for Firefox, Chromium and Google Chrome. People cannot change it.",
+   "type": "string",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^https://[A-Za-z0-9.-]{1,120}(:[0-9]{1,5})?(/[A-Za-z0-9._%/?=&:@+,#-]{0,200})?$",
+   "stricter": "none",
+   "default": "https://www.example.org/",
+   "since": "0.14.0"
+  },
+  {
+   "id": "browser.password_manager",
+   "domain": "browser",
+   "title": "The browser's own password manager",
+   "description": "Whether Firefox, Chromium and Chrome offer to save and fill passwords. Where the organisation's password manager is used, turning this off keeps passwords in one place, protected by its second factor.",
+   "type": "bool",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "false",
+   "default": false,
+   "since": "0.14.0"
+  },
+  {
+   "id": "browser.telemetry",
+   "domain": "browser",
+   "title": "Send usage data to the browser's maker",
+   "description": "Telemetry, studies and usage reports from Firefox, Chromium and Chrome.",
+   "type": "bool",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "false",
+   "default": false,
+   "since": "0.14.0"
+  },
+  {
+   "id": "browser.secure_dns",
+   "domain": "browser",
+   "title": "Secure DNS",
+   "description": "Name lookups from the browser over HTTPS to the resolver given, with no fall back to ordinary lookups; or off, so the browser uses the system's resolver, which LinTune's name resolution settings govern. Give the resolver's DNS over HTTPS address, or the word off.",
+   "type": "string",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^(off|https://[A-Za-z0-9.-]{1,120}(:[0-9]{1,5})?(/[A-Za-z0-9._%/?=&{}-]{0,200})?)$",
+   "stricter": "none",
+   "default": "off",
+   "since": "0.14.0"
+  },
+  {
+   "id": "browser.certificates",
+   "domain": "browser",
+   "title": "Certificate authorities Firefox trusts",
+   "description": "Certificates from /usr/local/share/ca-certificates that Firefox trusts as authorities, by file name, for sites signed by the organisation's own authority. Chromium and Chrome on Linux keep their own store and are not covered.",
+   "type": "list",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\\.crt$",
+   "max_items": 20,
+   "stricter": "none",
+   "default": [],
+   "since": "0.14.0"
+  },
+  {
+   "id": "browser.block_other_extensions",
+   "domain": "browser",
+   "title": "Allow only the extensions listed",
+   "description": "Firefox, Chromium and Chrome refuse every extension not listed below as allowed or required.",
+   "type": "bool",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "true",
+   "default": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "browser.firefox_extensions_allowed",
+   "domain": "browser",
+   "title": "Firefox extensions people may add",
+   "description": "Extension identifiers, such as uBlock0@raymondhill.net.",
+   "type": "list",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^(\\{[0-9A-Fa-f-]{36}\\}|[A-Za-z0-9._+-]{1,80}@[A-Za-z0-9._-]{1,80})$",
+   "max_items": 50,
+   "stricter": "none",
+   "default": [],
+   "since": "0.14.0"
+  },
+  {
+   "id": "browser.firefox_extensions_required",
+   "domain": "browser",
+   "title": "Firefox extensions always installed",
+   "description": "An extension identifier, a space, and the address of its installation file, such as passwords@nextcloud https://addons.mozilla.org/firefox/downloads/latest/nextcloud-passwords/latest.xpi. People cannot remove them.",
+   "type": "list",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^(\\{[0-9A-Fa-f-]{36}\\}|[A-Za-z0-9._+-]{1,80}@[A-Za-z0-9._-]{1,80}) https://[A-Za-z0-9.-]{1,120}/[A-Za-z0-9._%/?=&:@+-]{1,200}$",
+   "max_items": 20,
+   "stricter": "none",
+   "default": [],
+   "since": "0.14.0"
+  },
+  {
+   "id": "browser.chromium_extensions_allowed",
+   "domain": "browser",
+   "title": "Chromium and Chrome extensions people may add",
+   "description": "Extension identifiers from the Chrome Web Store: 32 letters from a to p.",
+   "type": "list",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^[a-p]{32}$",
+   "max_items": 50,
+   "stricter": "none",
+   "default": [],
+   "since": "0.14.0"
+  },
+  {
+   "id": "browser.chromium_extensions_required",
+   "domain": "browser",
+   "title": "Chromium and Chrome extensions always installed",
+   "description": "Extension identifiers from the Chrome Web Store, installed from it and kept up to date. People cannot remove them.",
+   "type": "list",
+   "provider": "browser",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^[a-p]{32}$",
+   "max_items": 20,
+   "stricter": "none",
+   "default": [],
+   "since": "0.14.0"
+  },
+  {
+   "id": "mail.remote_content",
+   "domain": "mail",
+   "title": "Load remote content in messages",
+   "description": "Whether Thunderbird loads images and other content from the internet when a message is shown. Remote content tells the sender that, when and where a message was read.",
+   "type": "bool",
+   "provider": "thunderbird",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "false",
+   "default": false,
+   "since": "0.14.0"
+  },
+  {
+   "id": "mail.telemetry",
+   "domain": "mail",
+   "title": "Send usage data to Thunderbird's maker",
+   "description": "",
+   "type": "bool",
+   "provider": "thunderbird",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "false",
+   "default": false,
+   "since": "0.14.0"
+  },
+  {
+   "id": "mail.password_manager",
+   "domain": "mail",
+   "title": "Thunderbird's own password manager",
+   "description": "Whether Thunderbird offers to remember passwords for mail accounts.",
+   "type": "bool",
+   "provider": "thunderbird",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "false",
+   "default": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "mail.block_other_add_ons",
+   "domain": "mail",
+   "title": "Allow only the add-ons listed",
+   "description": "Thunderbird refuses every add-on not listed as allowed or required.",
+   "type": "bool",
+   "provider": "thunderbird",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "true",
+   "default": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "mail.add_ons_allowed",
+   "domain": "mail",
+   "title": "Thunderbird add-ons people may add",
+   "description": "Add-on identifiers.",
+   "type": "list",
+   "provider": "thunderbird",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^(\\{[0-9A-Fa-f-]{36}\\}|[A-Za-z0-9._+-]{1,80}@[A-Za-z0-9._-]{1,80})$",
+   "max_items": 50,
+   "stricter": "none",
+   "default": [],
+   "since": "0.14.0"
+  },
+  {
+   "id": "mail.add_ons_required",
+   "domain": "mail",
+   "title": "Thunderbird add-ons always installed",
+   "description": "An add-on identifier, a space, and the address of its installation file. People cannot remove them.",
+   "type": "list",
+   "provider": "thunderbird",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^(\\{[0-9A-Fa-f-]{36}\\}|[A-Za-z0-9._+-]{1,80}@[A-Za-z0-9._-]{1,80}) https://[A-Za-z0-9.-]{1,120}/[A-Za-z0-9._%/?=&:@+-]{1,200}$",
+   "max_items": 20,
+   "stricter": "none",
+   "default": [],
+   "since": "0.14.0"
+  },
+  {
+   "id": "office.macros",
+   "domain": "office",
+   "title": "Run macros",
+   "description": "Whether LibreOffice runs macros at all. With this off, no macro runs, wherever the document came from. The setting is fixed so that it cannot be changed within LibreOffice.",
+   "type": "bool",
+   "provider": "libreoffice",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "false",
+   "default": false,
+   "since": "0.14.0"
+  },
+  {
+   "id": "office.macro_security",
+   "domain": "office",
+   "title": "Macro security",
+   "description": "Where macros may run from, when they run at all. Very high: only from the trusted locations below. High: from trusted locations, and macros signed by a trusted source. Medium: LibreOffice asks.",
+   "type": "enum",
+   "provider": "libreoffice",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "values": [
+    "very_high",
+    "high",
+    "medium"
+   ],
+   "stricter": [
+    "very_high",
+    "high",
+    "medium"
+   ],
+   "default": "very_high",
+   "since": "0.14.0"
+  },
+  {
+   "id": "office.trusted_locations",
+   "domain": "office",
+   "title": "Trusted locations for macros",
+   "description": "Folders whose documents' macros may run, as absolute paths without spaces, such as /srv/templates. Keep this short, and to folders people cannot write to.",
+   "type": "list",
+   "provider": "libreoffice",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^(/[A-Za-z0-9_-][A-Za-z0-9._-]{0,60}){1,8}$",
+   "max_items": 10,
+   "stricter": "none",
+   "default": [],
+   "since": "0.14.0"
+  },
+  {
+   "id": "office.update_links",
+   "domain": "office",
+   "title": "Update links when a document opens",
+   "description": "Whether Writer and Calc fetch linked content, such as another file or a web page, when a document is opened. Never is safest; on request asks each time.",
+   "type": "enum",
+   "provider": "libreoffice",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "values": [
+    "never",
+    "on_request",
+    "always"
+   ],
+   "stricter": [
+    "never",
+    "on_request",
+    "always"
+   ],
+   "default": "on_request",
+   "since": "0.14.0"
+  },
+  {
+   "id": "office.remote_content",
+   "domain": "office",
+   "title": "Load images and content from untrusted remote locations",
+   "description": "Whether documents may fetch images and other content from places that are not trusted locations, which tells their author that the document was opened.",
+   "type": "bool",
+   "provider": "libreoffice",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "false",
+   "default": false,
+   "since": "0.14.0"
+  },
+  {
+   "id": "office.remove_personal_info",
+   "domain": "office",
+   "title": "Remove personal information when saving",
+   "description": "Author names, edit times and similar are taken out of documents when they are saved.",
+   "type": "bool",
+   "provider": "libreoffice",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "true",
+   "default": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "office.default_format",
+   "domain": "office",
+   "title": "Default file format",
+   "description": "The format new documents are saved in: OpenDocument, or the Office Open XML formats Microsoft Office uses.",
+   "type": "enum",
+   "provider": "libreoffice",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "values": [
+    "odf",
+    "ooxml"
+   ],
+   "stricter": "none",
+   "default": "odf",
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.lock_preferences",
+   "domain": "desktop",
+   "title": "Lock the desktop preferences set here",
+   "description": "With this on, people cannot change the wallpaper, fonts, keyboard layouts, favourite applications and power choices LinTune sets; with it off, those are where every desktop starts, and each person may change them. Security settings, such as the screen lock, are always locked.",
+   "type": "bool",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "stricter": "true",
+   "default": false,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.favourite_apps",
+   "domain": "desktop",
+   "title": "Favourite applications",
+   "description": "The applications in the dock, in order, by the names of their desktop files, such as firefox_firefox.desktop or org.gnome.Nautilus.desktop.",
+   "type": "list",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/shell/favorite-apps"
+   ],
+   "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.desktop$",
+   "max_items": 20,
+   "stricter": "none",
+   "default": [
+    "firefox_firefox.desktop",
+    "org.gnome.Nautilus.desktop",
+    "libreoffice-writer.desktop"
+   ],
+   "preference": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.wallpaper",
+   "domain": "desktop",
+   "title": "Wallpaper",
+   "description": "An image under /usr/share/backgrounds, for the light and dark styles alike.",
+   "type": "string",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/background/picture-uri",
+    "org/gnome/desktop/background/picture-uri-dark"
+   ],
+   "pattern": "^/usr/share/backgrounds/([A-Za-z0-9_-][A-Za-z0-9._-]{0,60}/){0,3}[A-Za-z0-9_-][A-Za-z0-9._-]{0,80}\\.(png|jpg|jpeg|svg|webp|xml)$",
+   "stricter": "none",
+   "default": "/usr/share/backgrounds/warty-final-ubuntu.png",
+   "dconf_type": "uri",
+   "preference": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.font",
+   "domain": "desktop",
+   "title": "Interface font",
+   "description": "A font name and size, such as Ubuntu Sans 11.",
+   "type": "string",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/interface/font-name"
+   ],
+   "pattern": "^[A-Za-z0-9][A-Za-z0-9 .-]{0,60} [0-9]{1,2}$",
+   "stricter": "none",
+   "default": "Ubuntu Sans 11",
+   "preference": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.document_font",
+   "domain": "desktop",
+   "title": "Document font",
+   "description": "A font name and size, such as Liberation Serif 11.",
+   "type": "string",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/interface/document-font-name"
+   ],
+   "pattern": "^[A-Za-z0-9][A-Za-z0-9 .-]{0,60} [0-9]{1,2}$",
+   "stricter": "none",
+   "default": "Liberation Serif 11",
+   "preference": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.monospace_font",
+   "domain": "desktop",
+   "title": "Monospace font",
+   "description": "A font name and size, such as Ubuntu Sans Mono 13.",
+   "type": "string",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/interface/monospace-font-name"
+   ],
+   "pattern": "^[A-Za-z0-9][A-Za-z0-9 .-]{0,60} [0-9]{1,2}$",
+   "stricter": "none",
+   "default": "Ubuntu Sans Mono 13",
+   "preference": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.keyboard_layouts",
+   "domain": "desktop",
+   "title": "Keyboard layouts",
+   "description": "The keyboard layouts offered in the session, first the default, such as gb, or gb+extd for a variant.",
+   "type": "list",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/desktop/input-sources/sources"
+   ],
+   "pattern": "^[a-z]{2,3}(\\+[A-Za-z0-9_-]{1,30})?$",
+   "max_items": 6,
+   "stricter": "none",
+   "default": [
+    "gb"
+   ],
+   "dconf_type": "xkb",
+   "preference": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.sleep_on_mains",
+   "domain": "desktop",
+   "title": "Suspend after, on mains power",
+   "description": "Seconds of inactivity on mains power before the machine suspends; 0 never.",
+   "type": "int",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-timeout"
+   ],
+   "min": 0,
+   "max": 86400,
+   "stricter": "none",
+   "default": 0,
+   "preference": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.sleep_on_battery",
+   "domain": "desktop",
+   "title": "Suspend after, on battery",
+   "description": "Seconds of inactivity on battery before the machine suspends; 0 never.",
+   "type": "int",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-timeout"
+   ],
+   "min": 0,
+   "max": 86400,
+   "stricter": "none",
+   "default": 900,
+   "preference": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.power_button",
+   "domain": "desktop",
+   "title": "Power button",
+   "description": "What the power button does.",
+   "type": "enum",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/settings-daemon/plugins/power/power-button-action"
+   ],
+   "values": [
+    "interactive",
+    "suspend",
+    "hibernate",
+    "nothing"
+   ],
+   "stricter": "none",
+   "default": "interactive",
+   "preference": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.user_extensions",
+   "domain": "desktop",
+   "title": "Extensions people install",
+   "description": "Whether shell extensions a person installs for themselves may run. The extensions Ubuntu ships are not affected.",
+   "type": "bool",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "org/gnome/shell/disable-user-extensions"
+   ],
+   "stricter": "false",
+   "default": false,
+   "invert": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.login_user_list",
+   "domain": "desktop",
+   "title": "List people on the login screen",
+   "description": "Whether the login screen lists the people who use the machine, or asks for a name.",
+   "type": "bool",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "gdm:org/gnome/login-screen/disable-user-list"
+   ],
+   "stricter": "false",
+   "default": false,
+   "invert": true,
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.login_logo",
+   "domain": "desktop",
+   "title": "Login screen logo",
+   "description": "An image under /usr/share/pixmaps or /usr/share/backgrounds, shown on the login screen.",
+   "type": "string",
+   "provider": "dconf",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "keys": [
+    "gdm:org/gnome/login-screen/logo"
+   ],
+   "pattern": "^/usr/share/(pixmaps|backgrounds)/([A-Za-z0-9_-][A-Za-z0-9._-]{0,60}/){0,3}[A-Za-z0-9_-][A-Za-z0-9._-]{0,80}\\.(png|svg)$",
+   "stricter": "none",
+   "default": "/usr/share/pixmaps/ubuntu-logo.png",
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.default_apps",
+   "domain": "desktop",
+   "title": "Default applications",
+   "description": "The application that opens each type of file, as the type, an equals sign and the desktop file, such as application/pdf=org.gnome.Papers.desktop. These are where every desktop starts; a person may choose otherwise.",
+   "type": "list",
+   "provider": "mimeapps",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^[a-z]{1,30}/[A-Za-z0-9.+-]{1,100}=[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.desktop$",
+   "max_items": 60,
+   "stricter": "none",
+   "default": [
+    "application/pdf=org.gnome.Papers.desktop",
+    "text/html=firefox_firefox.desktop"
+   ],
+   "since": "0.14.0"
+  },
+  {
+   "id": "desktop.autostart",
+   "domain": "desktop",
+   "title": "Start at login",
+   "description": "Applications that start when anyone logs in, by the names of their desktop files, such as com.nextcloud.desktopclient.nextcloud.desktop. An application not yet installed starts once it is.",
+   "type": "list",
+   "provider": "autostart",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.desktop$",
+   "max_items": 20,
+   "stricter": "none",
+   "default": [],
+   "since": "0.14.0"
+  },
+  {
+   "id": "language.locale",
+   "domain": "language",
+   "title": "Language and formats",
+   "description": "The system's locale, for the login screen and for anyone who has not chosen their own. The locale must be installed.",
+   "type": "string",
+   "provider": "locale",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^[a-z]{2,3}_[A-Z]{2}\\.UTF-8$",
+   "stricter": "none",
+   "default": "en_GB.UTF-8",
+   "since": "0.14.0"
+  },
+  {
+   "id": "language.keyboard",
+   "domain": "language",
+   "title": "System keyboard layout",
+   "description": "The keyboard layout for the login screen and the console, such as gb.",
+   "type": "string",
+   "provider": "locale",
+   "releases": [
+    "24.04",
+    "26.04"
+   ],
+   "pattern": "^[a-z]{2,3}$",
+   "stricter": "none",
+   "default": "gb",
+   "since": "0.14.0"
   }
  ]
 }

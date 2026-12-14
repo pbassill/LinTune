@@ -51,6 +51,12 @@ type Setting struct {
 	Function     string          `json:"function,omitempty"`
 	DconfType    string          `json:"dconf_type,omitempty"`
 	Invert       bool            `json:"invert,omitempty"`
+	// Preference: a desktop setting people may change for themselves unless
+	// desktop.lock_preferences is on.
+	Preference bool `json:"preference,omitempty"`
+	// Since is the first agent version that knows the setting; the server
+	// leaves it out of the manifests of older agents.
+	Since string `json:"since,omitempty"`
 
 	re *regexp.Regexp
 }

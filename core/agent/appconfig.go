@@ -105,6 +105,9 @@ type appEnv struct {
 	run     Runner
 	testRun bool
 	dpkg    map[string]bool
+	// applierDir is where the settings engine records the files typed
+	// settings manage, which application configuration leaves to them.
+	applierDir string
 }
 
 func (e *appEnv) path(p string) string {
@@ -403,6 +406,13 @@ func (a *Applier) reconcileApp(e *appEnv, id string, c resources.AppConfig, want
 		if len(paths) == 0 {
 			w.na, w.detail = true, "there is no "+t.Location()+" on this system"
 			continue
+		}
+		// A file the typed browser or mail settings manage on this system is
+		// theirs: two writers would undo each other's work at every check.
+		for _, p := range paths {
+			if e.applierDir != "" && typedOwner(e.applierDir, p) {
+				w.failed = fmt.Errorf("%s is managed by this system's typed settings (Web browsers or Mail client); set the policy there, or withdraw those settings", p)
+			}
 		}
 		refs, _ := it.Refs()
 		for _, r := range refs {
@@ -897,7 +907,7 @@ func (a *Applier) appConfigTick(gen uint64, list []protocol.Resource, fresh bool
 	} else if a.now().Sub(st.CheckedAt) < appInterval {
 		return nil
 	}
-	e := &appEnv{root: a.p.Root, run: a.runner, testRun: a.settingsTestRun}
+	e := &appEnv{root: a.p.Root, run: a.runner, testRun: a.settingsTestRun, applierDir: a.p.ApplierDir()}
 	ids := map[string]bool{}
 	for id := range desired {
 		ids[id] = true

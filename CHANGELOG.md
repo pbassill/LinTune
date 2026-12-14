@@ -2,6 +2,25 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.14.0 (2026-12-13): desktop settings, and typed policy for the browsers, mail client and office suite
+
+The third part of phase 5 of the specification.
+
+### Added
+
+- **Desktop settings** in the catalogue: the favourite applications, wallpaper, fonts, keyboard layouts, suspend on mains and battery, the power button, extensions people install, the login screen's list of people and its logo, the default applications, the applications that start at login, and the system's locale and keyboard. Security settings are always locked in dconf. Preferences are locked only when `desktop.lock_preferences` is on. The login screen's settings go to GDM's own database.
+- **Typed policy for Firefox, Chromium and Google Chrome:** the home page, the password manager, telemetry, secure DNS, certificate authorities for Firefox, and allowed and required extensions, with all others refused.
+- **Typed policy for Thunderbird:** remote content, telemetry, the password manager and add-ons.
+- **Typed policy for LibreOffice:** macros, macro security, trusted locations, the updating of links, remote content, the removal of personal information and the default file format. It is written as a configuration layer with every value final.
+- **Ownership records for JSON and XML files.** The agent records what it wrote to files whose format has no room for its header, and removes or replaces them only while they are as it wrote them. A file that was there first is kept and put back. A file that did not exist is remembered as absent.
+- **Application configuration defers to typed settings.** It refuses items for a file that typed settings manage, saying why.
+
+### Changed
+
+- The catalogue grows from 107 settings to 147, in four new domains: language and keyboard, web browsers, mail client and office suite.
+- A catalogue entry may name `since`, the first agent version that knows it; the server holds such settings back from older agents.
+- Folders the agent creates for configuration are readable by everyone, whatever the applier's umask. The compiled dconf databases are made readable after each update.
+
 ## 0.13.0 (2026-12-13): remote support at the command line, through the relay
 
 The second part of phase 5 of the specification.
