@@ -11,6 +11,12 @@ require dirname(__DIR__) . '/src/Site.php';
 use LinTuneSite\Site;
 
 ini_set('display_errors', '0');
+// Forms here are small; a larger body is refused before it is read, whatever
+// the server's own limit.
+if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 16384) {
+    http_response_code(413);
+    exit;
+}
 $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
 $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
@@ -21,6 +27,7 @@ try {
             break;
 
         case $path === '/join' && $method === 'POST':
+            Site::prune();
             $post = $_POST;
             $email = Site::normaliseEmail((string) ($post['email'] ?? ''));
             $interest = (string) ($post['interest'] ?? '');

@@ -10,7 +10,7 @@
 
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-T=$(mktemp -d); trap 'kill $SRV 2>/dev/null || true; [ -n "${KEEP:-}" ] || rm -rf "$T"' EXIT
+T=$(mktemp -d); SRV2=; trap 'kill $SRV $SRV2 2>/dev/null || true; [ -n "${KEEP:-}" ] || rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 ok() { echo "PASS $1"; PASS=$((PASS+1)); }
 bad() { echo "FAIL $1"; FAIL=$((FAIL+1)); }
@@ -24,6 +24,7 @@ mkdir "$T/mail"
 sed -e "s/'password' => 'CHANGE-ME'/'password' => 'smoke-test-pw-1'/" -e "s/CHANGE-ME-TO-64-HEX-CHARACTERS/$(openssl rand -hex 32)/" \
     -e "s#'transport' => 'sendmail'#'transport' => 'file:$T/mail'#" -e "s#https://www.lintune.com#http://localhost:8098#" \
     "$HERE/config/config.example.php" > "$T/config.php"
+chmod 0640 "$T/config.php"
 cat > "$T/router.php" <<PHP
 <?php
 \$p = parse_url(\$_SERVER['REQUEST_URI'], PHP_URL_PATH);
@@ -59,7 +60,32 @@ expect "a forged link to leave is refused" "[ \"\$(curl -s -o /dev/null -w '%{ht
 expect "leaving in one click deletes the address" "curl -s -d 'List-Unsubscribe=One-Click' \"$LEAVE\" | grep -q 'You have left the list' && [ \"\$(q 'select count(*) from subscribers')\" = 0 ]"
 for i in 1 2 3 4 5 6; do curl -s -b $J -o /dev/null -d "token=$TOKEN&email=r$i@example.org&interest=self&consent=yes" $B/join; done
 expect "a sixth request in an hour from one address is limited" "[ \"\$(curl -s -b $J -o /dev/null -w '%{http_code}' -d \"token=$TOKEN&email=r9@example.org&interest=self&consent=yes\" $B/join)\" = 429 ]"
+q "INSERT INTO subscribers (email, interest, state, confirm_hash, token_at, consent_version, created_at) VALUES ('old@example.org', 'self', 'pending', REPEAT('a', 64), UTC_TIMESTAMP() - INTERVAL 8 DAY, 'x', UTC_TIMESTAMP() - INTERVAL 8 DAY)"
+curl -s -b $J -o /dev/null -d "token=$TOKEN&email=r10@example.org&interest=self&consent=yes" $B/join
+expect "an address unconfirmed for seven days is deleted when someone next asks to join" "[ \"\$(q \"select count(*) from subscribers where email='old@example.org'\")\" = 0 ]"
 expect "the daily tidy runs" "LINTUNE_SITE_CONFIG=$T/config.php php $HERE/bin/prune.php | grep -q '^deleted'"
+
+# The site laid out as it is deployed: one directory holding the code, the
+# configuration in config/ beside public/, and nothing anywhere else.
+S="$T/site"; mkdir -p "$S/config" "$S/var"
+cp -r "$HERE/public" "$HERE/src" "$HERE/templates" "$HERE/bin" "$S/"
+sed "s#'transport' => 'file:$T/mail'#'transport' => 'file:$S/var'#" "$T/config.php" > "$S/config/config.php"; chmod 0640 "$S/config/config.php"
+cat > "$T/router2.php" <<PHP
+<?php
+\$p = parse_url(\$_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if (\$p !== '/' && is_file('$S/public' . \$p)) { return false; }
+require '$S/public/index.php';
+PHP
+env -u LINTUNE_SITE_CONFIG php -S 127.0.0.1:8099 -t "$S/public" "$T/router2.php" > "$T/server2.log" 2>&1 & SRV2=$!
+for i in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8099/ && break; sleep 0.2; done
+expect "deployed as one directory, the site finds its configuration in it" "curl -sf http://127.0.0.1:8099/ | grep -q 'mailing list'"
+expect "PHP is confined to the site's own directory" "env -u LINTUNE_SITE_CONFIG php -r 'require \"$S/src/Site.php\"; LinTuneSite\\Site::config(); echo ini_get(\"open_basedir\"), \"|\", (int) @is_readable(\"/etc/hostname\");' | grep -qx '$S/|0'"
+expect "the site carries its own Apache rules" "grep -q '^FallbackResource /index.php' $S/public/.htaccess && grep -q 'Require all denied' $S/public/.htaccess"
+chmod 0644 "$S/config/config.php"
+expect "a configuration anyone can read is refused" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/)\" = 500 ] && grep -q 'readable or writable by everyone' $T/server2.log"
+chmod 0640 "$S/config/config.php"; cp "$S/config/config.php" "$S/public/config.php"
+expect "and one placed under public/ is refused too" "env LINTUNE_SITE_CONFIG=$S/public/config.php php -r 'require \"$S/src/Site.php\"; try { LinTuneSite\\Site::config(); } catch (RuntimeException \$e) { echo \$e->getMessage(); }' | grep -q 'must not be under public/'"
+rm -f "$S/public/config.php"
 expect "nothing went wrong in the server" "! grep -qi 'fatal\|warning\|lintune-website:' $T/server.log"
 
 echo "$PASS passed, $FAIL failed"
