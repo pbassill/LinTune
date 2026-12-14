@@ -136,6 +136,7 @@ $canGroups = $auth->can('groups.manage');
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/vulnerabilities">Vulnerabilities</a>
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/configuration">Configuration</a>
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/disks">Disks</a>
+      <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/printers">Printers</a>
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/support">Remote support</a></span>
     </div></div>
 
