@@ -525,11 +525,13 @@ var cupsBrowsedProvider = provider{
 		return []fileSpec{spec}
 	},
 	activate: func(e *cfgEngine, enforce []item) error {
-		if !e.live() {
-			return nil
+		// Only a running cups-browsed needs telling; one that is not
+		// running reads the file when it starts.
+		if e.live() && e.active("cups-browsed.service") {
+			_, err := e.run("systemctl", "restart", "cups-browsed.service")
+			return err
 		}
-		_, err := e.run("systemctl", "try-restart", "cups-browsed.service")
-		return err
+		return nil
 	},
 	current: func(e *cfgEngine, it item) (string, bool) {
 		data, err := os.ReadFile(e.path(cupsBrowsedConf))

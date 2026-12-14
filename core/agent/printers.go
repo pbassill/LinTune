@@ -101,7 +101,7 @@ func (a *Applier) printersTick(gen uint64, list []protocol.Resource, fresh bool)
 	st.CheckedAt = a.now()
 	defer func() { _ = writeJSONAtomic(a.p.PrintersState(), st, 0o600) }()
 
-	if _, err := os.Stat(filepath.Join(a.p.Root, "usr/sbin/lpadmin")); err != nil {
+	if _, err := os.Stat(a.p.j("/usr/sbin/lpadmin")); err != nil {
 		if st.Desired != nil {
 			for _, q := range st.Desired.Queues {
 				result(q.Name, "failed", "CUPS is not installed here: deploy cups, or let the role's applications install it")
