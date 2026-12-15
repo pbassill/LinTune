@@ -385,3 +385,5 @@ The desktop companion is for workstations. Its package, `lintune-companion`, is 
 The companion shows its icon in the system tray through the AppIndicator extension, which Ubuntu's desktop enables by default. Where the extension is turned off, the companion still runs: people find **LinTune** in their applications and still receive its notices.
 
 People choose when their computer restarts from the companion, within the number of days the patching policy allows. Applications they install from it are those you make available, exactly as in the portal; each request is in the audit record as `companion.app_installed` or `companion.app_removed`.
+
+People ask for help from the companion, and their requests wait in the console under **Systems**, **Help requests**. So that someone hears of them, add a notification rule for the event type `help.requested` with a minimum severity of information. Set `portal_url` in `/etc/lintune/common.php` to the portal's address, so that the companion can send people there to confirm a security key they enrol from their computer; the companion recommends the `pamu2fcfg` package, from universe, which enrolling a key needs.

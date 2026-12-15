@@ -2,6 +2,23 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.18.0 (2026-12-15): help and security keys from the desktop companion
+
+The seventh part of phase 5 of the specification: the companion's requests for help, and its enrolment of security keys.
+
+### Added
+
+- **Requests for help:** people ask from the companion's new Help tab, choosing a topic and saying what they need, and read the answer there; the companion tells them when it comes. The console's new **Help requests** page lists them, with the person and the computer, and administrators answer or close them; global, systems and user administrators hold the new `help.answer` permission. An open request raises the alert `help.requested`, cleared once it is answered or closed.
+- **Security keys enrolled from the companion:** the companion runs `pamu2fcfg` with the person's key and shows a code, which the person types in the portal within two hours to confirm the key; only then is it added to their sign-in credentials. Five wrong codes, or the person setting it aside, raise the alert `security_key.enrolment_rejected`.
+- **At the terminal:** `lintune-companion --ask-help TOPIC`, `--requests` and `--enrol-key`.
+- **Migration 0015**, with tables `help_requests` and `u2f_enrolments`, and grants for them. The setting `portal_url` gives the portal's address for the companion to show.
+- **Tests:** Go tests of the service's checks of requests for help and credentials; PHP tests of the server's checks, the console's answers and what each person is sent; Python tests of the app's new parts. The end-to-end test asks for help on the computer, answers in the console and reads the answer on the computer, enrols a key and confirms it in the portal with the code until it reaches the computer's sign-in, refuses a wrong code and a credential made for someone else, and sets aside a key not enrolled by its person.
+
+### Changed
+
+- The companion's service takes requests of up to 16 KiB, so that a message and a credential fit, and the fetcher syncs every five minutes while someone waits for an answer or a key's confirmation.
+- The companion redraws a page only when what it shows has changed, so that a restart time half chosen is not lost when the computer checks in.
+
 ## 0.17.0 (2026-12-14): the desktop companion
 
 The sixth part of phase 5 of the specification: the first part of the desktop companion.
