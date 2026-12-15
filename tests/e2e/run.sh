@@ -42,6 +42,10 @@ pkill -f lintune-relay 2>/dev/null || true; pkill -f 'lintune-agent support-tunn
 [ -f "$W/sshd.pid" ] && kill "$(cat "$W/sshd.pid")" 2>/dev/null || true
 valkey-cli -s /run/valkey/valkey-server.sock shutdown nosave >/dev/null 2>&1 || true
 dpkg --purge lintune-companion lintune-agent lintune-server lintune-signer lintune-keytools lintune-relay >/dev/null 2>&1 || true
+# What the companion's installation recommended, which would otherwise make
+# this machine a desktop, and so a workstation, in the next run.
+apt-get -y -q purge gnome-shell-extension-appindicator pamu2fcfg >/dev/null 2>&1 || true
+apt-get -y -q autoremove --purge >/dev/null 2>&1 || true
 rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /run/lintune-companion-e2e /etc/apache2-lintune-* /var/log/apache2-lintune-* \
        /etc/apt/sources.list.d/lintune.sources /etc/apt/apt.conf.d/60lintune /usr/share/keyrings/lintune-archive-keyring.gpg
 rm -f /etc/apache2/sites-enabled/lintune-* /etc/apache2/sites-available/lintune-*; sed -i '/^Listen 844[345]$/d' /etc/apache2/ports.conf
