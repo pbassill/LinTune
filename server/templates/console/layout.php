@@ -19,6 +19,7 @@ $items = [
         'exceptions' => ['/configuration/exceptions', 'fa-scale-balanced', 'Exceptions', 'view'],
         'disks' => ['/disk-encryption', 'fa-hard-drive', 'Disk encryption', 'view'],
         'support' => ['/support', 'fa-headset', 'Remote support', 'view'],
+        'help' => ['/help-requests', 'fa-life-ring', 'Help requests', 'view'],
     ]],
     'software' => [null, 'fa-cubes', 'Applications', 'view', [
         'applications' => ['/applications', 'fa-cubes', 'Catalogue and assignments', 'view'],
@@ -67,10 +68,10 @@ $signedIn = $admin !== null && isset($auth) && $auth->fullyAuthenticated();
         <?php foreach ($items as $key => $item): [$href, $icon, $label, $perm] = $item; if (!$auth->can($perm)) { continue; } ?>
         <?php if ($href === null): $children = array_filter($item[4], fn($c) => $auth->can($c[3])); $here = isset($children[$nav]); ?>
         <li class="nav-item dropdown">
-          <a class="nav-link dropdown-toggle<?= $here ? ' active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fa-solid <?= e($icon) ?> me-1" aria-hidden="true"></i><?= e($label) ?><?php if ($key === 'people' && !empty($pendingApprovals)): ?> <span class="badge rounded-pill text-bg-info"><?= e($pendingApprovals) ?><span class="visually-hidden"> waiting for approval</span></span><?php endif; ?></a>
+          <a class="nav-link dropdown-toggle<?= $here ? ' active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fa-solid <?= e($icon) ?> me-1" aria-hidden="true"></i><?= e($label) ?><?php if ($key === 'people' && !empty($pendingApprovals)): ?> <span class="badge rounded-pill text-bg-info"><?= e($pendingApprovals) ?><span class="visually-hidden"> waiting for approval</span></span><?php endif; ?><?php if ($key === 'estate' && !empty($openHelp)): ?> <span class="badge rounded-pill text-bg-info"><?= e($openHelp) ?><span class="visually-hidden"> requests for help waiting</span></span><?php endif; ?></a>
           <ul class="dropdown-menu">
             <?php foreach ($children as $ck => [$chref, $cicon, $clabel]): ?>
-            <li><a class="dropdown-item<?= $nav === $ck ? ' active' : '' ?>"<?= $nav === $ck ? ' aria-current="page"' : '' ?> href="<?= e($chref) ?>"><i class="fa-solid <?= e($cicon) ?> fa-fw me-2" aria-hidden="true"></i><?= e($clabel) ?><?php if ($ck === 'approvals' && !empty($pendingApprovals)): ?> <span class="badge rounded-pill text-bg-info"><?= e($pendingApprovals) ?></span><?php endif; ?></a></li>
+            <li><a class="dropdown-item<?= $nav === $ck ? ' active' : '' ?>"<?= $nav === $ck ? ' aria-current="page"' : '' ?> href="<?= e($chref) ?>"><i class="fa-solid <?= e($cicon) ?> fa-fw me-2" aria-hidden="true"></i><?= e($clabel) ?><?php if ($ck === 'approvals' && !empty($pendingApprovals)): ?> <span class="badge rounded-pill text-bg-info"><?= e($pendingApprovals) ?></span><?php endif; ?><?php if ($ck === 'help' && !empty($openHelp)): ?> <span class="badge rounded-pill text-bg-info"><?= e($openHelp) ?></span><?php endif; ?></a></li>
             <?php endforeach; ?>
           </ul>
         </li>

@@ -35,6 +35,7 @@ final class IdentityMonitor
         $out['breakglass_rotated'] = Breakglass::rotateDue($this->db, $tenantId);
         $out['bypasses_ended'] = $this->endBypasses($tenantId);
         $this->watchKeys($tenantId);
+        $this->watchCompanion($tenantId);
         $out['disabled_unused'] = $this->disableUnused($tenantId);
         $out['removed'] = $this->removeExpired($tenantId);
         $this->watch($tenantId, $sshCa, $escrowKey);
@@ -59,6 +60,40 @@ final class IdentityMonitor
         }
         $this->events->clearExcept($tenantId, 'login_bypass.granted', $open);
         return $ended;
+    }
+
+    /**
+     * Alerts for what people ask through the desktop companion: each request
+     * for help while it waits for an answer, and for a week each key that a
+     * person said they had not enrolled. Enrolments not confirmed in time
+     * expire here.
+     */
+    private function watchCompanion(string $tenantId): void
+    {
+        $now = Util::sql();
+        $this->db->prepare("UPDATE u2f_enrolments SET state = 'expired', decided_at = ? WHERE tenant_id = ? AND state = 'pending' AND expires_at <= ?")
+            ->execute([$now, $tenantId, $now]);
+        $st = $this->db->prepare("SELECT h.id, h.topic, u.display_name, s.hostname FROM help_requests h JOIN users u ON u.id = h.user_id
+                                  JOIN systems s ON s.id = h.system_id WHERE h.tenant_id = ? AND h.status = 'open'");
+        $st->execute([$tenantId]);
+        $open = [];
+        foreach ($st->fetchAll() as $h) {
+            $open[] = $h['id'];
+            $this->events->raise($tenantId, 'help.requested', 'info', 'help_request', $h['id'],
+                $h['display_name'] . ' asked for help on ' . $h['hostname'] . ': ' . (Companion::HELP_TOPICS[$h['topic']] ?? $h['topic']));
+        }
+        $this->events->clearExcept($tenantId, 'help.requested', $open);
+        $st = $this->db->prepare("SELECT e.id, e.created_at, u.username, s.hostname FROM u2f_enrolments e JOIN users u ON u.id = e.user_id
+                                  JOIN systems s ON s.id = e.system_id WHERE e.tenant_id = ? AND e.state = 'rejected' AND e.decided_at > ?");
+        $st->execute([$tenantId, gmdate('Y-m-d H:i:s', time() - 7 * 86400)]);
+        $rejected = [];
+        foreach ($st->fetchAll() as $e) {
+            $rejected[] = $e['id'];
+            $this->events->raise($tenantId, 'security_key.enrolment_rejected', 'warning', 'u2f_enrolment', $e['id'],
+                'A security key was enrolled for ' . $e['username'] . ' on ' . $e['hostname'] . ' at ' . substr((string) $e['created_at'], 0, 16)
+                . ' UTC, and was not confirmed: they said they had not enrolled it, or a wrong code was given five times');
+        }
+        $this->events->clearExcept($tenantId, 'security_key.enrolment_rejected', $rejected);
     }
 
     /** Alerts for issued keys with flawed firmware, or that never proved genuine. */

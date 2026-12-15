@@ -288,3 +288,24 @@ GRANT SELECT ON lintune.self_service TO 'lintune_agent'@'localhost';
 GRANT SELECT (id, tenant_id, name, publisher, description, kind) ON lintune.applications TO 'lintune_agent'@'localhost';
 GRANT SELECT, INSERT, UPDATE ON lintune.app_self_installs TO 'lintune_agent'@'localhost';
 FLUSH PRIVILEGES;
+
+-- Added by migration 0015 (0.18.0): requests for help from the desktop
+-- companion, and security keys enrolled from it. The agent API records them
+-- for a person with an account on the system; the console answers requests
+-- for help; the portal confirms or sets aside keys; the worker raises alerts
+-- and expires enrolments not confirmed in time.
+GRANT SELECT (id, tenant_id, username, status, deleted_at, kind, display_name) ON lintune.users TO 'lintune_agent'@'localhost';
+GRANT SELECT (id, tenant_id, kind) ON lintune.system_groups TO 'lintune_agent'@'localhost';
+GRANT SELECT ON lintune.group_members TO 'lintune_agent'@'localhost';
+GRANT SELECT (tenant_id, user_group_id, system_group_id) ON lintune.grants TO 'lintune_agent'@'localhost';
+GRANT SELECT ON lintune.user_group_members TO 'lintune_agent'@'localhost';
+GRANT SELECT (credential_hash) ON lintune.u2f_credentials TO 'lintune_agent'@'localhost';
+GRANT SELECT, INSERT ON lintune.help_requests TO 'lintune_agent'@'localhost';
+GRANT SELECT, INSERT ON lintune.u2f_enrolments TO 'lintune_agent'@'localhost';
+GRANT SELECT, UPDATE ON lintune.help_requests TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.u2f_enrolments TO 'lintune_console'@'localhost';
+GRANT SELECT, UPDATE ON lintune.u2f_enrolments TO 'lintune_portal'@'localhost';
+GRANT SELECT (hostname) ON lintune.systems TO 'lintune_portal'@'localhost';
+GRANT SELECT ON lintune.help_requests TO 'lintune_worker'@'localhost';
+GRANT SELECT, UPDATE ON lintune.u2f_enrolments TO 'lintune_worker'@'localhost';
+FLUSH PRIVILEGES;

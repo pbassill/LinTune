@@ -42,6 +42,13 @@ final class Util
         return ($t ?? self::now())->format('Y-m-d H:i:s.u');
     }
 
+    /** A stored UTC time as RFC 3339, for the agent; empty when there is none. */
+    public static function iso(?string $s): string
+    {
+        $t = self::fromSql($s);
+        return $t === null ? '' : $t->format('Y-m-d\TH:i:s\Z');
+    }
+
     public static function fromSql(?string $s): ?\DateTimeImmutable
     {
         if ($s === null || $s === '') {

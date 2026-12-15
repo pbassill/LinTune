@@ -13,6 +13,9 @@ return [
     // Public addresses. The agent address is the one placed in enrolment tokens.
     'console_url' => 'https://lintune.example.org:8443',
     'agent_url'   => 'https://agent.lintune.example.org',
+    // The self-service portal's address, which the desktop companion shows
+    // people when they have something to confirm there.
+    'portal_url'  => 'https://portal.lintune.example.org',
     // The organisation pre-filled on the sign-in form, if there is only one.
     'default_tenant' => '',
     // Fingerprint of the active root, from roots.json after the key ceremony.

@@ -34,6 +34,8 @@ final class Events
         'login_bypass.granted' => 'Someone may sign in without their security key',
         'security_key.vulnerable' => 'Issued security keys have firmware with a published flaw',
         'security_key.unattested' => 'Issued security keys have not proved they are genuine',
+        'security_key.enrolment_rejected' => 'A security key enrolled on a computer was not confirmed by its person',
+        'help.requested' => 'Someone has asked for help from their computer',
         'patching.halted' => 'A snapshot did not pass the health gate',
         'patching.failing' => 'A system has failed to patch on consecutive days',
         'patching.restart_overdue' => 'A system is overdue a restart for its updates',
