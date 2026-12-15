@@ -6,7 +6,6 @@ declare(strict_types=1);
 namespace LinTune\Domain;
 
 use LinTune\Core\Audit;
-use LinTune\Core\Config;
 use LinTune\Core\HttpError;
 use LinTune\Core\Util;
 use PDO;
@@ -35,7 +34,7 @@ final class Companion
     public const ENROLMENTS_PENDING = 3;
 
     /** Answers a system's requests and returns its people's offers. */
-    public static function sync(PDO $db, array $system, array $body): array
+    public static function sync(PDO $db, array $system, array $body, string $portal = ''): array
     {
         $requests = $body['requests'] ?? [];
         if (!is_array($requests) || !array_is_list($requests) || count($requests) > self::MAX_REQUESTS) {
@@ -48,7 +47,6 @@ final class Companion
             }
             $results[$r['id']] = self::answer($db, $system, $r);
         }
-        $portal = (string) Config::get('portal_url', '');
         return ['results' => (object) $results, 'offers' => (object) self::offers($db, $system),
                 'help' => (object) self::help($db, $system), 'keys' => (object) self::enrolments($db, $system),
                 'portal' => str_starts_with($portal, 'https://') ? $portal : ''];

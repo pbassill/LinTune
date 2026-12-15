@@ -307,7 +307,7 @@ final class AgentApi
         if (strlen($q->body) > 64 * 1024) {
             throw new HttpError(413, 'too many requests at once');
         }
-        return Response::json(\LinTune\Domain\Companion::sync($this->db, $s, $q->json()));
+        return Response::json(\LinTune\Domain\Companion::sync($this->db, $s, $q->json(), (string) \LinTune\Core\Config::get('portal_url', '')));
     }
 
     /** The application configuration report, with the system's key for secrets. */
