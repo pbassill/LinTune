@@ -845,6 +845,31 @@ else:
         s, h, _ = call('/support'); sess = re.findall(r'/support-sessions/([0-9a-f-]{36})/end', call('/systems/' + sid + '/support')[1])
         check('the estate\'s sessions are listed', s == 200 and 'Opened in error' in h and len(sess) == 1)
         check('and the open one is ended in the console', call('/support-sessions/' + sess[0] + '/end', {'_csrf': csrf})[0] == 303)
+    elif cmd in ('desktopsupport', 'desktopsupport2', 'desktopsupport3'):
+        s, h, _ = call('/systems/' + sid + '/support'); csrf = field(h, '_csrf')
+        if cmd == 'desktopsupport':
+            check('a workstation offers support at a person\'s desktop, naming who may sign in', s == 200 and 'Whose desktop' in h and 'value="bob"' in h and 'They are asked first' in h)
+        form = {'_csrf': csrf, 'kind': 'desktop', 'account': 'bob', 'reason': "Bob's USB headset is not recognised", 'minutes': '30'}
+        if cmd == 'desktopsupport':
+            s, h, _ = call('/systems/' + sid + '/support', {**form, 'minutes': '240', 'code': fresh(st['secret'])})
+            check('a desktop session lasts at most two hours', s == 400 and 'up to two hours' in h)
+            s, h, _ = call('/systems/' + sid + '/support', {**form, 'account': 'root', 'code': fresh(st['secret'])})
+            check('and is for someone who may sign in to the workstation', s == 400 and 'Choose the person' in h)
+        s, h, hd = call('/systems/' + sid + '/support', {**form, 'code': fresh(st['secret'])})
+        m = re.search(r'lintune support forward localhost:8446 ([0-9a-f-]{36}\.[0-9a-f]{64})<', h)
+        check('a desktop session is opened, with its code shown once and the forward command', s == 200 and m is not None and 'keep this code' in h)
+        open(os.path.join(WORK, {'desktopsupport': 'desktop', 'desktopsupport2': 'desktop2', 'desktopsupport3': 'desktop3'}[cmd] + '.code'), 'w').write(m.group(1) if m else '')
+    elif cmd == 'desktopcreds':
+        s, h, _ = call('/systems/' + sid + '/support')
+        fp = ':'.join(['ab'] * 32)
+        check('once bob allows it, the sysadmin who opened the session is shown how to connect', s == 200
+              and '/u:lintune /p:Zq3VtY8mN2pK7rLs9wXcE2Ee /cert:fingerprint:sha256:' + fp in h and 'Viewing allowed' in h)
+    elif cmd == 'desktopcheck':
+        s, h, _ = call('/systems/' + sid + '/support')
+        check('the desktop sessions are recorded, with bob\'s answers', s == 200 and 'The person declined' in h and 'Viewing and control allowed' in h
+              and 'ended by the person' in h and 'Zq3VtY8mN2pK7rLs9wXcE2Ee' not in h)
+        s, h, _ = call('/audit')
+        check('allowing, control and refusal are in the audit record', 'support.allowed' in h and 'support.control_allowed' in h and 'support.refused' in h)
     elif cmd == 'roles':
         s, h, _ = call('/roles')
         check('the roles are listed', s == 200 and all(n in h for n in ('Office workstation', 'Penetration testing workstation', 'SOC workstation', 'Key issuing station', 'Cracking server')))

@@ -44,7 +44,7 @@ valkey-cli -s /run/valkey/valkey-server.sock shutdown nosave >/dev/null 2>&1 || 
 dpkg --purge lintune-companion lintune-agent lintune-server lintune-signer lintune-keytools lintune-relay >/dev/null 2>&1 || true
 # What the companion's installation recommended, which would otherwise make
 # this machine a desktop, and so a workstation, in the next run.
-apt-get -y -q purge gnome-shell-extension-appindicator pamu2fcfg >/dev/null 2>&1 || true
+apt-get -y -q purge gnome-shell-extension-appindicator pamu2fcfg gnome-remote-desktop >/dev/null 2>&1 || true
 apt-get -y -q autoremove --purge >/dev/null 2>&1 || true
 rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /run/lintune-companion-e2e /etc/apache2-lintune-* /var/log/apache2-lintune-* \
        /etc/apt/sources.list.d/lintune.sources /etc/apt/apt.conf.d/60lintune /usr/share/keyrings/lintune-archive-keyring.gpg
@@ -791,6 +791,59 @@ CODE2=$(E "$(cred)"); F
 unlimit; drive companionkeyreject "$SID" "$W"
 worker
 expect "a key bob says he did not enrol is set aside, and raises an alert" "[ \"\$(q \"select count(*) from events where type = 'security_key.enrolment_rejected' and state = 'open'\")\" = 1 ]"
+# Attended support at bob's desktop. This machine stands in for a
+# workstation while it lasts; a listener on the remote desktop port stands in
+# for GNOME Remote Desktop, and bob's answer is given through the service as
+# his companion gives it.
+SCLASS=$(q "select class from systems where id='$SID'")
+q "update systems set class='workstation' where id='$SID'" >/dev/null
+python3 -I -c "
+import socket
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 3389)); s.listen()
+c, _ = s.accept(); d = c.recv(100); c.sendall(d.upper()); c.close()" & RDPID=$!
+unlimit; drive desktopsupport "$SID" "$W"
+worker; F; sleep 2
+DCODE=$(cat $W/desktop.code); DSESS=${DCODE%%.*}
+expect "the workstation takes the session up and asks bob, naming the sysadmin and the reason, before anything is shared" \
+    "C --support | grep -q 'peter asks to see your screen (waiting for your answer)' && C --support | grep -q 'headset' && [ ! -e /var/lib/lintune/spool/support/$DSESS.json ] && [ \"\$(q \"select consent from support_sessions where id='$DSESS'\")\" = asking ]"
+SA() { runuser -u "$1" -- env LINTUNE_COMPANION_SOCKET=$CS /usr/bin/python3 -I -c "import sys; sys.path.insert(0, '/usr/lib/lintune-companion'); from lintune_companion import client
+client.allow_support(sys.argv[1], {'port': 3389, 'fingerprint': ':'.join(['ab'] * 32), 'username': 'lintune', 'password': 'Zq3VtY8mN2pK7rLs9wXcE2Ee'})" "$2"; }
+expect "root, who is not a person, cannot answer for bob's screen" "! SA root $DSESS 2>/dev/null && ! C --support | grep -q 'shared'"
+expect "bob allows viewing" "SA bob $DSESS && sleep 4 && [ \"\$(q \"select concat(consent, ':', rdp_username, ':', rdp_port, ':', rdp_password_sealed is not null, ':', instr(hex(rdp_password_sealed), hex('Zq3VtY8mN2pK7rLs9wXcE2Ee'))) from support_sessions where id='$DSESS'\")\" = view:lintune:3389:1:0 ]"
+unlimit; drive desktopcreds "$SID" "$W"
+lintune support forward --listen 127.0.0.1:3391 localhost:8446 "$DCODE" 2>$W/forward.err & FWD=$!
+sleep 1
+expect "forward listens on loopback addresses only" "timeout 5 lintune support forward --listen 0.0.0.0:3392 localhost:8446 $DCODE 2>&1 | grep -q 'loopback address only'"
+expect "the sysadmin's client reaches bob's screen through the relay" \
+    "[ \"\$(python3 -I -c \"import socket; c = socket.create_connection(('127.0.0.1', 3391)); c.sendall(b'rdp-hello'); print(c.recv(100).decode())\")\" = RDP-HELLO ]"
+wait $RDPID 2>/dev/null || true; wait $FWD 2>/dev/null || true
+expect "the session is recorded as joined" "sleep 2; [ \"\$(q \"select connected_at is not null from support_sessions where id='$DSESS'\")\" = 1 ]"
+expect "when the session ends, its password is forgotten, the tunnel goes and so does the ask" \
+    "sleep 3; [ \"\$(q \"select concat(state, ':', rdp_password_sealed is null) from support_sessions where id='$DSESS'\")\" = ended:1 ] && [ ! -e /var/lib/lintune/companion-in/support-$DSESS.json ] && ! pgrep -u lintune -f \"support-tunnel $DSESS\" >/dev/null"
+# A second session, which bob lets control and then ends himself.
+python3 -I -c "
+import socket, time
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', 3389)); s.listen()
+c, _ = s.accept(); time.sleep(60)" & RDPID=$!
+unlimit; drive desktopsupport2 "$SID" "$W"
+worker; F; sleep 2
+DCODE2=$(cat $W/desktop2.code); DSESS2=${DCODE2%%.*}
+SA bob $DSESS2; sleep 3
+lintune support forward --listen 127.0.0.1:3391 localhost:8446 "$DCODE2" 2>/dev/null & FWD=$!
+sleep 1; python3 -I -c "import socket, time; c = socket.create_connection(('127.0.0.1', 3391)); time.sleep(30)" & HOLD=$!
+sleep 3
+expect "bob lets the sysadmin take control, which is recorded" \
+    "runuser -u bob -- env LINTUNE_COMPANION_SOCKET=$CS /usr/bin/python3 -I -c \"import sys; sys.path.insert(0, '/usr/lib/lintune-companion'); from lintune_companion import client; client.support_control('$DSESS2')\" && sleep 4 && [ \"\$(q \"select consent from support_sessions where id='$DSESS2'\")\" = control ]"
+expect "bob ends the session himself, which closes it at once" \
+    "C --end-support $DSESS2 >/dev/null && sleep 4 && [ \"\$(q \"select concat(state, ':', ended_by, ':', rdp_password_sealed is null) from support_sessions where id='$DSESS2'\")\" = 'ended:the person:1' ] && ! pgrep -u lintune -f \"support-tunnel $DSESS2\" >/dev/null"
+kill $HOLD $FWD $RDPID 2>/dev/null || true
+# A third, which bob refuses.
+unlimit; drive desktopsupport3 "$SID" "$W"
+worker; F; sleep 2
+DSESS3=$(cut -d. -f1 $W/desktop3.code)
+expect "bob refuses, and nothing is shared" "C --refuse-support $DSESS3 | grep -q Refused && sleep 4 && [ \"\$(q \"select concat(state, ':', consent, ':', rdp_username is null) from support_sessions where id='$DSESS3'\")\" = ended:refused:1 ]"
+unlimit; drive desktopcheck "$SID" "$W"
+q "update systems set class='$SCLASS' where id='$SID'" >/dev/null
 kill $CPID 2>/dev/null || true; rm -rf /run/lintune-companion-e2e
 unlimit; drive companionwithdraw "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once; F

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -159,6 +160,12 @@ type companionAsk struct {
 	Topic       string `json:"topic,omitempty"`
 	Message     string `json:"message,omitempty"`
 	Credential  string `json:"credential,omitempty"`
+	Session     string `json:"session,omitempty"`
+	Answer      string `json:"answer,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	Username    string `json:"username,omitempty"`
+	Password    string `json:"password,omitempty"`
 }
 
 type companionAnswer struct {
@@ -172,6 +179,7 @@ type companionAnswer struct {
 	Keys      []KeyEnrolment   `json:"keys,omitempty"`
 	Portal    string           `json:"portal,omitempty"`
 	Code      string           `json:"code,omitempty"`
+	Support   []SupportView    `json:"support,omitempty"`
 }
 
 // Companion is the local service.
@@ -301,6 +309,7 @@ func (c *Companion) handle(conn *net.UnixConn) {
 func (c *Companion) respond(name string, uid int, ask companionAsk) companionAnswer {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.tidySupport()
 	switch ask.Op {
 	case "status":
 		return companionAnswer{OK: true, Status: c.status(name)}
@@ -334,6 +343,18 @@ func (c *Companion) respond(name string, uid int, ask companionAsk) companionAns
 		}
 		_, _, portal := c.requests(name)
 		return companionAnswer{OK: true, Queued: id, Code: code, Portal: portal}
+	case "support":
+		return companionAnswer{OK: true, Support: c.supportAsks(name)}
+	case "support-answer":
+		if err := c.answerSupport(name, ask); err != nil {
+			return companionAnswer{Error: err.Error()}
+		}
+		return companionAnswer{OK: true, Support: c.supportAsks(name)}
+	case "support-control", "support-end":
+		if err := c.changeSupport(name, ask.Session, strings.TrimPrefix(ask.Op, "support-")); err != nil {
+			return companionAnswer{Error: err.Error()}
+		}
+		return companionAnswer{OK: true, Support: c.supportAsks(name)}
 	}
 	return companionAnswer{Error: "unknown request"}
 }

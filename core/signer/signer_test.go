@@ -404,9 +404,23 @@ func TestSupportGrants(t *testing.T) {
 		t.Fatal("a grant in the past was signed")
 	}
 	bad = g
-	bad.Kind = "desktop"
+	bad.Kind = "screen"
 	if ask(bad).Code == 200 {
 		t.Fatal("an unknown kind was signed")
+	}
+	bad = g
+	bad.Kind = "desktop"
+	if ask(bad).Code == 200 {
+		t.Fatal("a desktop session that names no account was signed")
+	}
+	bad.User = "alice"
+	bad.NotAfter = now.Add(3 * time.Hour)
+	if ask(bad).Code == 200 {
+		t.Fatal("a desktop session longer than two hours was signed")
+	}
+	bad.NotAfter = now.Add(time.Hour)
+	if ask(bad).Code != 200 {
+		t.Fatal("a desktop session for alice's screen was refused")
 	}
 	rec := ask(g)
 	if rec.Code != 200 {

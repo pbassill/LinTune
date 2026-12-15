@@ -6,8 +6,8 @@
   <tbody>
   <?php foreach ($sessions as $x): ?>
     <tr><td class="small"><?= Ui::utc($x['requested_at']) ?></td><td><a href="/systems/<?= e($x['system_id']) ?>/support"><?= e($x['hostname'] ?: $x['system_id']) ?></a></td>
-    <td class="small"><?= e($x['opened_by_name']) ?><?= $x['person'] !== '' ? ', for ' . e($x['person']) : '' ?><div class="text-body-secondary"><?= e($x['reason']) ?></div></td>
-    <td class="small"><?= e(Support::STATES[$x['state']]) ?><?= $x['detail'] !== '' ? '<div class="text-body-secondary">' . e($x['detail']) . '</div>' : '' ?></td>
+    <td class="small"><?= $x['kind'] === 'desktop' ? '<i class="fa-solid fa-display me-1" aria-hidden="true"></i><span class="visually-hidden">Desktop: </span>' : '' ?><?= e($x['opened_by_name']) ?><?= $x['person'] !== '' ? ', for ' . e($x['person']) : '' ?><div class="text-body-secondary"><?= e($x['reason']) ?></div></td>
+    <td class="small"><?= e(Support::STATES[$x['state']]) ?><?= $x['consent'] ? '<div>' . e(Support::CONSENT[$x['consent']]) . '</div>' : '' ?><?= $x['detail'] !== '' ? '<div class="text-body-secondary">' . e($x['detail']) . '</div>' : '' ?></td>
     <td class="small"><?= e(Support::duration($x)) ?></td></tr>
   <?php endforeach; ?>
   <?php if ($sessions === []): ?><tr><td colspan="5" class="text-body-secondary">No sessions yet.</td></tr><?php endif; ?>

@@ -98,6 +98,16 @@ final class SecretBox
         return $nonce . sodium_crypto_secretbox($plain, $nonce, self::key());
     }
 
+    /**
+     * The key pair that desktop support credentials are sealed to. The agent
+     * API, which does not hold the server key, seals to the public half the
+     * console stored on the session; only the console can open them.
+     */
+    public static function supportKeypair(?string $serverKey = null): string
+    {
+        return sodium_crypto_box_seed_keypair(sodium_crypto_generichash('LinTune desktop support credentials', $serverKey ?? self::key(), SODIUM_CRYPTO_BOX_SEEDBYTES));
+    }
+
     public static function open(string $sealed): string
     {
         $nonce = substr($sealed, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);

@@ -110,12 +110,15 @@ func (f *Fetcher) takeUp(id string) error {
 	if err := writeJSONAtomic(filepath.Join(f.p.SupportDir(), id+".json"), supportFile{Grant: acc.Grant, Token: acc.Token}, 0o600); err != nil {
 		return err
 	}
-	// The applier reads the grant, which holds no secret, from the spool.
-	if err := os.Chmod(f.p.SupportSpool(), 0o755); err != nil {
-		return err
-	}
-	if err := writeJSONAtomic(filepath.Join(f.p.SupportSpool(), id+".json"), acc.Grant, 0o644); err != nil {
-		return err
+	// The applier reads the grant, which holds no secret, from the spool,
+	// to start the SSH server; a desktop session needs no SSH server.
+	if g.Kind == "ssh" {
+		if err := os.Chmod(f.p.SupportSpool(), 0o755); err != nil {
+			return err
+		}
+		if err := writeJSONAtomic(filepath.Join(f.p.SupportSpool(), id+".json"), acc.Grant, 0o644); err != nil {
+			return err
+		}
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -194,20 +197,52 @@ func SupportTunnel(p Paths, id string) error {
 	if err != nil {
 		return err
 	}
+	port := SSHPort
+	var desk *desktopWatch
+	if g.Kind == "desktop" {
+		desk = &desktopWatch{p: p, id: id, g: g, report: report, status: func() string {
+			var st struct {
+				State string `json:"state"`
+			}
+			if err := c.do("POST", "/agent/v1/support/"+id, map[string]string{"event": "status"}, &st); err != nil {
+				return ""
+			}
+			return st.State
+		}, now: func() time.Time { return time.Now().UTC() }, sleep: time.Sleep}
+		defer desk.close()
+		a, err := desk.consent()
+		if err != nil {
+			log.Printf("support session %s: %v", id, err)
+			return nil
+		}
+		port = a.Port
+		log.Printf("support session %s: %s allowed %s to see their screen", id, g.User, g.Admin)
+	}
 	log.Printf("support session %s: waiting at the relay %s until %s", id, g.Relay, g.NotAfter.Format(time.RFC3339))
 	relayConn, err := support.Dial(g.Relay, tlsCfg, support.Hello{Side: "agent", Grant: sf.Grant, Token: sf.Token}, time.Until(g.NotAfter))
 	if err != nil {
 		report("failed", map[string]any{"detail": "the relay: " + err.Error()})
 		return err
 	}
-	local, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(SSHPort)), 30*time.Second)
+	if desk != nil && desk.watch() {
+		relayConn.Close()
+		return nil
+	}
+	local, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(port)), 30*time.Second)
 	if err != nil {
 		relayConn.Close()
-		report("failed", map[string]any{"detail": "the SSH server on this system did not answer: " + err.Error()})
+		what := "the SSH server on this system"
+		if desk != nil {
+			what = "the remote desktop service on this workstation"
+		}
+		report("failed", map[string]any{"detail": what + " did not answer: " + err.Error()})
 		return err
 	}
 	report("connected", nil)
-	log.Printf("support session %s: joined; carrying the SSH connection", id)
+	if desk != nil {
+		desk.connected()
+	}
+	log.Printf("support session %s: joined; carrying the %s connection", id, map[bool]string{true: "remote desktop", false: "SSH"}[desk != nil])
 	stop := make(chan struct{})
 	// The session ends when the console ends it, or when the grant expires.
 	go func() {
@@ -215,10 +250,24 @@ func SupportTunnel(p Paths, id string) error {
 		defer t.Stop()
 		expire := time.NewTimer(time.Until(g.NotAfter))
 		defer expire.Stop()
+		// A desktop session also ends when the person ends it, and reports
+		// their letting the sysadmin take control.
+		var personC <-chan time.Time
+		if desk != nil {
+			pt := time.NewTicker(2 * time.Second)
+			defer pt.Stop()
+			personC = pt.C
+		}
 		for {
 			select {
 			case <-stop:
 				return
+			case <-personC:
+				if desk.watch() {
+					relayConn.Close()
+					local.Close()
+					return
+				}
 			case <-expire.C:
 				relayConn.Close()
 				local.Close()
@@ -237,7 +286,11 @@ func SupportTunnel(p Paths, id string) error {
 	}()
 	toSystem, fromSystem := support.Pipe(relayConn, local)
 	close(stop)
-	report("ended", map[string]any{"bytes_to_system": toSystem, "bytes_from_system": fromSystem})
+	ended := map[string]any{"bytes_to_system": toSystem, "bytes_from_system": fromSystem}
+	if desk != nil && desk.ended {
+		ended["by"] = "person"
+	}
+	report("ended", ended)
 	log.Printf("support session %s: ended (%d bytes in, %d out)", id, toSystem, fromSystem)
 	return nil
 }
@@ -272,8 +325,8 @@ func (a *Applier) supportTick() {
 			continue
 		}
 		g, err := a.trust.VerifySupportGrant(&sg, a.cfg.Tenant, a.cfg.SystemID, now)
-		if err != nil {
-			_ = os.Remove(path) // expired, or not for this system
+		if err != nil || g.Kind != "ssh" {
+			_ = os.Remove(path) // expired, not for this system, or not for SSH
 			continue
 		}
 		if g.NotAfter.After(until) {
