@@ -83,7 +83,7 @@ stage lintune-companion all "LinTune desktop companion
  offers the applications their organisation makes available on it. It
  holds no privilege and speaks only to the LinTune agent on the computer." \
     "lintune-agent (= $VERSION), adduser, python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5)"
-echo "Recommends: gnome-shell-extension-appindicator" >> "$WORK/lintune-companion/DEBIAN/control"
+echo "Recommends: gnome-shell-extension-appindicator, pamu2fcfg" >> "$WORK/lintune-companion/DEBIAN/control"
 R=$WORK/lintune-companion
 C=$REPO/desktop/companion
 install -D -m 0755 "$C/lintune-companion" "$R/usr/bin/lintune-companion"

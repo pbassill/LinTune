@@ -88,3 +88,19 @@ def restart(at) -> dict:
     if isinstance(at, datetime):
         at = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return ask("restart", at=at)["status"]
+
+
+def ask_for_help(topic: str, message: str) -> str:
+    return ask("help", topic=topic, message=message)["queued"]
+
+
+def requests() -> dict:
+    """The person's requests for help and keys' enrolments, and the portal."""
+    a = ask("requests")
+    return {"help": a.get("help") or [], "keys": a.get("keys") or [], "portal": a.get("portal") or ""}
+
+
+def enrol_key(credential: str) -> dict:
+    """Sends a key's credential; returns the code to confirm it with."""
+    a = ask("enrol-key", credential=credential)
+    return {"code": a["code"], "portal": a.get("portal") or ""}

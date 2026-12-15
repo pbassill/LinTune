@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 from datetime import datetime, timedelta, timezone
 
 import gi
@@ -21,7 +22,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import APP_ID, VERSION, client  # noqa: E402
+from . import APP_ID, VERSION, client, keys  # noqa: E402
 from .cli import parser  # noqa: E402
 from .schedule import restart_choices, when  # noqa: E402
 from .tray import Tray  # noqa: E402
@@ -143,8 +144,15 @@ class Window(Adw.ApplicationWindow):
 
         self.overview = Gtk.Stack(hexpand=True, vexpand=True)
         self.apps = Gtk.Stack(hexpand=True, vexpand=True)
+        self.help = self._help_page()
         self.stack.add_titled_with_icon(self.overview, "overview", "This computer", "computer-symbolic")
         self.stack.add_titled_with_icon(self.apps, "apps", "Applications", "system-software-install-symbolic")
+        self.stack.add_titled_with_icon(self.help, "help", "Help", "help-browser-symbolic")
+        # What each page was last drawn from: a page is drawn again only when
+        # that changes, so that a choice half made is not swept away.
+        self.drawn: dict[str, str] = {}
+        self.enrolling = False
+        self.restart_pick = 0
         self.connect("map", lambda *_: self.start_polling())
         self.connect("unmap", lambda *_: self.stop_polling())
 
@@ -164,18 +172,31 @@ class Window(Adw.ApplicationWindow):
         self.refresh()
         return True
 
+    def _draw(self, key: str, data, build) -> None:
+        """Builds a page again only if what it shows has changed."""
+        token = json.dumps(data, sort_keys=True, default=str)
+        if self.drawn.get(key) != token:
+            self.drawn[key] = token
+            build()
+
     def refresh(self) -> None:
         try:
             st = client.status()
+            reqs = client.requests()
         except client.CompanionError as e:
+            self.drawn.clear()
             self._show(self.overview, self._trouble(str(e)))
             self._show(self.apps, self._trouble(str(e)))
             return
-        self.app.observe(st)
-        self._show(self.overview, self._overview(st))
+        self.app.observe(st, reqs)
+        self._draw("overview", [st, reqs["keys"], self.enrolling],
+                   lambda: self._show(self.overview, self._overview(st, reqs)))
+        self._draw("help", reqs["help"], lambda: self._requests(reqs["help"]))
         try:
-            self._show(self.apps, self._applications(client.applications()))
+            apps = client.applications()
+            self._draw("apps", apps, lambda: self._show(self.apps, self._applications(apps)))
         except client.CompanionError as e:
+            self.drawn.pop("apps", None)
             self._show(self.apps, self._trouble(str(e)))
 
     @staticmethod
@@ -196,7 +217,7 @@ class Window(Adw.ApplicationWindow):
 
     # --- this computer ---
 
-    def _overview(self, st: dict) -> Gtk.Widget:
+    def _overview(self, st: dict, reqs: dict | None = None) -> Gtk.Widget:
         page = Adw.PreferencesPage()
         group = Adw.PreferencesGroup(title="This computer")
         name = Adw.ActionRow(title=st.get("hostname") or "This computer",
@@ -222,7 +243,148 @@ class Window(Adw.ApplicationWindow):
         restart = st.get("restart")
         if restart and restart.get("needed"):
             page.add(self._restart(restart))
+        if st.get("managed"):
+            page.add(self._security_key((reqs or {}).get("keys", []), (reqs or {}).get("portal", "")))
         return page
+
+    # --- the security key ---
+
+    def _security_key(self, enrolments: list[dict], portal: str) -> Adw.PreferencesGroup:
+        group = Adw.PreferencesGroup(title="Security key",
+                                     description="You sign in to LinTune computers with your password and a touch of your security key. "
+                                                 "Enrol a new key here, then confirm it in the portal.")
+        waiting = [k for k in enrolments if k.get("state") in ("sending", "pending")]
+        for k in waiting:
+            expires = client.parse_time(k.get("expires_at"))
+            row = Adw.ActionRow(title=f"Confirm it in the portal with the code {keys.spaced(k.get('code', ''))}",
+                                subtitle=(f"Sign in to {portal} " if portal else "Sign in to the LinTune portal ")
+                                + "and type the code under Signing in to your computer"
+                                + (f", by {when(expires, now())}." if expires else ", within two hours."))
+            row.set_subtitle_lines(3)
+            row.add_prefix(Gtk.Image(icon_name="dialog-password-symbolic"))
+            if portal:
+                go = Gtk.Button(label="Open the portal", valign=Gtk.Align.CENTER)
+                go.connect("clicked", lambda *_: Gtk.UriLauncher.new(portal).launch(self, None, None, None))
+                row.add_suffix(go)
+            group.add(row)
+        latest = enrolments[0] if enrolments else None
+        if not waiting and latest and latest.get("state") in ("confirmed", "rejected", "expired"):
+            words = {"confirmed": "Your new key is enrolled for signing in.",
+                     "rejected": "The last key enrolled here was set aside in the portal.",
+                     "expired": "The last key enrolled here was not confirmed in time; enrol it again."}
+            group.add(Adw.ActionRow(title=words[latest["state"]]))
+        enrol = Adw.ActionRow(title="Enrol a security key", subtitle="Plug in your key first. You touch it once, when it flashes.")
+        enrol.add_prefix(Gtk.Image(icon_name="security-high-symbolic"))
+        if self.enrolling:
+            enrol.set_subtitle("Touch your key now: it is flashing.")
+            enrol.add_suffix(Gtk.Spinner(spinning=True, valign=Gtk.Align.CENTER))
+        else:
+            button = Gtk.Button(label="Enrol", valign=Gtk.Align.CENTER)
+            button.connect("clicked", lambda *_: self.enrol_key())
+            enrol.add_suffix(button)
+        group.add(enrol)
+        return group
+
+    def enrol_key(self) -> None:
+        if self.enrolling:
+            return
+        self.enrolling = True
+        self.toast("Touch your security key when it flashes.")
+        self.refresh()
+
+        def work():
+            try:
+                got = client.enrol_key(keys.make_credential())
+                GLib.idle_add(self._enrolled, got, None)
+            except (keys.EnrolmentError, client.CompanionError) as e:
+                GLib.idle_add(self._enrolled, None, str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _enrolled(self, got: dict | None, error: str | None) -> bool:
+        self.enrolling = False
+        if error:
+            self.toast(error)
+        else:
+            where = got["portal"] or "the LinTune portal"
+            dialog = Adw.AlertDialog(heading="Now confirm it in the portal",
+                                     body=f"Sign in to {where} and type this code under Signing in to your computer, within two hours:\n\n"
+                                          f"{keys.spaced(got['code'])}\n\nUntil then the key does not count for signing in.")
+            dialog.add_response("ok", "Done")
+            dialog.present(self)
+        self.refresh()
+        return False
+
+    # --- help ---
+
+    def _help_page(self) -> Gtk.Widget:
+        """The form stays as it is between refreshes; the list below it is redrawn."""
+        self.help_page = Adw.PreferencesPage()
+        form = Adw.PreferencesGroup(title="Ask for help",
+                                    description="Your IT team sees your request, with this computer's name, and answers here. "
+                                                "For a device you need, such as a headset or a drive, say what it is.")
+        self.topics = list(keys.TOPICS.items())
+        self.topic = Adw.ComboRow(title="About", model=Gtk.StringList.new([label for _, label in self.topics]))
+        form.add(self.topic)
+        self.message = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False, top_margin=8, bottom_margin=8,
+                                    left_margin=10, right_margin=10)
+        self.message.update_property([Gtk.AccessibleProperty.LABEL], ["What you need help with"])
+        frame = Gtk.Frame(child=Gtk.ScrolledWindow(child=self.message, min_content_height=120, hscrollbar_policy=Gtk.PolicyType.NEVER),
+                          margin_top=12)
+        frame.add_css_class("view")
+        form.add(frame)
+        send = Gtk.Button(label="Send", halign=Gtk.Align.END, margin_top=12)
+        send.add_css_class("suggested-action")
+        send.connect("clicked", lambda *_: self._send_help())
+        form.add(send)
+        self.help_page.add(form)
+        self.help_list: Adw.PreferencesGroup | None = None
+        return self.help_page
+
+    def _send_help(self) -> None:
+        buf = self.message.get_buffer()
+        text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+        try:
+            client.ask_for_help(self.topics[self.topic.get_selected()][0], text)
+        except client.CompanionError as e:
+            self.toast(str(e))
+            return
+        buf.set_text("")
+        self.toast("Sent. Your IT team hears of it at this computer's next check-in.")
+        self.refresh()
+
+    def _requests(self, items: list[dict]) -> None:
+        if self.help_list is not None:
+            self.help_page.remove(self.help_list)
+        self.help_list = Adw.PreferencesGroup(title="Your requests")
+        if not items:
+            self.help_list.set_description("You have not asked for help from this computer recently.")
+        states = {"sending": "Waiting to be sent", "open": "Waiting for an answer", "answered": "Answered", "closed": "Closed",
+                  "refused": "Not sent"}
+        for h in items:
+            asked = client.parse_time(h.get("created_at"))
+            row = Adw.ExpanderRow(title=keys.TOPICS.get(h.get("topic", ""), "Request"),
+                                  subtitle=(when(asked, now()).capitalize() + " · " if asked else "") + states.get(h.get("status", ""), ""))
+            if h.get("status") == "answered":
+                row.set_expanded(True)
+            if h.get("message"):
+                row.add_row(self._text_row("You asked", h["message"]))
+            if h.get("reply"):
+                replied = client.parse_time(h.get("replied_at"))
+                who = h.get("replied_by") or "Your IT team"
+                row.add_row(self._text_row(f"{who} answered" + (f", {when(replied, now())}" if replied else ""), h["reply"]))
+            self.help_list.add(row)
+        self.help_page.add(self.help_list)
+
+    @staticmethod
+    def _text_row(heading: str, text: str) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=10, margin_bottom=10, margin_start=12, margin_end=12)
+        title = Gtk.Label(label=heading, xalign=0)
+        title.add_css_class("caption-heading")
+        body = Gtk.Label(label=text, xalign=0, wrap=True, selectable=True)
+        box.append(title)
+        box.append(body)
+        return box
 
     def _restart(self, r: dict) -> Adw.PreferencesGroup:
         due = client.parse_time(r.get("due")) or now()
@@ -243,6 +405,11 @@ class Window(Adw.ApplicationWindow):
         choices = restart_choices(now(), due)[1:]
         if choices:
             combo = Adw.ComboRow(title="Restart", model=Gtk.StringList.new([label for label, _ in choices]))
+            # The page is drawn again as the computer checks in: keep what
+            # the person has picked.
+            if self.restart_pick < len(choices):
+                combo.set_selected(self.restart_pick)
+            combo.connect("notify::selected", lambda c, _p: setattr(self, "restart_pick", c.get_selected()))
             combo.add_prefix(Gtk.Image(icon_name="system-reboot-symbolic"))
             button = Gtk.Button(label="Choose", valign=Gtk.Align.CENTER)
             button.add_css_class("suggested-action")
@@ -332,12 +499,13 @@ class Companion(Adw.Application):
         self.tray: Tray | None = None
         self.background = False
         self.noticed: dict[str, str] = {}
+        self.answers_seen: set[str] | None = None
         self.terminal = Gtk.CssProvider()
         self.terminal.load_from_string(TERMINAL_CSS)
 
     def do_startup(self) -> None:
         Adw.Application.do_startup(self)
-        for name, handler in (("show", lambda *_: self.do_activate()), ("refresh", lambda *_: self.window and self.window.refresh()),
+        for name, handler in (("show", lambda *_: self.do_activate()), ("show-help", lambda *_: self.show_page("help")), ("refresh", lambda *_: self.window and self.window.refresh()),
                               ("about", lambda *_: self.about()), ("restart-now", lambda *_: self.restart_now()),
                               ("quit", lambda *_: self.quit())):
             action = Gio.SimpleAction.new(name, None)
@@ -370,6 +538,11 @@ class Companion(Adw.Application):
             self.window.connect("close-request", self._closed)
         self.window.present()
 
+    def show_page(self, name: str) -> None:
+        self.do_activate()
+        if self.window:
+            self.window.stack.set_visible_child_name(name)
+
     def _closed(self, *_args) -> bool:
         self.window = None
         return False
@@ -400,14 +573,16 @@ class Companion(Adw.Application):
 
     def poll(self) -> bool:
         try:
-            self.observe(client.status())
+            self.observe(client.status(), client.requests())
         except client.CompanionError:
             if self.tray:
                 self.tray.update(False, "LinTune could not be reached")
         return True
 
-    def observe(self, st: dict) -> None:
+    def observe(self, st: dict, reqs: dict | None = None) -> None:
         """Updates the tray and tells the person, once, what needs them."""
+        if reqs is not None:
+            self.observe_answers(reqs.get("help", []))
         r = st.get("restart") or {}
         needed = bool(r.get("needed"))
         due = client.parse_time(r.get("due"))
@@ -433,6 +608,23 @@ class Companion(Adw.Application):
             self.notify_once("needed", since, "Restart needed",
                              f"Security updates are installed and take effect after a restart, by {when(due, now())}. "
                              "Choose a time that suits you.")
+
+    def observe_answers(self, items: list[dict]) -> None:
+        """Tells the person when their IT team answers. Answers already there
+        when the companion starts are not announced again."""
+        answered = {h["id"] + (h.get("replied_at") or "") for h in items if h.get("reply")}
+        if self.answers_seen is None:
+            self.answers_seen = answered
+            return
+        for h in items:
+            token = h["id"] + (h.get("replied_at") or "")
+            if h.get("reply") and token not in self.answers_seen:
+                self.answers_seen.add(token)
+                n = Gio.Notification.new((h.get("replied_by") or "Your IT team") + " has answered")
+                n.set_body(h["reply"][:200])
+                n.set_icon(Gio.ThemedIcon.new("help-browser-symbolic"))
+                n.set_default_action("app.show-help")
+                self.send_notification("lintune-help-" + h["id"], n)
 
     def notify_once(self, key: str, token: str, title: str, body: str, buttons: bool = True) -> None:
         if self.noticed.get(key) == token:
