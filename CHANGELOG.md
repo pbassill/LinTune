@@ -2,6 +2,24 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.17.0 (2026-12-14): the desktop companion
+
+The sixth part of phase 5 of the specification: the first part of the desktop companion.
+
+### Added
+
+- **The desktop companion** (`lintune-companion`, a package of its own for workstations): an application in the system tray, in Python with GTK 4 and libadwaita, that shows that the computer is managed and healthy, says when a restart is needed and lets the person choose the moment within the limit, and lists the applications offered to them on that computer to install or remove without an administrator. It tells the person when a restart becomes needed and shortly before the time they chose, and has light, dark and VT100 styles. The same answers are available in a terminal with `lintune-companion --status`, `--apps`, `--install`, `--remove` and `--restart`.
+- **The companion's service** (`lintune-agent companion`), started on demand by `lintune-companion.socket`, running as its own account with no network. It learns who asks from the kernel, answers people only about themselves, and keeps the requests for the fetcher and the chosen restart time for the applier.
+- **Restart choices:** the applier publishes the restart a computer needs to `/var/lib/lintune/status/restart.json`, and restarts a workstation at the time a person chose if it falls before the restart is due. `lintune status` shows a pending restart.
+- **`POST /agent/v1/companion`:** the server honours people's requests only for a person with an account on that computer who is offered the application there, audits them as `companion.app_installed` and `companion.app_removed`, and returns what each person on the computer is offered.
+- **Tests:** Go tests of the service, over a real socket, and of restarts at the chosen time; PHP tests of the server's refusals and offers; Python tests of the application's parts that need no display, in a CI job of their own that also loads it with GTK. The end-to-end test installs the package, asks the service as a person and as root, has the fetcher bring the offers, installs and removes an application at the person's request, checks that a request the person could not have made is refused, and chooses a restart time within and beyond the limit.
+
+### Changed
+
+- The catalogue and the package rules accept `lintune-companion`, alone of LinTune's packages, so that the companion is deployed by policy like any application; it comes from LinTune's own repository, is updated with the agent, and takes no repository, version or hold of its own.
+- `Applications::choose` records which route a choice came by, so the portal's are still audited as `portal.app_installed` and `portal.app_removed`.
+- The fetcher's unit may write `/var/lib/lintune/companion-in` and read `/var/lib/lintune/companion` where the companion is installed.
+
 ## 0.16.0 (2026-12-14): printers
 
 The fifth part of phase 5 of the specification.

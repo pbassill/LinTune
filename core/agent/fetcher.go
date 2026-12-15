@@ -57,6 +57,10 @@ type fetcherState struct {
 	DisksDeposited map[string]time.Time `json:"disks_deposited,omitempty"`
 	DisksDigest    string               `json:"disks_digest,omitempty"`
 	DisksReported  time.Time            `json:"disks_reported"`
+	// CompanionSynced and CompanionGeneration: when the desktop companion's
+	// requests and offers were last exchanged, and at which generation.
+	CompanionSynced     time.Time `json:"companion_synced"`
+	CompanionGeneration uint64    `json:"companion_generation"`
 	// SupportStarted records the support sessions taken up, so that each
 	// is taken up once.
 	SupportStarted map[string]time.Time `json:"support_started,omitempty"`
@@ -181,6 +185,11 @@ func (f *Fetcher) Cycle() error {
 	}
 	if err := f.sendPatchReports(); err != nil {
 		return fmt.Errorf("patching report: %w", err)
+	}
+	// People's requests from the desktop companion; a failure here waits
+	// for the next round and holds nothing else up.
+	if err := f.syncCompanion(); err != nil {
+		log.Printf("companion: %v", err)
 	}
 	if err := f.renewIfDue(); err != nil {
 		return fmt.Errorf("certificate renewal: %w", err)

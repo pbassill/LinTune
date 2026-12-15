@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    deb-systemd-helper disable lintune-companion.socket >/dev/null || true
+    [ -d /run/systemd/system ] && systemctl daemon-reload || true
+fi
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/lintune/companion /var/lib/lintune/companion-in
+    deb-systemd-helper purge lintune-companion.socket >/dev/null || true
+    if getent passwd lintune-companion >/dev/null; then
+        deluser --system --quiet lintune-companion || true
+    fi
+fi
+exit 0

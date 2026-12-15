@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: Apache-2.0
+"""lintune-companion at the command line: the same service, in words.
+
+Without arguments, or with --background, the desktop application starts.
+The options below answer in the terminal and need no display, which suits
+people who work in a terminal and the end-to-end tests alike.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+
+from . import VERSION, client
+from .schedule import when
+
+USAGE = """lintune-companion                 open the LinTune window
+lintune-companion --background    start in the system tray, as at login
+lintune-companion --status        this computer, and any restart it needs
+lintune-companion --apps          the applications you can install here
+lintune-companion --install ID    ask to install one of them
+lintune-companion --remove ID     ask to remove one you installed
+lintune-companion --restart WHEN  choose when to restart: now, or a time
+                                  such as 2026-12-15T17:30 (local time)"""
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="lintune-companion", usage=USAGE, add_help=True)
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--background", action="store_true")
+    g.add_argument("--status", action="store_true")
+    g.add_argument("--apps", action="store_true")
+    g.add_argument("--install", metavar="ID")
+    g.add_argument("--remove", metavar="ID")
+    g.add_argument("--restart", metavar="WHEN")
+    g.add_argument("--version", action="store_true")
+    p.add_argument("--json", action="store_true", help="answer as JSON")
+    return p
+
+
+def wants_terminal(args: argparse.Namespace) -> bool:
+    return bool(args.status or args.apps or args.install or args.remove or args.restart or args.version)
+
+
+def describe_status(st: dict, now: datetime | None = None) -> str:
+    now = now or datetime.now(timezone.utc)
+    lines = [f"Computer:   {st.get('hostname') or 'this computer'}"]
+    if st.get("managed"):
+        lines.append(f"Managed by: LinTune ({st.get('tenant') or 'your organisation'})")
+        checkin = client.parse_time(st.get("last_checkin"))
+        if checkin:
+            lines.append(f"In touch:   {when(checkin, now)}")
+    lines.append("Health:     " + ("all is well" if st.get("healthy") else (st.get("note") or "unknown")))
+    r = st.get("restart")
+    if r and r.get("needed"):
+        due = client.parse_time(r.get("due"))
+        chosen = client.parse_time(r.get("chosen"))
+        line = "Restart:    needed to finish installing security updates"
+        if due:
+            line += f", by {when(due, now)}"
+        lines.append(line)
+        if r.get("planned"):
+            lines.append("            a restart is scheduled now: save your work")
+        elif chosen:
+            lines.append(f"            you chose {when(chosen, now)}")
+    return "\n".join(lines)
+
+
+def describe_apps(apps: list[dict]) -> str:
+    if not apps:
+        return "Your organisation offers no further applications on this computer."
+    out = []
+    for a in apps:
+        state = {"install": "waiting to install", "remove": "waiting to remove"}.get(a.get("pending", ""))
+        if not state:
+            state = "installed" if a.get("state") == "installed" else "available"
+        line = f"{a['id']}  {a['name']}: {state}"
+        if a.get("refused"):
+            line += f" (not done: {a['refused']})"
+        out.append(line)
+    return "\n".join(out)
+
+
+def parse_when(value: str):
+    if value == "now":
+        return "now"
+    t = datetime.fromisoformat(value)
+    return t.astimezone() if t.tzinfo is None else t
+
+
+def run(args: argparse.Namespace) -> int:
+    try:
+        if args.version:
+            print(VERSION)
+            return 0
+        if args.status:
+            st = client.status()
+            print(json.dumps(st, indent=2) if args.json else describe_status(st))
+        elif args.apps:
+            apps = client.applications()
+            print(json.dumps(apps, indent=2) if args.json else describe_apps(apps))
+        elif args.install or args.remove:
+            app = args.install or args.remove
+            (client.install if args.install else client.remove)(app)
+            print("Asked. LinTune hears of it at this computer's next check-in, usually within a minute.")
+        elif args.restart:
+            try:
+                at = parse_when(args.restart)
+            except ValueError:
+                print("lintune-companion: give now, or a time such as 2026-12-15T17:30", file=sys.stderr)
+                return 2
+            st = client.restart(at)
+            chosen = client.parse_time((st.get("restart") or {}).get("chosen"))
+            now = datetime.now(timezone.utc)
+            print(f"This computer will restart {when(chosen, now)}." if chosen else "Chosen.")
+    except client.CompanionError as e:
+        print(f"lintune-companion: {e}", file=sys.stderr)
+        return 1
+    return 0

@@ -63,6 +63,25 @@ jobs:
           website/build.sh
           website/tests/smoke.sh
 
+  companion:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+      - name: Compile
+        run: /usr/bin/python3 -m py_compile desktop/companion/lintune-companion desktop/companion/lintune_companion/*.py
+      - name: Unit tests
+        working-directory: desktop/companion
+        run: /usr/bin/python3 -m unittest discover -s tests -t . -v
+      - name: The application loads with GTK 4 and libadwaita
+        working-directory: desktop/companion
+        run: /usr/bin/python3 -c "import lintune_companion.app as a; a.Companion"
+
   e2e:
     runs-on: ubuntu-24.04
     needs: [go, php]
@@ -77,7 +96,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring mysql-server valkey-server jq apt-utils gnupg python3-yaml python3-cryptography libpam-u2f libpam-pwquality cryptsetup-bin curl openssh-client openssh-server cups
+          sudo apt-get install -y --no-install-recommends apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring mysql-server valkey-server jq apt-utils gnupg python3-yaml python3-cryptography libpam-u2f libpam-pwquality cryptsetup-bin curl openssh-client openssh-server cups python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
           sudo systemctl stop apache2 valkey-server || true
           sudo systemctl start mysql
       - name: End-to-end test

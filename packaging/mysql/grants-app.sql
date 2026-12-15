@@ -279,3 +279,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.printer_assignments TO 'lintune_
 GRANT SELECT ON lintune.printers TO 'lintune_worker'@'localhost';
 GRANT SELECT ON lintune.printer_assignments TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;
+
+-- Version 0.17.0, no migration: the desktop companion. The agent API answers
+-- people's requests to install or remove what they are offered, through
+-- their system, and returns what each person on the system is offered.
+GRANT SELECT (id, tenant_id, username, status, deleted_at) ON lintune.users TO 'lintune_agent'@'localhost';
+GRANT SELECT ON lintune.self_service TO 'lintune_agent'@'localhost';
+GRANT SELECT (id, tenant_id, name, publisher, description, kind) ON lintune.applications TO 'lintune_agent'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.app_self_installs TO 'lintune_agent'@'localhost';
+FLUSH PRIVILEGES;

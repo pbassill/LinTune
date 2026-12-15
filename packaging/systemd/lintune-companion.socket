@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# Where the desktop companion asks the agent about this computer. Anyone on
+# the computer may connect; the service learns from the kernel who did, and
+# answers people (UID 1000 and above) only about themselves.
+
+[Unit]
+Description=LinTune desktop companion socket
+Documentation=https://github.com/pbassill/LinTune
+
+[Socket]
+ListenStream=/run/lintune-companion.sock
+SocketMode=0666
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

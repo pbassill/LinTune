@@ -49,6 +49,7 @@ final class AgentApi
         $r->add('POST', '/agent/v1/patching', fn(Request $q) => $this->patching($q));
         $r->add('POST', '/agent/v1/settings', fn(Request $q) => $this->settings($q));
         $r->add('POST', '/agent/v1/app-config', fn(Request $q) => $this->appConfig($q));
+        $r->add('POST', '/agent/v1/companion', fn(Request $q) => $this->companion($q));
         $r->add('POST', '/agent/v1/support/{id}', fn(Request $q, array $p) => $this->support($q, $p['id']));
         return $r;
     }
@@ -297,6 +298,16 @@ final class AgentApi
             throw new HttpError(404, 'no such session');
         }
         return Response::json(\LinTune\Domain\Support::agentEvent($this->db, $s, $id, $q->json()));
+    }
+
+    /** The desktop companion's requests, and what each person here is offered. */
+    private function companion(Request $q): Response
+    {
+        $s = $this->system($q);
+        if (strlen($q->body) > 64 * 1024) {
+            throw new HttpError(413, 'too many requests at once');
+        }
+        return Response::json(\LinTune\Domain\Companion::sync($this->db, $s, $q->json()));
     }
 
     /** The application configuration report, with the system's key for secrets. */

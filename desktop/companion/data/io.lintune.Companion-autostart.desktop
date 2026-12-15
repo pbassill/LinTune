@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LinTune
+Comment=The LinTune companion in the system tray
+Icon=io.lintune.Companion
+Exec=lintune-companion --background
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=5
+X-GNOME-UsesNotifications=true

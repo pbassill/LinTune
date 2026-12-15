@@ -33,6 +33,8 @@ final class Applications
     /** The first agent release that understands software resources. */
     public const AGENT_MIN = '0.6.0';
 
+    /** The one LinTune package the catalogue may hold: the desktop companion. */
+    public const COMPANION = 'lintune-companion';
     public const DEB_NAME = '/^[a-z0-9][a-z0-9+.-]{1,99}$/';
     public const DEB_VERSION = '/^[0-9A-Za-z.+~:-]{1,100}\*?$/';
     public const SNAP_NAME = '/^[a-z0-9](-?[a-z0-9])*$/';
@@ -300,8 +302,15 @@ final class Applications
               'description' => mb_substr(trim((string) ($in['description'] ?? '')), 0, 500), 'kind' => $kind, 'package' => $package,
               'repository_id' => null, 'version' => '', 'hold' => 0, 'channel' => '', 'classic' => 0];
         if ($kind === 'deb') {
-            if (!preg_match(self::DEB_NAME, $package) || str_starts_with($package, 'lintune-')) {
+            if (!preg_match(self::DEB_NAME, $package) || (str_starts_with($package, 'lintune-') && $package !== self::COMPANION)) {
                 throw new HttpError(400, 'That is not a Debian package name LinTune can manage.');
+            }
+            if ($package === self::COMPANION) {
+                // From LinTune's own repository, and updated with the agent.
+                if (($in['repository_id'] ?? '') !== '' || trim((string) ($in['version'] ?? '')) !== '' || !empty($in['hold'])) {
+                    throw new HttpError(400, 'The desktop companion comes from LinTune\'s own repository and is updated with the agent: give it no repository, version or hold.');
+                }
+                return $f;
             }
             $repo = (string) ($in['repository_id'] ?? '');
             if ($repo !== '') {
@@ -997,7 +1006,7 @@ final class Applications
      * or takes it away again. Only what the worker has offered them can be
      * chosen; the system is told to fetch a new manifest.
      */
-    public static function choose(PDO $db, array $person, string $systemId, string $appId, bool $install, string $ip): void
+    public static function choose(PDO $db, array $person, string $systemId, string $appId, bool $install, string $ip, string $via = 'portal'): void
     {
         $st = $db->prepare('SELECT o.hostname, a.name FROM self_service o JOIN applications a ON a.id = o.application_id
                             WHERE o.user_id = ? AND o.tenant_id = ? AND o.system_id = ? AND o.application_id = ?');
@@ -1008,7 +1017,7 @@ final class Applications
                       ON DUPLICATE KEY UPDATE state = VALUES(state), changed_at = VALUES(changed_at)')
             ->execute([Util::uuid(), $person['tenant_id'], $person['id'], $systemId, $appId, $install ? 'installed' : 'removed', Util::sql()]);
         $db->prepare('UPDATE systems SET desired_generation = desired_generation + 1 WHERE id = ? AND tenant_id = ?')->execute([$systemId, $person['tenant_id']]);
-        Audit::record($db, $person['tenant_id'], 'user', $person['id'], $person['username'], $install ? 'portal.app_installed' : 'portal.app_removed',
+        Audit::record($db, $person['tenant_id'], 'user', $person['id'], $person['username'], $via . ($install ? '.app_installed' : '.app_removed'),
             'system', $systemId, ['application' => $o['name'], 'hostname' => $o['hostname']], $ip);
         $db->commit();
     }

@@ -56,6 +56,8 @@ type Applier struct {
 	softwareRun Runner
 	// rebootCheck replaces the check for a pending restart, in tests.
 	rebootCheck func() bool
+	// restartPublished is the restart state last published.
+	restartPublished string
 	// settingsTestRun runs the settings providers' commands under a test root.
 	settingsTestRun bool
 }

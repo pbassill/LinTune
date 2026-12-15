@@ -18,7 +18,7 @@
 # Requires: apache2 libapache2-mod-php php-cli php-mysql php-curl php-mbstring
 #           mysql-server valkey-server golang-go apt-utils gnupg python3-yaml
 #           jq curl openssl git openssh-client openssh-server sudo libpam-u2f libpam-pwquality cryptsetup-bin
-#           python3-cryptography perl cups
+#           python3-cryptography perl cups python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
 # Usage:    sudo tests/e2e/run.sh
 
 set -euo pipefail
@@ -41,8 +41,8 @@ pkill -f lintune-signer 2>/dev/null || true; pkill -f smtp_sink.py 2>/dev/null |
 pkill -f lintune-relay 2>/dev/null || true; pkill -f 'lintune-agent support-tunnel' 2>/dev/null || true
 [ -f "$W/sshd.pid" ] && kill "$(cat "$W/sshd.pid")" 2>/dev/null || true
 valkey-cli -s /run/valkey/valkey-server.sock shutdown nosave >/dev/null 2>&1 || true
-dpkg --purge lintune-agent lintune-server lintune-signer lintune-keytools lintune-relay >/dev/null 2>&1 || true
-rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /etc/apache2-lintune-* /var/log/apache2-lintune-* \
+dpkg --purge lintune-companion lintune-agent lintune-server lintune-signer lintune-keytools lintune-relay >/dev/null 2>&1 || true
+rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /run/lintune-companion-e2e /etc/apache2-lintune-* /var/log/apache2-lintune-* \
        /etc/apt/sources.list.d/lintune.sources /etc/apt/apt.conf.d/60lintune /usr/share/keyrings/lintune-archive-keyring.gpg
 rm -f /etc/apache2/sites-enabled/lintune-* /etc/apache2/sites-available/lintune-*; sed -i '/^Listen 844[345]$/d' /etc/apache2/ports.conf
 # Accounts and privilege a previous run gave this machine.
@@ -719,6 +719,52 @@ worker; F; /usr/sbin/lintune-agent applier-once; F; worker
 expect "printers deleted, LinTune's queue goes and the one added by hand stays" "! lpstat -v Reception 2>/dev/null | grep -q device && lpstat -v Home-Inkjet | grep -q device"
 expect "withdrawn, cups-browsed's configuration is as it was and the sync client no longer starts at login" "{ [ -e /etc/cups/cups-browsed.conf.e2e-was ] && cmp -s /etc/cups/cups-browsed.conf /etc/cups/cups-browsed.conf.e2e-was || [ ! -e /etc/cups/cups-browsed.conf ]; } && [ ! -e /etc/xdg/autostart/lintune-com.nextcloud.desktopclient.nextcloud.desktop ]"
 lpadmin -x Home-Inkjet 2>/dev/null || true; rm -f /etc/cups/cups-browsed.conf.e2e-was; [ -n "${NCD_KEEP:-}" ] || rm -f $NCD
+
+echo "== the desktop companion"
+unlimit; drive companionoffer "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "policy installs the desktop companion from LinTune's own repository" "dpkg -s lintune-companion 2>/dev/null | grep -q 'Status: install ok installed' && apt-cache policy lintune-companion | grep -q localhost:8443/repo"
+expect "the companion's account and its two directories are made" "getent passwd lintune-companion >/dev/null && [ \"\$(stat -c %U:%G:%a /var/lib/lintune/companion)\" = lintune-companion:lintune:2750 ] && [ \"\$(stat -c %U:%G:%a /var/lib/lintune/companion-in)\" = lintune:lintune-companion:2750 ]"
+if [ -d /run/systemd/system ]; then
+expect "its socket is enabled, for the service to start on demand" "systemctl is-enabled lintune-companion.socket >/dev/null"
+fi
+expect "the service refuses to run as root" "! /usr/sbin/lintune-agent companion -socket /tmp/lintune-e2e-root.sock 2>/dev/null"
+# The service on a socket of the test's own, whether or not systemd runs here.
+install -d -o lintune-companion -m 0755 /run/lintune-companion-e2e
+CS=/run/lintune-companion-e2e/companion.sock
+runuser -u lintune-companion -- /usr/sbin/lintune-agent companion -socket $CS -idle 30m & CPID=$!
+sleep 1
+C() { runuser -u bob -- env LINTUNE_COMPANION_SOCKET=$CS /usr/bin/lintune-companion "$@"; }
+expect "bob sees that his computer is managed, healthy and in touch" "C --status | grep -q 'Managed by: LinTune (acme)' && C --status | grep -q 'Health:     all is well'"
+expect "root, who is not a person, is not answered" "! env LINTUNE_COMPANION_SOCKET=$CS /usr/bin/lintune-companion --status 2>/dev/null"
+EXTRA=$(q "select id from applications where name='E2E Extra'")
+expect "the fetcher brings what each person is offered on this computer" "C --apps | grep -qx '$EXTRA  E2E Extra: available'"
+expect "something not offered cannot be asked for" "! C --install 00000000-0000-4000-8000-000000000000 2>/dev/null"
+expect "bob asks to install it, with no administrator's rights" "C --install $EXTRA && C --apps | grep -q 'E2E Extra: waiting to install'"
+# A companion that lied would put in the outbox what the person could not ask for.
+jq --arg at "$(date -u +%FT%TZ)" '. + [{"id":"ffffffffffffffffffffffff","user":"bob","kind":"install","application_id":"00000000-0000-4000-8000-00000000000f","at":$at}]' \
+    /var/lib/lintune/companion/outbox.json > $W/outbox.json && install -o lintune-companion -g lintune -m 0640 $W/outbox.json /var/lib/lintune/companion/outbox.json
+F
+expect "the server takes bob's request, and refuses one he could not have made" \
+    "[ \"\$(q \"select i.state from app_self_installs i join users u on u.id = i.user_id where u.username = 'bob' and i.application_id = '$EXTRA' and i.system_id = '$SID'\")\" = installed ] && jq -e '.ffffffffffffffffffffffff.outcome == \"refused\"' /var/lib/lintune/companion-in/results.json >/dev/null"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "the application is installed, and bob sees it so" "dpkg -s e2e-extra 2>/dev/null | grep -q 'Status: install ok installed' && C --apps | grep -q 'E2E Extra: installed'"
+drive companioncheck "$SID" "$W"
+expect "bob asks to remove it again" "C --remove $EXTRA"
+F; worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "and it is removed" "! dpkg -s e2e-extra >/dev/null 2>&1"
+# A pending restart: the applier's published state stands in for a real one.
+NOW=$(date -u +%s)
+printf '{"needed":true,"since":"%s","due":"%s","class":"workstation"}\n' "$(date -u -d @$((NOW-60)) +%FT%TZ)" "$(date -u -d @$((NOW+86400)) +%FT%TZ)" > /var/lib/lintune/status/restart.json
+expect "a restart cannot be put off beyond its limit" "! C --restart $(date -d @$((NOW+3*86400)) +%FT%H:%M) 2>/dev/null"
+expect "bob chooses a time before it is due, which the service records as his" \
+    "C --restart $(date -d @$((NOW+7200)) +%FT%H:%M) | grep -q 'This computer will restart' && jq -e --argjson uid $(id -u bob) '.user == \"bob\" and .uid == \$uid' /var/lib/lintune/companion/restart-choice.json >/dev/null"
+expect "his status shows the time he chose" "C --status | grep -q 'you chose'"
+expect "the lintune command shows the restart" "lintune status | grep -q '^Restart:       needed by'"
+rm -f /var/lib/lintune/status/restart.json /var/lib/lintune/companion/restart-choice.json
+kill $CPID 2>/dev/null || true; rm -rf /run/lintune-companion-e2e
+unlimit; drive companionwithdraw "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
 
 echo "== console pages, retirement and the audit record"
 drive pages "$SID" "$W"
