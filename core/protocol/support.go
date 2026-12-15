@@ -14,8 +14,12 @@ import (
 // TypeSupportGrant is the type of a signed support grant.
 const TypeSupportGrant = "lintune.support.v1"
 
-// MaxSupportSession bounds how long a support session may last.
-const MaxSupportSession = 8 * time.Hour
+// MaxSupportSession bounds how long a support session may last;
+// MaxDesktopSession, one at a person's screen.
+const (
+	MaxSupportSession = 8 * time.Hour
+	MaxDesktopSession = 2 * time.Hour
+)
 
 // SupportGrant authorises one remote support session on one system. The
 // signing service signs it with the tenant's online key, as it signs
@@ -29,8 +33,12 @@ type SupportGrant struct {
 	Tenant    string `json:"tenant"`
 	SystemID  string `json:"system_id"`
 	SessionID string `json:"session_id"`
-	// Kind is ssh: the tunnel reaches the system's own SSH server.
+	// Kind is ssh, where the tunnel reaches the system's own SSH server, or
+	// desktop, where it reaches the person's own screen, shared through
+	// GNOME Remote Desktop only once they agree in the desktop companion.
 	Kind string `json:"kind"`
+	// User is the account whose desktop a desktop session is for.
+	User string `json:"user,omitempty"`
 	// Admin is the console administrator who opened the session, Person
 	// whom it is for, if anyone, and Reason why: for the record.
 	Admin           string    `json:"admin"`
@@ -54,6 +62,7 @@ var (
 	relayRE   = regexp.MustCompile(`^[A-Za-z0-9.-]{1,253}:[0-9]{1,5}$`)
 	textRE    = regexp.MustCompile(`^[^\x00-\x1f\x7f]{0,500}$`)
 	adminRE   = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,64}$`)
+	accountRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 )
 
 // Validate checks a grant's structure.
@@ -63,8 +72,12 @@ func (g *SupportGrant) Validate() error {
 		return fmt.Errorf("support grant: type %q", g.Type)
 	case !ValidTenant(g.Tenant) || !ValidSystemID(g.SystemID) || !ValidSystemID(g.SessionID):
 		return errors.New("support grant: invalid tenant, system or session")
-	case g.Kind != "ssh":
+	case g.Kind != "ssh" && g.Kind != "desktop":
 		return fmt.Errorf("support grant: unknown kind %q", g.Kind)
+	case g.Kind == "desktop" && !accountRE.MatchString(g.User):
+		return errors.New("support grant: a desktop session names the account whose screen it is")
+	case g.Kind == "desktop" && g.NotAfter.Sub(g.NotBefore) > MaxDesktopSession:
+		return errors.New("support grant: a desktop session lasts at most two hours")
 	case !adminRE.MatchString(g.Admin) || !textRE.MatchString(g.Person) || !textRE.MatchString(g.Reason) || len(g.Reason) < 3:
 		return errors.New("support grant: the administrator, person and reason must be single lines")
 	case !relayRE.MatchString(g.Relay):

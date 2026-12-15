@@ -37,7 +37,21 @@ trait SupportPages
     {
         $e = $this->gate();
         $s = $e->system($id);
-        $resp = $this->page('system_support', ($s['hostname'] ?: 'System') . ' · remote support', ['s' => $s, 'sessions' => $this->support()->sessions($id),
+        $sup = $this->support();
+        $sessions = $sup->sessions($id);
+        // What the sysadmin connects to a person's desktop with, shown only
+        // to the one who opened the session, once the person allows it.
+        $creds = [];
+        foreach ($sessions as $x) {
+            if ($x['kind'] === 'desktop' && $x['opened_by'] === $this->auth->admin['id'] && in_array($x['state'], ['granted', 'connected'], true)) {
+                $c = $sup->credentials($this->auth->admin, $x['id']);
+                if ($c !== null) {
+                    $creds[$x['id']] = $c;
+                }
+            }
+        }
+        $resp = $this->page('system_support', ($s['hostname'] ?: 'System') . ' · remote support', ['s' => $s, 'sessions' => $sessions, 'creds' => $creds,
+            'people' => ($s['class'] ?? '') === 'workstation' ? $sup->peopleHere($s) : [],
             'relay' => Support::relay(), 'opened' => $opened, 'error' => $error], 'systems');
         $resp->status = $status;
         $resp->headers['Cache-Control'] = 'no-store';
@@ -57,7 +71,7 @@ trait SupportPages
             return $this->systemSupport($id, $e->getMessage(), $e->status);
         }
         // The code is shown now, once, and never again.
-        return $this->systemSupport($id, null, 200, ['id' => $sid, 'code' => $code]);
+        return $this->systemSupport($id, null, 200, ['id' => $sid, 'code' => $code, 'kind' => (string) ($this->req->post['kind'] ?? 'ssh')]);
     }
 
     private function supportEnd(string $id): Response

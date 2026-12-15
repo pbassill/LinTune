@@ -46,6 +46,9 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--ask-help", metavar="TOPIC", choices=sorted(keys.TOPICS))
     g.add_argument("--requests", action="store_true")
     g.add_argument("--enrol-key", action="store_true")
+    g.add_argument("--support", action="store_true")
+    g.add_argument("--refuse-support", metavar="SESSION")
+    g.add_argument("--end-support", metavar="SESSION")
     p.add_argument("--message", metavar="TEXT")
     p.add_argument("--json", action="store_true", help="answer as JSON")
     return p
@@ -53,7 +56,7 @@ def parser() -> argparse.ArgumentParser:
 
 def wants_terminal(args: argparse.Namespace) -> bool:
     return bool(args.status or args.apps or args.install or args.remove or args.restart or args.version
-                or args.ask_help or args.requests or args.enrol_key)
+                or args.ask_help or args.requests or args.enrol_key or args.support or args.refuse_support or args.end_support)
 
 
 def describe_status(st: dict, now: datetime | None = None) -> str:
@@ -121,6 +124,20 @@ def describe_requests(r: dict, now: datetime | None = None) -> str:
     return "\n".join(out) if out else "You have no requests."
 
 
+def describe_support(items: list[dict]) -> str:
+    out = []
+    for s in items:
+        state = ("ended" if s.get("ended") else "refused" if s.get("answer") == "refused"
+                 else "your screen is shared, with control" if s.get("control")
+                 else "your screen is shared, view-only" if s.get("answer") == "view" else "waiting for your answer")
+        out.append(f"{s.get('admin')} asks to see your screen ({state}), session {s.get('session')}:")
+        out.append("    " + (s.get("reason") or ""))
+    if not out:
+        return "Nobody is asking to see your screen."
+    out.append("Allow it in the LinTune window; refuse or end it here with --refuse-support or --end-support.")
+    return "\n".join(out)
+
+
 def parse_when(value: str):
     if value == "now":
         return "now"
@@ -161,6 +178,17 @@ def run(args: argparse.Namespace) -> int:
             got = client.enrol_key(credential)
             where = got["portal"] or "the LinTune portal"
             print(f"Now sign in to {where} and confirm your key with the code {keys.spaced(got['code'])} within two hours.")
+        elif args.support:
+            items = client.support()
+            print(json.dumps(items, indent=2) if args.json else describe_support(items))
+        elif args.refuse_support:
+            client.refuse_support(args.refuse_support)
+            print("Refused. Nothing was shared.")
+        elif args.end_support:
+            # Ending what the window shared switches the sharing off there,
+            # within seconds; ending before answering refuses.
+            client.end_support(args.end_support)
+            print("Ended.")
         elif args.restart:
             try:
                 at = parse_when(args.restart)

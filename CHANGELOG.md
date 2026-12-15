@@ -2,6 +2,23 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.19.0 (2026-12-15): attended support at a person's desktop
+
+The eighth part of phase 5 of the specification: attended remote support at a workstation's desktop, which the person allows through the desktop companion.
+
+### Added
+
+- **Desktop sessions:** on a workstation's remote support page an administrator may open a session for one person's screen, choosing them from those who may sign in there, for up to two hours, with a fresh second factor. The grant names the person's account; the signing service and the agent accept the new kind `desktop` only with an account and within two hours.
+- **The person's consent:** the agent's tunnel leaves the ask with the person's companion and goes to the relay only once they allow it. The companion asks, naming the administrator and the reason, and on their word switches GNOME Remote Desktop on for their own session, view-only, with a certificate and credentials made for that session alone. A banner in the companion's window shows with whom the screen is shared and until when; from it the person may let the administrator take control, which they agree to separately, or end the session. However the session ends, the companion switches sharing off and clears the credentials.
+- **Connecting:** once the person allows it, the console shows the administrator who opened the session the user name, password and certificate fingerprint to use, and only them. `lintune support forward` listens on a loopback address for one connection from any remote desktop client and carries it through the relay.
+- **At the terminal:** `lintune-companion --support`, `--refuse-support` and `--end-support`.
+- **Migration 0016**, which adds to `support_sessions` the kind `desktop`, the person's account, their answer (`asking`, `view`, `control` or `refused`) and the session's connection details. The password is held sealed to a key only the console can derive, and forgotten when the session closes. New audit actions: `support.allowed`, `support.control_allowed` and `support.refused`.
+- **Tests:** Go tests of the service's handling of asks and answers and of the tunnel's wait for consent; PHP tests of the version gate and the sealing of credentials; Python tests of sharing through stand-ins for grdctl and openssl, and of the companion's watch over sessions. The end-to-end test opens desktop sessions for bob, answers them as his companion does, carries a client's connection through the relay to a stand-in for the remote desktop service, and checks control, ending by the person, refusal, and that the password is forgotten.
+
+### Changed
+
+- The companion recommends `gnome-remote-desktop` and `openssl`.
+
 ## 0.18.0 (2026-12-15): help and security keys from the desktop companion
 
 The seventh part of phase 5 of the specification: the companion's requests for help, and its enrolment of security keys.

@@ -426,7 +426,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.18.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.19.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
@@ -733,6 +733,34 @@ foreach ([[$web1, 'connected', 'PHP sessions are being lost after the cache chan
     $sup->execute([Util::uuid(), $tenant, $sys, 'ssh', $why, $who, $actor['id'], $actor['username'], $mins, 'agent.acme.example:8446', $state, $h(), $h(),
                    $ago($when), $ago($when . ' +10 seconds'), $ago($when . ' +40 seconds'), $connected, $endWhen ? $ago($endWhen) : ($state === 'expired' || $state === 'failed' ? $ago($when . ' +' . $mins . ' minutes') : null),
                    Util::sql($now->modify('-' . $when)->modify('+' . $mins . ' minutes')), $endBy, $in, $out, $detail]);
+}
+// At Priya's desktop: one session she allowed and gave control in, which she
+// ended; one she declined; and one under way now, opened by peter, which
+// shows him how to connect.
+$priya = $db->query("SELECT username FROM users WHERE tenant_id = '$tenant' AND display_name = 'Priya Shah'")->fetchColumn() ?: 'priya.shah';
+$consoleCfg = is_readable('/etc/lintune/console.php') ? (require '/etc/lintune/console.php') : [];
+$boxKey = base64_decode((string) ($consoleCfg['secret_box_key'] ?? ''), true);
+$desk = $db->prepare('INSERT INTO support_sessions (id, tenant_id, system_id, kind, reason, person, account, opened_by, opened_by_name, minutes, relay, state, consent, consent_at, control_at,
+                      agent_token, agent_token_sha256, client_token_sha256, requested_at, granted_at, accepted_at, connected_at, ended_at, not_after, ended_by, bytes_to_system, bytes_from_system,
+                      rdp_port, rdp_fingerprint, rdp_username, rdp_password_sealed, rdp_box_public)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+if ($ws14 !== null) {
+    $fp = implode(':', str_split(bin2hex(random_bytes(32)), 2));
+    $desk->execute([Util::uuid(), $tenant, $ws14, 'desktop', 'Excel add-in missing from the ribbon', 'Priya Shah', $priya, $actor['id'], $actor['username'], 30, 'agent.acme.example:8446',
+                    'ended', 'control', $ago('1 day +1 minute'), $ago('1 day +4 minutes'), $h(), $h(),
+                    $ago('1 day'), $ago('1 day +10 seconds'), $ago('1 day +40 seconds'), $ago('1 day +2 minutes'), $ago('1 day +19 minutes'), $ago('1 day +31 minutes'),
+                    'the person', 1840221, 98312004, 3389, $fp, 'lintune', null, null]);
+    $desk->execute([Util::uuid(), $tenant, $ws14, 'desktop', 'Look at the VPN prompt together', 'Priya Shah', $priya, $dana['id'], $dana['username'], 15, 'agent.acme.example:8446',
+                    'ended', 'refused', $ago('2 days +1 minute'), null, $h(), $h(),
+                    $ago('2 days'), $ago('2 days +10 seconds'), $ago('2 days +40 seconds'), null, $ago('2 days +1 minute'), $ago('2 days +16 minutes'),
+                    'the person, who declined', null, null, null, null, null, null, null]);
+    if ($boxKey !== false && strlen($boxKey) === SODIUM_CRYPTO_SECRETBOX_KEYBYTES) {
+        $pub = sodium_crypto_box_publickey(\LinTune\Core\SecretBox::supportKeypair($boxKey));
+        $desk->execute([Util::uuid(), $tenant, $ws14, 'desktop', 'Teams audio drops when sharing a screen', 'Priya Shah', $priya, $actor['id'], $actor['username'], 60, 'agent.acme.example:8446',
+                        'connected', 'view', $ago('3 minutes'), null, $h(), $h(),
+                        $ago('5 minutes'), $ago('5 minutes +10 seconds'), $ago('5 minutes +40 seconds'), $ago('2 minutes'), null, Util::sql($now->modify('+55 minutes')),
+                        null, null, null, 3389, $fp, 'lintune', sodium_crypto_box_seal('k7Qe2VwXz9Lm4TnB8pRs1HcJ', $pub), $pub]);
+    }
 }
 // Printers: driverless ones for the offices and an older laser in the post room, and what ws-dux-014 reported of them.
 $db->exec("DELETE FROM printers WHERE tenant_id = '$tenant'");

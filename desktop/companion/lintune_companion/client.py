@@ -104,3 +104,26 @@ def enrol_key(credential: str) -> dict:
     """Sends a key's credential; returns the code to confirm it with."""
     a = ask("enrol-key", credential=credential)
     return {"code": a["code"], "portal": a.get("portal") or ""}
+
+
+def support() -> list[dict]:
+    """The support sessions asking for, or under way on, the person's screen."""
+    return ask("support").get("support") or []
+
+
+def allow_support(session: str, creds: dict) -> list[dict]:
+    """Allows viewing, handing over what the session connects with."""
+    return ask("support-answer", session=session, answer="view", port=creds["port"], fingerprint=creds["fingerprint"],
+               username=creds["username"], password=creds["password"]).get("support") or []
+
+
+def refuse_support(session: str) -> list[dict]:
+    return ask("support-answer", session=session, answer="refused").get("support") or []
+
+
+def support_control(session: str) -> list[dict]:
+    return ask("support-control", session=session).get("support") or []
+
+
+def end_support(session: str) -> list[dict]:
+    return ask("support-end", session=session).get("support") or []

@@ -19,7 +19,7 @@ mkdir -p "$S/status" "$S/companion" "$S/companion-in" "$ROOT/home" "$ROOT/run"
 NOW=$(date -u +%s)
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
 cat > "$S/status/fetcher.json" <<JSON
-{"system_id":"x","tenant":"Acme Engineering","server_status":"active","last_heartbeat":"$(iso $((NOW-40)))","agent_version":"0.17.0"}
+{"system_id":"x","tenant":"Acme Engineering","server_status":"active","last_heartbeat":"$(iso $((NOW-40)))","agent_version":"0.19.0"}
 JSON
 cat > "$S/status/restart.json" <<JSON
 {"needed":true,"since":"$(iso $((NOW-20*3600)))","due":"$(iso $((NOW+52*3600)))","class":"workstation"}
@@ -80,3 +80,8 @@ shot companion-computer system overview
 shot companion-applications system apps
 shot companion-computer-terminal terminal overview
 shot companion-help system help
+# Someone from IT asks to see the person's screen.
+cat > "$S/companion-in/support-0190f1a2-3b4c-7d5e-8f60-0000000000d1.json" <<JSON
+{"session":"0190f1a2-3b4c-7d5e-8f60-0000000000d1","admin":"sam.okafor","reason":"Your USB headset: checking the sound settings with you","user":"$WHO","asked_at":"$(iso $((NOW-20)))","not_after":"$(iso $((NOW+3600)))"}
+JSON
+shot companion-support system overview

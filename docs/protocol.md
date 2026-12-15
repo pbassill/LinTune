@@ -209,16 +209,16 @@ On `POST /v1/secrets/seal`, with `{tenant, system_id, recipient, secrets: {name:
 
 The signing service signs a support grant on `POST /v1/support-grant`, with `{grant}`. It signs with the tenant's online key and returns `{keycert, grant}`, like a manifest. The grant's payload, type `lintune.support.v1`, is:
 
-`{type, tenant, system_id, session_id, kind, admin, person, reason, relay, agent_token_sha256, client_token_sha256, not_before, not_after}`
+`{type, tenant, system_id, session_id, kind, admin, person, user?, reason, relay, agent_token_sha256, client_token_sha256, not_before, not_after}`
 
-- `kind` is `ssh`.
+- `kind` is `ssh`, or `desktop` (from 0.19.0) for a session at a person's desktop, which names their account in `user` and lasts at most two hours.
 - `relay` is a host name and port.
 - The two token hashes are SHA-256 in lower-case hexadecimal, and must differ.
 - The session starts now and lasts at most eight hours.
 
 Each grant is written to the signing log as `support-grant`.
 
-A system's heartbeat lists in `support` the granted sessions it has not yet taken up. For each, the fetcher calls `POST /agent/v1/support/{id}` with `{event: "accept"}` and receives `{grant, token}` once. It verifies the grant itself, for its own tenant and system, and checks that `token` hashes to `agent_token_sha256`. It then starts `lintune-agent support-tunnel {id}` as the lintune account, and leaves the grant alone in the spool for the applier. The tunnel reports `connected`, `ended` (with `bytes_to_system` and `bytes_from_system`) and `failed`, and asks `status` every thirty seconds, closing when the session is no longer open.
+A system's heartbeat lists in `support` the granted sessions it has not yet taken up. For each, the fetcher calls `POST /agent/v1/support/{id}` with `{event: "accept"}` and receives `{grant, token}` once. It verifies the grant itself, for its own tenant and system, and checks that `token` hashes to `agent_token_sha256`. It then starts `lintune-agent support-tunnel {id}` as the lintune account and, for an `ssh` grant, leaves the grant alone in the spool for the applier. The tunnel reports `connected`, `ended` (with `bytes_to_system` and `bytes_from_system`) and `failed`, and asks `status` every thirty seconds, closing when the session is no longer open.
 
 The relay listens with TLS 1.3. Each side's first line is a JSON greeting:
 - The agent sends `{side: "agent", grant, token}` and presents its client certificate. The relay verifies the grant against the roots, checks that the certificate names the system the grant names, and checks the token against `agent_token_sha256`.
@@ -227,6 +227,10 @@ The relay listens with TLS 1.3. Each side's first line is a JSON greeting:
 The relay answers `OK` to both and copies bytes between them until either closes or the grant expires. It answers `ERR` and a reason, and closes, otherwise. A grant joins two sides once. A client waits a minute for the agent, and the agent until the grant expires. The relay logs each arrival, refusal, joining and closing, with the bytes copied, and never a token.
 
 The administrator's code is `{session}.{token}`. `lintune support connect RELAY CODE` sends the client's greeting and then carries standard input and output, as ssh's `ProxyCommand`.
+
+For a `desktop` grant, the tunnel goes to the relay only once the person has allowed it. It writes `/var/lib/lintune/companion-in/support-{id}.json`, `{session, admin, reason, user, asked_at, not_after, connected?}`, reports `asking`, and reads the person's answer every two seconds from `/var/lib/lintune/companion/support-{id}.json`, `{session, user, answer, at, port?, fingerprint?, username?, password?, control_at?, ended_at?}`, which counts only if `user` is the grant's. On `refused`, or an answer ended before it was given, it reports `refused` and stops. On `view` it reports `consent` with `{port, fingerprint, username, password}`: the port from 3389 to 3399, the SHA-256 fingerprint of the session's certificate as 32 lower-case hexadecimal pairs separated by colons, and credentials of the forms `[A-Za-z0-9._-]{1,32}` and `[A-Za-z0-9_-]{16,64}`. It then joins the relay and carries the connection to that port on `127.0.0.1`, reporting `control` when the person gives control and closing, with `ended` and `by: "person"`, when they end it. Whenever the tunnel stops, it removes the ask. The server stores the password sealed with `crypto_box_seal` to a public key the console derives from its `secret_box_key` and stores on the session as it opens it, so that only the console can open it; it shows the credentials only to the administrator who opened the session, while it is open, and forgets the password when it closes.
+
+`lintune support forward [--listen ADDRESS] RELAY CODE` listens on a loopback address, `127.0.0.1:3390` by default, for one connection from a remote desktop client, and carries it to the session.
 
 A workstation's `ssh_policy` carries `loopback_only: true` for agents of 0.13.0 or later. Its SSH server then listens on `127.0.0.1` and `::1` alone. While a verified grant is in force the applier starts `ssh.service` if it is not running, and stops it once none is, if it started it.
 
@@ -315,7 +319,7 @@ It never carries a password hash or a key's full text.
 
 ## The desktop companion
 
-The desktop companion asks the agent's service, `lintune-agent companion`, over the Unix socket `/run/lintune-companion.sock`. Each request is one line of JSON of at most 4 KiB, `{op, application_id?, at?}`, and each answer one line, `{ok, error?, status?, applications?, fetched_at?, queued?}`; unknown fields are refused. The service takes the caller's UID from `SO_PEERCRED` and answers only UIDs of 1000 and above, each about themselves. Its operations:
+The desktop companion asks the agent's service, `lintune-agent companion`, over the Unix socket `/run/lintune-companion.sock`. Each request is one line of JSON of at most 16 KiB, `{op, application_id?, at?, topic?, message?, credential?, session?, answer?, port?, fingerprint?, username?, password?}`, and each answer one line, `{ok, error?, status?, applications?, fetched_at?, queued?}`; unknown fields are refused. The service takes the caller's UID from `SO_PEERCRED` and answers only UIDs of 1000 and above, each about themselves. Its operations:
 - `status`: `{user, managed, hostname, tenant, server_status, last_checkin, healthy, note, agent_version, restart}`, where `healthy` means active and in touch within fifteen minutes, and `restart` is `{needed, since, due, urgent, class, chosen, planned}`;
 - `applications`: the person's offers, each with `pending` (`install` or `remove`) while a request waits and `refused` with the server's reason;
 - `install` and `remove`, with `application_id`, which must be offered to the person; a newer request replaces an older one for the same application, a person may have ten waiting and the computer fifty, and a request waits at most seven days;
@@ -323,6 +327,9 @@ The desktop companion asks the agent's service, `lintune-agent companion`, over 
 - `help`, with `topic` (`working`, `software`, `access`, `device` or `other`) and `message`, of at most 2,000 characters with no control characters but newline and tab;
 - `requests`: the person's requests for help (`status` `sending`, `open`, `answered`, `closed` or `refused`, with `reply`, `replied_by` and `replied_at` once answered) and keys' enrolments (`state` `sending`, `pending`, `confirmed`, `rejected`, `expired` or `refused`), and the portal's address;
 - `enrol-key`, with `credential` as `pamu2fcfg -o pam://lintune -i pam://lintune` prints it, with or without the leading username, which must then be the person's own; at most two credentials, each of the form the portal accepts. The service answers with a code of six characters from `ACDEFHJKMNPQRTUVWXY34679`; a newer enrolment replaces one still waiting to be sent.
+- `support`: the support sessions asking for, or under way on, the person's own screen, each `{session, admin, reason, user, asked_at, not_after, connected, answer, control, ended, remaining_seconds}`;
+- `support-answer`, with `session` and `answer` `view` (with `port`, `fingerprint`, `username` and `password`, checked as the tunnel checks them) or `refused`; a session is answered once, and only by the person it names;
+- `support-control` and `support-end`, with `session`; ending a session not yet answered refuses it, and ending one under way clears its password from the answer. The service removes the answer once the tunnel has removed the ask.
 
 The companion is deployed as the package `lintune-companion`, which the package rules, alone of LinTune's own packages, allow in policy, present or absent, with no version or hold.
 

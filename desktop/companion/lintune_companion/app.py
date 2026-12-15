@@ -25,9 +25,11 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 from . import APP_ID, VERSION, client, keys  # noqa: E402
 from .cli import parser  # noqa: E402
 from .schedule import restart_choices, when  # noqa: E402
+from .support import SupportWatch  # noqa: E402
 from .tray import Tray  # noqa: E402
 
 POLL_SECONDS = 60
+SUPPORT_POLL_SECONDS = 10
 WINDOW_POLL_SECONDS = 20
 STYLES = {"system": "Follow the system", "light": "Light", "dark": "Dark", "terminal": "Terminal (VT100)"}
 
@@ -138,6 +140,10 @@ class Window(Adw.ApplicationWindow):
         menu.append_section(None, about)
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu"))
         view.add_top_bar(header)
+        # While the person's screen is shared, a banner says so and with whom.
+        self.banner = Adw.Banner(revealed=False, button_label="Manage")
+        self.banner.connect("button-clicked", lambda *_: app.manage_support())
+        view.add_top_bar(self.banner)
         self.toasts = Adw.ToastOverlay(child=self.stack)
         view.set_content(self.toasts)
         self.set_content(view)
@@ -155,6 +161,16 @@ class Window(Adw.ApplicationWindow):
         self.restart_pick = 0
         self.connect("map", lambda *_: self.start_polling())
         self.connect("unmap", lambda *_: self.stop_polling())
+        self.show_sharing(app.support.sharing)
+
+    def show_sharing(self, sharing: dict | None) -> None:
+        if not sharing:
+            self.banner.set_revealed(False)
+            return
+        what = "see and use" if sharing.get("control") else "see"
+        state = "can " + what if sharing.get("connected") else "may " + what
+        self.banner.set_title(f"{sharing['admin']} {state} your screen, until {when(sharing['until'], now())}")
+        self.banner.set_revealed(True)
 
     # --- refreshing ---
 
@@ -500,6 +516,8 @@ class Companion(Adw.Application):
         self.background = False
         self.noticed: dict[str, str] = {}
         self.answers_seen: set[str] | None = None
+        self.support = SupportWatch(self)
+        self.support_timer = 0
         self.terminal = Gtk.CssProvider()
         self.terminal.load_from_string(TERMINAL_CSS)
 
@@ -507,6 +525,7 @@ class Companion(Adw.Application):
         Adw.Application.do_startup(self)
         for name, handler in (("show", lambda *_: self.do_activate()), ("show-help", lambda *_: self.show_page("help")), ("refresh", lambda *_: self.window and self.window.refresh()),
                               ("about", lambda *_: self.about()), ("restart-now", lambda *_: self.restart_now()),
+                              ("support-manage", lambda *_: self.manage_support()), ("support-end", lambda *_: self.support.end()),
                               ("quit", lambda *_: self.quit())):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", handler)
@@ -528,11 +547,13 @@ class Companion(Adw.Application):
                 self.tray.start()
                 self.poll()
                 GLib.timeout_add_seconds(POLL_SECONDS, self.poll)
+                self.watch_support()
             return 0
         self.do_activate()
         return 0
 
     def do_activate(self) -> None:
+        self.watch_support()
         if self.window is None:
             self.window = Window(self)
             self.window.connect("close-request", self._closed)
@@ -643,6 +664,126 @@ class Companion(Adw.Application):
         self.do_activate()
         if self.window:
             self.window.confirm_restart()
+
+    # --- support at this desktop ---
+
+    def watch_support(self) -> None:
+        if not self.support_timer:
+            self.support_poll()
+            self.support_timer = GLib.timeout_add_seconds(SUPPORT_POLL_SECONDS, self.support_poll)
+
+    def support_poll(self) -> bool:
+        self.support.poll()
+        return True
+
+    def do_shutdown(self) -> None:
+        # Sharing never outlives the companion.
+        if self.support.sharing:
+            self.support.end()
+        Adw.Application.do_shutdown(self)
+
+    def support_ask(self, item: dict) -> None:
+        admin = item.get("admin") or "Your IT team"
+        until = client.parse_time(item.get("not_after"))
+        n = Gio.Notification.new(f"{admin} asks to see your screen")
+        n.set_body(item.get("reason") or "")
+        n.set_icon(Gio.ThemedIcon.new("preferences-desktop-remote-desktop-symbolic"))
+        n.set_priority(Gio.NotificationPriority.HIGH)
+        n.set_default_action("app.show")
+        self.send_notification("lintune-support", n)
+        self.do_activate()
+        dialog = Adw.AlertDialog(
+            heading=f"Allow {admin} to see your screen?",
+            body=(f"{admin}, from your IT team, asks to see your screen to help with:\n\n{item.get('reason') or ''}\n\n"
+                  "They will see your screen but cannot use your mouse or keyboard unless you agree to that as well. "
+                  "Nothing is shared unless you allow it, and you can end it at any moment"
+                  + (f". If you allow it, it ends by itself {when(until, now())}." if until else ".")))
+        dialog.add_response("refuse", "Refuse")
+        dialog.add_response("allow", "Allow viewing")
+        dialog.set_response_appearance("allow", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("refuse")
+        dialog.set_close_response("refuse")
+        dialog.connect("response", lambda _d, r: self._answer_support(item, r == "allow"))
+        dialog.present(self.window)
+
+    def _answer_support(self, item: dict, allow: bool) -> None:
+        if not allow:
+            self.support.refuse(item)
+            self.window and self.window.toast("You refused. Nothing was shared.")
+            return
+        self.window and self.window.toast("Switching on screen sharing…")
+
+        def work():
+            why = self.support.allow(item)
+            GLib.idle_add(self._allowed, why)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _allowed(self, why: str | None) -> bool:
+        if why:
+            self.do_activate()
+            dialog = Adw.AlertDialog(heading="Your screen could not be shared", body=why + "\n\nYour IT team has been told that the session did not go ahead.")
+            dialog.add_response("ok", "Close")
+            dialog.present(self.window)
+        else:
+            self.support_changed(self.support.sharing)
+        return False
+
+    def support_changed(self, sharing: dict | None) -> None:
+        if self.window:
+            self.window.show_sharing(sharing)
+        if self.tray and sharing:
+            self.tray.update(True, f"Your screen is shared with {sharing['admin']}")
+
+    def support_ended(self, message: str) -> None:
+        if self.window:
+            self.window.show_sharing(None)
+            self.window.toast(message)
+        n = Gio.Notification.new("Screen sharing has ended")
+        n.set_body(message)
+        n.set_icon(Gio.ThemedIcon.new("preferences-desktop-remote-desktop-symbolic"))
+        self.send_notification("lintune-support", n)
+        self.poll()
+
+    def manage_support(self) -> None:
+        sharing = self.support.sharing
+        if not sharing:
+            return
+        self.do_activate()
+        dialog = Adw.AlertDialog(heading=f"Sharing your screen with {sharing['admin']}",
+                                 body=(sharing.get("reason") or "") + "\n\n"
+                                 + ("They can use your mouse and keyboard." if sharing.get("control")
+                                    else "They can see your screen but not use your mouse or keyboard.")
+                                 + f" The session ends by itself {when(sharing['until'], now())}.")
+        dialog.add_response("keep", "Keep sharing")
+        if not sharing.get("control"):
+            dialog.add_response("control", "Let them control")
+        dialog.add_response("end", "End sharing")
+        dialog.set_response_appearance("end", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("keep")
+        dialog.set_close_response("keep")
+        dialog.connect("response", lambda _d, r: self._manage(r))
+        dialog.present(self.window)
+
+    def _manage(self, response: str) -> None:
+        if response == "end":
+            self.support.end()
+        elif response == "control":
+            dialog = Adw.AlertDialog(heading=f"Let {self.support.sharing['admin']} use your mouse and keyboard?",
+                                     body="They will be able to do anything you could on this computer, while the session lasts. "
+                                          "You can end the session at any moment.")
+            dialog.add_response("cancel", "Not now")
+            dialog.add_response("control", "Let them control")
+            dialog.set_response_appearance("control", Adw.ResponseAppearance.DESTRUCTIVE)
+            dialog.set_default_response("cancel")
+            dialog.set_close_response("cancel")
+            dialog.connect("response", lambda _d, r: self._control() if r == "control" else None)
+            dialog.present(self.window)
+
+    def _control(self) -> None:
+        why = self.support.give_control()
+        if self.window:
+            self.window.toast(why or "They can now use your mouse and keyboard.")
+        self.support_changed(self.support.sharing)
 
     def about(self) -> None:
         dialog = Adw.AboutDialog(application_name="LinTune", application_icon=APP_ID, version=VERSION,
