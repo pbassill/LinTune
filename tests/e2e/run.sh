@@ -762,6 +762,31 @@ expect "bob chooses a time before it is due, which the service records as his" \
 expect "his status shows the time he chose" "C --status | grep -q 'you chose'"
 expect "the lintune command shows the restart" "lintune status | grep -q '^Restart:       needed by'"
 rm -f /var/lib/lintune/status/restart.json /var/lib/lintune/companion/restart-choice.json
+# Help: asked on the computer, answered in the console, read on the computer.
+expect "a request for help needs a topic LinTune knows" "! C --ask-help lunch --message 'where?' 2>/dev/null"
+expect "bob asks for help with a device" "C --ask-help device --message 'My new USB headset is not recognised.' && C --requests | grep -q 'A device or accessory, asked .*: waiting to be sent'"
+F; worker
+expect "the request reaches the console, and raises an alert" "[ \"\$(q \"select h.status from help_requests h join users u on u.id = h.user_id where u.username = 'bob' and h.topic = 'device'\")\" = open ] && [ \"\$(q \"select count(*) from events where type = 'help.requested' and state = 'open'\")\" = 1 ]"
+expect "bob sees that it waits for an answer" "C --requests | grep -q ': waiting for an answer'"
+unlimit; drive companionhelp "$SID" "$W"
+F; worker
+expect "bob reads the answer on his computer, and the alert clears" "C --requests | grep -q 'Answer from' && C --requests | grep -q 'left-hand port' && [ \"\$(q \"select count(*) from events where type = 'help.requested' and state = 'open'\")\" = 0 ]"
+# A security key enrolled on the computer, which counts only once confirmed in the portal.
+cred() { echo "$(head -c 64 /dev/urandom | base64 -w0),$( (printf '\004'; head -c 64 /dev/urandom) | base64 -w0),es256,+presence"; }
+E() { runuser -u bob -- env LINTUNE_COMPANION_SOCKET=$CS /usr/bin/python3 -I -c "import sys; sys.path.insert(0, '/usr/lib/lintune-companion'); from lintune_companion import client; print(client.enrol_key(sys.argv[1])['code'])" "$1"; }
+KEYCRED=$(cred)
+expect "a credential made for someone else is refused" "! E alice:$KEYCRED 2>/dev/null"
+CODE=$(E "bob:$KEYCRED")
+expect "bob enrols a key and is given a code to confirm it with" "[ \${#CODE} -eq 6 ] && C --requests | grep -q 'waiting to be sent (code ${CODE:0:3} ${CODE:3})'"
+F
+expect "the enrolment waits at the server, and counts nowhere yet" "[ \"\$(q \"select e.state from u2f_enrolments e join users u on u.id = e.user_id where u.username = 'bob'\")\" = pending ] && ! grep -qF '$KEYCRED' /etc/lintune/u2f_keys"
+unlimit; drive companionkey "$SID" "$W" "$CODE"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "confirmed in the portal, bob's key signs him in to the computer" "grep '^bob:' /etc/lintune/u2f_keys | grep -qF '$KEYCRED' && C --requests | grep -q 'Security key, enrolled .*: confirmed'"
+CODE2=$(E "$(cred)"); F
+unlimit; drive companionkeyreject "$SID" "$W"
+worker
+expect "a key bob says he did not enrol is set aside, and raises an alert" "[ \"\$(q \"select count(*) from events where type = 'security_key.enrolment_rejected' and state = 'open'\")\" = 1 ]"
 kill $CPID 2>/dev/null || true; rm -rf /run/lintune-companion-e2e
 unlimit; drive companionwithdraw "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once; F

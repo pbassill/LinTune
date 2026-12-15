@@ -924,6 +924,35 @@ else:
         check('the audit record shows the choice made through the companion', s == 200 and 'companion.app_installed' in h)
         s, h, _ = call('/systems/' + sid + '/applications')
         check('the system page shows the application as chosen', s == 200 and 'E2E Extra' in h)
+    elif cmd == 'companionhelp':
+        s, h, _ = call('/help-requests')
+        hid = re.findall(r'href="/help-requests/([0-9a-f-]{36})"', h)
+        check('the console lists bob\'s request for help', s == 200 and len(hid) == 1 and 'USB headset' in h)
+        s, h, _ = call('/help-requests/' + hid[0]); csrf = field(h, '_csrf')
+        check('the request shows the person, the computer and what they asked', s == 200 and 'bob' in h and 'My new USB headset is not recognised.' in h)
+        s, h, _ = call('/help-requests/' + hid[0], {'_csrf': csrf, 'action': 'reply', 'reply': '   '})
+        check('an empty answer is refused', s == 400)
+        s, h, hd = call('/help-requests/' + hid[0], {'_csrf': csrf, 'action': 'reply', 'reply': 'Plug it into the left-hand port; the right-hand one is for power only.'})
+        check('an administrator answers it', s == 303 and 'm=help.answered' in hd.get('Location', ''))
+        s, h, _ = call('/help-requests'); check('nobody is left waiting', 'Nobody is waiting for an answer.' in h)
+        st['help_id'] = hid[0]
+    elif cmd == 'companionkey':
+        check('bob signs in to the portal', psignin('bob', BOB_PW, fresh(st['bob_secret'])))
+        s, h, _ = pcall('/'); csrf = field(h, '_csrf')
+        eid = re.findall(r'action="/security/enrolments/([0-9a-f-]{36})/confirm"', h)
+        check('the portal asks bob to confirm the key enrolled on his computer', len(eid) == 1 and 'A key was enrolled on' in h)
+        kid = options(h, 'key_id')
+        form = {'_csrf': csrf, **({'key_id': list(kid.values())[0]} if kid else {})}
+        s, h, _ = pcall('/security/enrolments/' + eid[0] + '/confirm', {**form, 'code': 'WWWWWW' if sys.argv[4] != 'WWWWWW' else 'XXXXXX'})
+        check('a wrong code is refused', s == 400 and 'not the code' in h)
+        s, h, hd = pcall('/security/enrolments/' + eid[0] + '/confirm', {**form, 'code': sys.argv[4][:3].lower() + ' ' + sys.argv[4][3:]})
+        check('the code from the LinTune app confirms it, however it is typed', s == 303 and 'm=enrolment_confirmed' in hd.get('Location', ''))
+    elif cmd == 'companionkeyreject':
+        check('bob signs in to the portal', psignin('bob', BOB_PW, fresh(st['bob_secret'])))
+        s, h, _ = pcall('/'); csrf = field(h, '_csrf')
+        eid = re.findall(r'action="/security/enrolments/([0-9a-f-]{36})/reject"', h)
+        s, h, hd = pcall('/security/enrolments/' + eid[0] + '/reject', {'_csrf': csrf})
+        check('bob sets aside a key he did not enrol', len(eid) == 1 and s == 303 and 'm=enrolment_rejected' in hd.get('Location', ''))
     elif cmd == 'companionwithdraw':
         for aid in (st['apps']['e2e-extra'], st['apps']['lintune-companion']):
             s, h, _ = call('/applications/' + aid); csrf = field(h, '_csrf')
