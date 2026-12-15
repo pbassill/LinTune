@@ -548,7 +548,7 @@ func (f *Fetcher) syncCompanion() error {
 	if companionAwaiting(f.p) {
 		every = 5 * time.Minute
 	}
-	if len(waiting) == 0 && f.state.CompanionGeneration == f.status.TargetGeneration && f.now().Sub(f.state.CompanionSynced) < every {
+	if !f.once && len(waiting) == 0 && f.state.CompanionGeneration == f.status.TargetGeneration && f.now().Sub(f.state.CompanionSynced) < every {
 		return nil
 	}
 	var resp companionSyncResponse
