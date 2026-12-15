@@ -93,7 +93,7 @@ $err = fn(string $s) => $error && $section === $s ? '<div class="alert alert-dan
     <div class="card h-100"><div class="card-header">Signing in to your computer</div><div class="card-body">
       <?php foreach ($enrolments as $en): ?>
         <div class="border rounded p-2 mb-3" id="enrolment-<?= e($en['id']) ?>">
-          <p class="small mb-2"><strong>A key was enrolled on <?= e($en['hostname']) ?></strong> at <?= e(substr($en['created_at'], 0, 16)) ?> UTC. If you did this, type the code the LinTune app showed you to confirm it, by <?= e(substr($en['expires_at'], 11, 5)) ?> UTC.</p>
+          <p class="small mb-2"><strong>A key was enrolled on <?= e($en['hostname'] !== '' ? $en['hostname'] : 'one of your computers') ?></strong> at <?= e(substr($en['created_at'], 0, 16)) ?> UTC. If you did this, type the code the LinTune app showed you to confirm it, by <?= e(substr($en['expires_at'], 11, 5)) ?> UTC.</p>
           <form method="post" action="/security/enrolments/<?= e($en['id']) ?>/confirm" class="mb-2"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
             <?= $keySelect('enrol-key-' . $en['id']) ?>
             <label class="form-label small" for="code-<?= e($en['id']) ?>">Code</label>

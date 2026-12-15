@@ -31,6 +31,8 @@ CREATE TABLE u2f_enrolments (
   tenant_id       CHAR(36)      NOT NULL,
   user_id         CHAR(36)      NOT NULL,
   system_id       CHAR(36)      NOT NULL,
+  -- The computer's name as it was, for the portal, which cannot read systems.
+  hostname        VARCHAR(255)  NOT NULL DEFAULT '',
   agent_ref       CHAR(24)      NOT NULL,
   credential      VARCHAR(2100) NOT NULL,
   credential_hash CHAR(64)      NOT NULL,

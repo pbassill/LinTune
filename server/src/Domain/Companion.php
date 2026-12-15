@@ -165,9 +165,9 @@ final class Companion
         }
         $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         $id = Util::uuid();
-        $st = $db->prepare('INSERT IGNORE INTO u2f_enrolments (id, tenant_id, user_id, system_id, agent_ref, credential, credential_hash, code, created_at, expires_at)
-                            VALUES (?,?,?,?,?,?,?,?,?,?)');
-        $st->execute([$id, $system['tenant_id'], $person['id'], $system['id'], $r['id'], $line, $hash, $code,
+        $st = $db->prepare('INSERT IGNORE INTO u2f_enrolments (id, tenant_id, user_id, system_id, hostname, agent_ref, credential, credential_hash, code, created_at, expires_at)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+        $st->execute([$id, $system['tenant_id'], $person['id'], $system['id'], mb_substr((string) ($system['hostname'] ?? ''), 0, 255), $r['id'], $line, $hash, $code,
                       $now->format('Y-m-d H:i:s.u'), $now->modify('+' . self::ENROLMENT_HOURS . ' hours')->format('Y-m-d H:i:s.u')]);
         if ($st->rowCount() === 1) {
             Audit::record($db, $system['tenant_id'], 'user', $person['id'], $person['username'], 'u2f.enrolment_started', 'user', $person['id'],

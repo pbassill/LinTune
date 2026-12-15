@@ -335,7 +335,7 @@ final class SecurityKeys
     {
         $this->db->prepare("UPDATE u2f_enrolments SET state = 'expired', decided_at = ? WHERE user_id = ? AND state = 'pending' AND expires_at <= ?")
             ->execute([Util::sql(), $userId, Util::sql()]);
-        $st = $this->db->prepare("SELECT e.id, e.created_at, e.expires_at, s.hostname FROM u2f_enrolments e JOIN systems s ON s.id = e.system_id
+        $st = $this->db->prepare("SELECT e.id, e.created_at, e.expires_at, e.hostname FROM u2f_enrolments e
                                   WHERE e.user_id = ? AND e.state = 'pending' ORDER BY e.created_at");
         $st->execute([$userId]);
         return $st->fetchAll();

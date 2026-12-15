@@ -305,7 +305,6 @@ GRANT SELECT, INSERT ON lintune.u2f_enrolments TO 'lintune_agent'@'localhost';
 GRANT SELECT, UPDATE ON lintune.help_requests TO 'lintune_console'@'localhost';
 GRANT SELECT ON lintune.u2f_enrolments TO 'lintune_console'@'localhost';
 GRANT SELECT, UPDATE ON lintune.u2f_enrolments TO 'lintune_portal'@'localhost';
-GRANT SELECT (hostname) ON lintune.systems TO 'lintune_portal'@'localhost';
 GRANT SELECT ON lintune.help_requests TO 'lintune_worker'@'localhost';
 GRANT SELECT, UPDATE ON lintune.u2f_enrolments TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;
