@@ -426,7 +426,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.17.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.18.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')

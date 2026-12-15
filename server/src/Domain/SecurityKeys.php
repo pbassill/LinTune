@@ -328,6 +328,60 @@ final class SecurityKeys
         Identity::touch($this->db, $this->tenantId);
     }
 
+    // --- keys enrolled from the desktop companion ---
+
+    /** Enrolments made on the person's computers, waiting for them here. */
+    public function pendingEnrolments(string $userId): array
+    {
+        $this->db->prepare("UPDATE u2f_enrolments SET state = 'expired', decided_at = ? WHERE user_id = ? AND state = 'pending' AND expires_at <= ?")
+            ->execute([Util::sql(), $userId, Util::sql()]);
+        $st = $this->db->prepare("SELECT e.id, e.created_at, e.expires_at, e.hostname FROM u2f_enrolments e
+                                  WHERE e.user_id = ? AND e.state = 'pending' ORDER BY e.created_at");
+        $st->execute([$userId]);
+        return $st->fetchAll();
+    }
+
+    /**
+     * Confirms a key enrolled on a computer, with the code the LinTune app
+     * showed there; only then does it count for signing in. Five wrong codes
+     * set the enrolment aside, as someone may be guessing.
+     */
+    public function confirmEnrolment(array $person, string $id, string $code, string $keyId, string $ip): void
+    {
+        $st = $this->db->prepare("SELECT * FROM u2f_enrolments WHERE id = ? AND user_id = ? AND state = 'pending'");
+        $st->execute([$id, $person['id']]);
+        $e = $st->fetch() ?: throw new HttpError(404, 'That enrolment is no longer waiting: it may have expired. Enrol the key again from the LinTune app.');
+        if ($e['expires_at'] <= Util::sql()) {
+            $this->db->prepare("UPDATE u2f_enrolments SET state = 'expired', decided_at = ? WHERE id = ?")->execute([Util::sql(), $id]);
+            throw new HttpError(410, 'That enrolment has expired. Enrol the key again from the LinTune app.');
+        }
+        $typed = strtoupper(preg_replace('/[\s-]+/', '', $code) ?? '');
+        if (!hash_equals($e['code'], $typed)) {
+            $attempts = (int) $e['attempts'] + 1;
+            $this->db->prepare('UPDATE u2f_enrolments SET attempts = ?, state = ?, decided_at = ? WHERE id = ?')
+                ->execute([$attempts, $attempts >= 5 ? 'rejected' : 'pending', $attempts >= 5 ? Util::sql() : null, $id]);
+            Audit::record($this->db, $this->tenantId, 'user', $person['id'], $person['username'], 'u2f.enrolment_code_wrong', 'user', $person['id'],
+                ['attempts' => $attempts], $ip);
+            throw new HttpError(400, $attempts >= 5 ? 'That code was wrong five times, so the enrolment has been set aside. Enrol the key again from the LinTune app.'
+                : 'That is not the code the LinTune app showed. Check it and try again.');
+        }
+        $this->addU2f($person, $e['credential'], $keyId, $ip);
+        $this->db->prepare("UPDATE u2f_enrolments SET state = 'confirmed', decided_at = ? WHERE id = ?")->execute([Util::sql(), $id]);
+        Audit::record($this->db, $this->tenantId, 'user', $person['id'], $person['username'], 'u2f.enrolment_confirmed', 'user', $person['id'],
+            ['system' => $e['system_id']], $ip);
+    }
+
+    /** Sets aside a key enrolled on a computer that the person did not enrol. */
+    public function rejectEnrolment(array $person, string $id, string $ip): void
+    {
+        $st = $this->db->prepare("UPDATE u2f_enrolments SET state = 'rejected', decided_at = ? WHERE id = ? AND user_id = ? AND state = 'pending'");
+        $st->execute([Util::sql(), $id, $person['id']]);
+        if ($st->rowCount() !== 1) {
+            throw new HttpError(404, 'That enrolment is no longer waiting.');
+        }
+        Audit::record($this->db, $this->tenantId, 'user', $person['id'], $person['username'], 'u2f.enrolment_rejected', 'user', $person['id'], [], $ip);
+    }
+
     /**
      * The person's own issued key, named by a credential's registration. A
      * person who holds keys must say which one a credential lives on, so that

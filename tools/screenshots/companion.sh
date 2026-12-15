@@ -31,6 +31,12 @@ cat > "$S/companion-in/offers.json" <<JSON
  {"id":"6f1c2a10-0000-4000-8000-000000000003","name":"Krita","publisher":"KDE","description":"Painting and illustration","kind":"deb"},
  {"id":"6f1c2a10-0000-4000-8000-000000000004","name":"Shotwell","publisher":"The GNOME Project","description":"Organise and share photographs","kind":"deb"}]}}
 JSON
+cat > "$S/companion-in/people.json" <<JSON
+{"fetched_at":"$(iso $((NOW-60)))","portal":"https://portal.acme.example","help":{"$WHO":[
+ {"id":"bbbbbbbbbbbbbbbbbbbbbbbb","topic":"device","message":"My new USB headset is not recognised. It works on my laptop at home.","status":"answered","reply":"Thanks for asking. Plug it into one of the ports on the left: the right-hand one is for charging only. If it still is not found, reply here and we will look with you.","replied_by":"Sam Okafor","created_at":"$(iso $((NOW-5400)))","replied_at":"$(iso $((NOW-1500)))"},
+ {"id":"cccccccccccccccccccccccc","topic":"software","message":"Could I have the newer version of the statistics package for the quarterly report?","status":"open","created_at":"$(iso $((NOW-600)))"}]},
+ "keys":{"$WHO":[{"id":"dddddddddddddddddddddddd","code":"KT7PMC","state":"pending","created_at":"$(iso $((NOW-300)))","expires_at":"$(iso $((NOW+6900)))"}]}}
+JSON
 cat > "$S/companion/outbox.json" <<JSON
 [{"id":"aaaaaaaaaaaaaaaaaaaaaaaa","user":"$WHO","kind":"install","application_id":"6f1c2a10-0000-4000-8000-000000000003","at":"$(iso $((NOW-20)))"}]
 JSON
@@ -73,3 +79,4 @@ PY
 shot companion-computer system overview
 shot companion-applications system apps
 shot companion-computer-terminal terminal overview
+shot companion-help system help

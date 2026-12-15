@@ -57,7 +57,7 @@ func (p Paths) CompanionSocket() string { return p.j("/run/lintune-companion.soc
 
 // Limits on what the service will hold.
 const (
-	companionMaxRequest  = 4096
+	companionMaxRequest  = 16384
 	companionMaxQueued   = 50
 	companionMaxPerUser  = 10
 	companionRequestLife = 7 * 24 * time.Hour
@@ -69,9 +69,16 @@ const (
 type CompanionRequest struct {
 	ID          string    `json:"id"`
 	User        string    `json:"user"`
-	Kind        string    `json:"kind"` // install or remove
-	Application string    `json:"application_id"`
+	Kind        string    `json:"kind"` // install, remove, help or key
+	Application string    `json:"application_id,omitempty"`
 	At          time.Time `json:"at"`
+	// A request for help.
+	Topic   string `json:"topic,omitempty"`
+	Message string `json:"message,omitempty"`
+	// A security key's sign-in credential, and the code the person will
+	// type in the portal to confirm it.
+	Credential string `json:"credential,omitempty"`
+	Code       string `json:"code,omitempty"`
 }
 
 // CompanionResult is what the server made of a request.
@@ -149,6 +156,9 @@ type companionAsk struct {
 	Op          string `json:"op"`
 	Application string `json:"application_id,omitempty"`
 	At          string `json:"at,omitempty"`
+	Topic       string `json:"topic,omitempty"`
+	Message     string `json:"message,omitempty"`
+	Credential  string `json:"credential,omitempty"`
 }
 
 type companionAnswer struct {
@@ -158,6 +168,10 @@ type companionAnswer struct {
 	Apps      []CompanionApp   `json:"applications,omitempty"`
 	FetchedAt *time.Time       `json:"fetched_at,omitempty"`
 	Queued    string           `json:"queued,omitempty"`
+	Help      []HelpRequest    `json:"help,omitempty"`
+	Keys      []KeyEnrolment   `json:"keys,omitempty"`
+	Portal    string           `json:"portal,omitempty"`
+	Code      string           `json:"code,omitempty"`
 }
 
 // Companion is the local service.
@@ -304,6 +318,22 @@ func (c *Companion) respond(name string, uid int, ask companionAsk) companionAns
 			return companionAnswer{Error: err.Error()}
 		}
 		return companionAnswer{OK: true, Status: c.status(name)}
+	case "help":
+		id, err := c.askForHelp(name, ask.Topic, ask.Message)
+		if err != nil {
+			return companionAnswer{Error: err.Error()}
+		}
+		return companionAnswer{OK: true, Queued: id}
+	case "requests":
+		help, keys, portal := c.requests(name)
+		return companionAnswer{OK: true, Help: help, Keys: keys, Portal: portal}
+	case "enrol-key":
+		id, code, err := c.enrolKey(name, ask.Credential)
+		if err != nil {
+			return companionAnswer{Error: err.Error()}
+		}
+		_, _, portal := c.requests(name)
+		return companionAnswer{OK: true, Queued: id, Code: code, Portal: portal}
 	}
 	return companionAnswer{Error: "unknown request"}
 }
@@ -443,18 +473,27 @@ func (c *Companion) queue(name, kind, app string) (string, error) {
 	if !offered {
 		return "", errors.New("that application is not offered to you on this computer")
 	}
+	// A newer request replaces an older one for the same application.
+	return c.enqueue(CompanionRequest{User: name, Kind: kind, Application: app}, func(r CompanionRequest) bool {
+		return r.Application == app && (r.Kind == "install" || r.Kind == "remove")
+	})
+}
+
+// enqueue adds a person's request to the outbox, in place of any of theirs
+// that replaces says it supersedes, within the limits.
+func (c *Companion) enqueue(r CompanionRequest, replaces func(CompanionRequest) bool) (string, error) {
 	results := c.results()
 	q := c.outbox(results)
 	mine := 0
 	keep := q[:0]
-	for _, r := range q {
-		if r.User == name && r.Application == app {
-			continue // the newer request replaces it
+	for _, old := range q {
+		if old.User == r.User && replaces != nil && replaces(old) {
+			continue
 		}
-		if r.User == name {
+		if old.User == r.User {
 			mine++
 		}
-		keep = append(keep, r)
+		keep = append(keep, old)
 	}
 	if mine >= companionMaxPerUser || len(keep) >= companionMaxQueued {
 		return "", errors.New("too many requests are waiting; try again once this computer has reached LinTune")
@@ -463,7 +502,7 @@ func (c *Companion) queue(name, kind, app string) (string, error) {
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}
-	r := CompanionRequest{ID: hex.EncodeToString(b[:]), User: name, Kind: kind, Application: app, At: c.now()}
+	r.ID, r.At = hex.EncodeToString(b[:]), c.now()
 	keep = append(keep, r)
 	if err := writeJSONAtomic(c.p.CompanionOutbox(), keep, 0o640); err != nil {
 		log.Printf("companion: %v", err)
@@ -481,6 +520,9 @@ type companionSync struct {
 type companionSyncResponse struct {
 	Results map[string]CompanionResult  `json:"results"`
 	Offers  map[string][]CompanionOffer `json:"offers"`
+	Help    map[string][]HelpRequest    `json:"help"`
+	Keys    map[string][]KeyEnrolment   `json:"keys"`
+	Portal  string                      `json:"portal"`
 }
 
 // syncCompanion relays people's requests to the server, and fetches what
@@ -500,7 +542,13 @@ func (f *Fetcher) syncCompanion() error {
 			waiting = append(waiting, r)
 		}
 	}
-	if len(waiting) == 0 && f.state.CompanionGeneration == f.status.TargetGeneration && f.now().Sub(f.state.CompanionSynced) < 15*time.Minute {
+	// Sooner while someone waits for an answer: a reply to a request for
+	// help, or the confirmation of a key.
+	every := 15 * time.Minute
+	if companionAwaiting(f.p) {
+		every = 5 * time.Minute
+	}
+	if !f.once && len(waiting) == 0 && f.state.CompanionGeneration == f.status.TargetGeneration && f.now().Sub(f.state.CompanionSynced) < every {
 		return nil
 	}
 	var resp companionSyncResponse
@@ -542,6 +590,9 @@ func (f *Fetcher) syncCompanion() error {
 		resp.Offers = map[string][]CompanionOffer{}
 	}
 	if err := writeJSONAtomic(f.p.CompanionOffers(), CompanionOffers{FetchedAt: f.now(), Offers: resp.Offers}, 0o640); err != nil {
+		return err
+	}
+	if err := writeJSONAtomic(f.p.CompanionPeople(), peopleFrom(resp, f.now()), 0o640); err != nil {
 		return err
 	}
 	f.state.CompanionSynced, f.state.CompanionGeneration = f.now(), f.status.TargetGeneration

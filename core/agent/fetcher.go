@@ -94,6 +94,9 @@ type Fetcher struct {
 	state  fetcherState
 	status FetcherStatus
 	now    func() time.Time
+	// once is a single check-in asked for by hand, which exchanges
+	// everything at once, the desktop companion's news included.
+	once bool
 }
 
 // NewFetcher loads the enrolled agent's configuration.
@@ -381,6 +384,7 @@ func (f *Fetcher) renewIfDue() error {
 // Once performs one cycle and saves what it learnt, as each cycle of Run does,
 // so that a run by hand does not repeat a deposit or an inventory.
 func (f *Fetcher) Once() error {
+	f.once = true
 	err := f.Cycle()
 	if err != nil {
 		f.status.LastError, f.status.LastErrorAt = err.Error(), f.now()

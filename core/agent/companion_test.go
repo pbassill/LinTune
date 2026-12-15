@@ -184,7 +184,7 @@ func TestCompanionSocket(t *testing.T) {
 	if a := ask(`{"op":"status","user":"root"}`); a.OK {
 		t.Fatal("a request naming its own user was accepted")
 	}
-	if a := ask(strings.Repeat(" ", 5000) + `{"op":"status"}`); a.OK {
+	if a := ask(strings.Repeat(" ", companionMaxRequest+1) + `{"op":"status"}`); a.OK {
 		t.Fatal("an oversized request was read")
 	}
 	cancel()
@@ -284,5 +284,71 @@ func TestRestartAtTheChosenTime(t *testing.T) {
 	a.restartIfDue(&st, srv, false)
 	if len(calls) != 0 {
 		t.Fatalf("a server restarted when chosen: %v", calls)
+	}
+}
+
+func TestCompanionHelpAndKeys(t *testing.T) {
+	c, now := companionFixture(t)
+	for _, bad := range []companionAsk{
+		{Op: "help", Topic: "lunch", Message: "where?"},
+		{Op: "help", Topic: "working", Message: "   "},
+		{Op: "help", Topic: "working", Message: strings.Repeat("é", helpMaxMessage+1)},
+		{Op: "help", Topic: "working", Message: "bell\a"},
+	} {
+		if a := c.respond("alice", 1000, bad); a.OK {
+			t.Errorf("a request for help was taken: %+v", bad)
+		}
+	}
+	h := c.respond("alice", 1000, companionAsk{Op: "help", Topic: "device", Message: "My new headset is not recognised.\nIt is a USB one."})
+	if !h.OK || len(h.Queued) != 24 {
+		t.Fatalf("a request for help: %+v", h)
+	}
+	r := c.respond("alice", 1000, companionAsk{Op: "requests"})
+	if len(r.Help) != 1 || r.Help[0].Status != "sending" || r.Help[0].Topic != "device" {
+		t.Fatalf("the request waits to be sent: %+v", r)
+	}
+	if b := c.respond("bob", 1001, companionAsk{Op: "requests"}); len(b.Help) != 0 {
+		t.Fatalf("bob sees alice's request: %+v", b)
+	}
+
+	cred := "dGhpcyBpcyBhIGtleSBoYW5kbGU,cGFzc3dvcmRwdWJsaWNrZXlwYXJ0,es256,+presence"
+	for _, bad := range []string{"", "nonsense", "bob:" + cred, cred + ":" + cred + ":" + cred, strings.Repeat("A", 3000)} {
+		if a := c.respond("alice", 1000, companionAsk{Op: "enrol-key", Credential: bad}); a.OK {
+			t.Errorf("a credential was taken: %q", bad)
+		}
+	}
+	k := c.respond("alice", 1000, companionAsk{Op: "enrol-key", Credential: "alice:" + cred})
+	if !k.OK || len(k.Code) != keyCodeLength || strings.Trim(k.Code, keyCodeAlphabet) != "" {
+		t.Fatalf("a key's credential: %+v", k)
+	}
+	again := c.respond("alice", 1000, companionAsk{Op: "enrol-key", Credential: cred})
+	var out []CompanionRequest
+	_ = readJSON(c.p.CompanionOutbox(), &out)
+	keys := 0
+	for _, o := range out {
+		if o.Kind == "key" {
+			keys++
+			if o.Code != again.Code || o.Credential != cred {
+				t.Errorf("the newer enrolment replaces the older: %+v", o)
+			}
+		}
+	}
+	if keys != 1 {
+		t.Fatalf("one enrolment waits at a time: %d", keys)
+	}
+
+	// The server's word, once it comes, and the portal's address.
+	_ = writeJSONAtomic(c.p.CompanionPeople(), CompanionPeople{FetchedAt: *now, Portal: "https://portal.acme.example",
+		Help: map[string][]HelpRequest{"alice": {{ID: "x", Topic: "access", Message: "locked out", Status: "answered", Reply: "Unlocked", CreatedAt: *now}}},
+		Keys: map[string][]KeyEnrolment{"alice": {{ID: "y", Code: "ACDEFH", State: "pending", CreatedAt: *now, ExpiresAt: now.Add(2 * time.Hour)}}}}, 0o640)
+	r = c.respond("alice", 1000, companionAsk{Op: "requests"})
+	if len(r.Help) != 2 || r.Help[1].Reply != "Unlocked" || len(r.Keys) != 2 || r.Keys[1].State != "pending" || r.Portal != "https://portal.acme.example" {
+		t.Fatalf("the server's word: %+v", r)
+	}
+	if !companionAwaiting(c.p) {
+		t.Error("a pending key is something to wait for")
+	}
+	if p := peopleFrom(companionSyncResponse{Portal: "http://portal.acme.example"}, *now); p.Portal != "" || p.Help == nil {
+		t.Errorf("a portal address that is not HTTPS was kept: %+v", p)
 	}
 }

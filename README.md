@@ -53,7 +53,7 @@ Each is written to the application's own system-wide policy, which nobody can ch
 
 **Printers.** A printer is defined once, by its address, and offered to every system, a group or one system, where it can also be the default. Most printers need no driver at all. The agent keeps the print queues in CUPS, never shares them on, and leaves alone any printer someone added by hand; a printer that cannot be reached is reported in CUPS's own words. A setting stops printers found on the network appearing by themselves, so people see the printers their organisation offers.
 
-**The desktop companion.** On a workstation, a small application in the system tray shows people that their computer is managed and healthy. When security updates need a restart it says by when, and lets them choose a moment that suits them within the limit, rather than being interrupted. It also offers the applications their organisation makes available on that computer, to install with a click and no administrator. It holds no privilege: it asks a service of the agent's, which learns from the kernel who is asking and answers each person only about themselves.
+**The desktop companion.** On a workstation, a small application in the system tray shows people that their computer is managed and healthy. When security updates need a restart it says by when, and lets them choose a moment that suits them within the limit, rather than being interrupted. It also offers the applications their organisation makes available on that computer, to install with a click and no administrator; it is where they ask for help and read the answer, and where they enrol a security key, which they then confirm in the portal. It holds no privilege: it asks a service of the agent's, which learns from the kernel who is asking and answers each person only about themselves.
 
 **Remote support.** No managed system listens on the network for support listens on the network for support. An administrator opens a session for a system, with a reason and a time limit; the system connects out to LinTune's relay, and a sysadmin connects to it from the other side with a code shown once. What passes is the sysadmin's own SSH connection, made with their security key and encrypted from end to end; the relay holds nothing that could open a session and cannot read what passes. Every session is recorded.
 
@@ -107,6 +107,8 @@ The screenshots show invented demonstration data.
 | One workstation's print queues, its default, and what its agent reported | The desktop companion: the computer's health, and the moment for its restart |
 | ![The companion's applications](docs/images/companion-applications.png) | ![The companion in the VT100 style](docs/images/companion-computer-terminal.png) |
 | Applications a person may install from the companion | The companion in the VT100 style |
+| ![Help from the companion](docs/images/companion-help.png) | |
+| Asking for help from the companion, and reading the answer | |
 | ![Applications in the portal](docs/images/portal-applications.png) | |
 | Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |

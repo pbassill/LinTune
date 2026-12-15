@@ -44,6 +44,8 @@ final class Portal
         'webauthn_removed' => 'The security key’s portal sign-in has been removed.',
         'u2f' => 'Your key is enrolled for workstation sign-in. It reaches every computer you use at its next check-in, usually within a few minutes.',
         'u2f_removed' => 'The workstation sign-in credential has been removed.',
+        'enrolment_confirmed' => 'Your key is confirmed for signing in to computers. It reaches every computer you use at its next check-in, usually within a few minutes.',
+        'enrolment_rejected' => 'The enrolment has been set aside, and your IT team has been told. If you did not enrol a key, tell them too.',
         'app_installed' => 'It will be installed within a few minutes, at the computer’s next check-in.',
         'app_removed' => 'It will be removed within a few minutes, at the computer’s next check-in.',
         'key_lost' => 'The key is marked lost. Everything it held has been withdrawn; tell your IT team so that they can issue you another.',
@@ -89,6 +91,8 @@ final class Portal
         $r->add('POST', '/security/webauthn/{id}/revoke', fn($q, $p) => $this->revokeWebAuthn($p['id']));
         $r->add('POST', '/security/u2f', fn() => $this->addU2f());
         $r->add('POST', '/security/u2f/{id}/revoke', fn($q, $p) => $this->revokeU2f($p['id']));
+        $r->add('POST', '/security/enrolments/{id}/confirm', fn($q, $p) => $this->enrolment($p['id'], true));
+        $r->add('POST', '/security/enrolments/{id}/reject', fn($q, $p) => $this->enrolment($p['id'], false));
         $r->add('POST', '/security/keys/{id}/lost', fn($q, $p) => $this->reportLost($p['id']));
         $r->add('POST', '/applications', fn() => $this->chooseApp());
         return $r->dispatch($this->req);
@@ -291,7 +295,7 @@ final class Portal
         return $this->page('home', 'Your account', ['error' => $error, 'section' => $section, 'admin' => $admin,
             'keys' => $admin ? $keys->keys($admin['id']) : [], 'certs' => $admin ? $keys->certificates($admin['id']) : [],
             'offers' => Applications::offers($this->db, $u),
-            'held' => $sec->heldBy($u['id']), 'u2f' => $sec->u2fCredentials($u['id']), 'webauthn' => $passkeys->credentials(),
+            'held' => $sec->heldBy($u['id']), 'u2f' => $sec->u2fCredentials($u['id']), 'enrolments' => $sec->pendingEnrolments($u['id']), 'webauthn' => $passkeys->credentials(),
             'registerOptions' => $passkeys->creationOptions('register', $u['username'] . '@' . $u['tenant_slug'], $u['display_name']),
             'recovery' => $this->auth->recoveryRemaining(), 'groups' => (new Directory($this->db, $u['tenant_id']))->groupsOf($u['id'])], $status);
     }
@@ -418,6 +422,22 @@ final class Portal
             return $this->home($e->getMessage(), 'security', $e->status);
         }
         return Response::redirect('/?m=u2f#security');
+    }
+
+    private function enrolment(string $id, bool $confirm): Response
+    {
+        $u = $this->gate(true);
+        $keys = new SecurityKeys($this->db, $u['tenant_id']);
+        try {
+            if ($confirm) {
+                $keys->confirmEnrolment($u, $id, (string) ($this->req->post['code'] ?? ''), $this->req->input('key_id'), $this->req->ip());
+            } else {
+                $keys->rejectEnrolment($u, $id, $this->req->ip());
+            }
+        } catch (HttpError $e) {
+            return $this->home($e->getMessage(), 'security', $e->status);
+        }
+        return Response::redirect('/?m=' . ($confirm ? 'enrolment_confirmed' : 'enrolment_rejected') . '#security');
     }
 
     private function revokeU2f(string $id): Response

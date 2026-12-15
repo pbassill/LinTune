@@ -91,11 +91,23 @@ $err = fn(string $s) => $error && $section === $s ? '<div class="alert alert-dan
   </div>
   <div class="col-lg-4">
     <div class="card h-100"><div class="card-header">Signing in to your computer</div><div class="card-body">
+      <?php foreach ($enrolments as $en): ?>
+        <div class="border rounded p-2 mb-3" id="enrolment-<?= e($en['id']) ?>">
+          <p class="small mb-2"><strong>A key was enrolled on <?= e($en['hostname'] !== '' ? $en['hostname'] : 'one of your computers') ?></strong> at <?= e(substr($en['created_at'], 0, 16)) ?> UTC. If you did this, type the code the LinTune app showed you to confirm it, by <?= e(substr($en['expires_at'], 11, 5)) ?> UTC.</p>
+          <form method="post" action="/security/enrolments/<?= e($en['id']) ?>/confirm" class="mb-2"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+            <?= $keySelect('enrol-key-' . $en['id']) ?>
+            <label class="form-label small" for="code-<?= e($en['id']) ?>">Code</label>
+            <div class="input-group input-group-sm"><input class="form-control font-monospace text-uppercase" id="code-<?= e($en['id']) ?>" name="code" required maxlength="9" autocomplete="off" spellcheck="false">
+            <button class="btn btn-primary" type="submit">Confirm</button></div>
+          </form>
+          <form method="post" action="/security/enrolments/<?= e($en['id']) ?>/reject"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>"><button class="btn btn-sm btn-outline-danger" type="submit">I did not do this</button></form>
+        </div>
+      <?php endforeach; ?>
       <?php foreach ($u2f as $c): ?>
         <div class="d-flex justify-content-between align-items-center gap-2 mb-2"><span class="small"><?= e($c['label'] !== '' ? $c['label'] : 'Security key') ?>, added <?= e(substr($c['created_at'], 0, 10)) ?></span>
           <form method="post" action="/security/u2f/<?= e($c['id']) ?>/revoke"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>"><button class="btn btn-sm btn-outline-secondary" type="submit">Remove</button></form></div>
       <?php endforeach; ?>
-      <p class="small">With your key plugged in to a LinTune computer, run this in a terminal, touch the key, and paste the line it prints:</p>
+      <p class="small">The easiest way to enrol a key is from the LinTune app on your computer, under This computer: then confirm it here. Or, with your key plugged in to a LinTune computer, run this in a terminal, touch the key, and paste the line it prints:</p>
       <pre class="small border rounded p-2 user-select-all">pamu2fcfg -o pam://lintune -i pam://lintune</pre>
       <form method="post" action="/security/u2f"><input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
         <?= $keySelect('u2f-key') ?>

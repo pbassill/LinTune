@@ -13,7 +13,9 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from . import VERSION, client
+import os
+
+from . import VERSION, client, keys
 from .schedule import when
 
 USAGE = """lintune-companion                 open the LinTune window
@@ -23,7 +25,12 @@ lintune-companion --apps          the applications you can install here
 lintune-companion --install ID    ask to install one of them
 lintune-companion --remove ID     ask to remove one you installed
 lintune-companion --restart WHEN  choose when to restart: now, or a time
-                                  such as 2026-12-15T17:30 (local time)"""
+                                  such as 2026-12-15T17:30 (local time)
+lintune-companion --ask-help TOPIC  ask for help, with the message on
+                                  standard input or in --message; TOPIC is
+                                  working, software, access, device or other
+lintune-companion --requests      your requests for help, and their answers
+lintune-companion --enrol-key     enrol your security key for signing in"""
 
 
 def parser() -> argparse.ArgumentParser:
@@ -36,12 +43,17 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--remove", metavar="ID")
     g.add_argument("--restart", metavar="WHEN")
     g.add_argument("--version", action="store_true")
+    g.add_argument("--ask-help", metavar="TOPIC", choices=sorted(keys.TOPICS))
+    g.add_argument("--requests", action="store_true")
+    g.add_argument("--enrol-key", action="store_true")
+    p.add_argument("--message", metavar="TEXT")
     p.add_argument("--json", action="store_true", help="answer as JSON")
     return p
 
 
 def wants_terminal(args: argparse.Namespace) -> bool:
-    return bool(args.status or args.apps or args.install or args.remove or args.restart or args.version)
+    return bool(args.status or args.apps or args.install or args.remove or args.restart or args.version
+                or args.ask_help or args.requests or args.enrol_key)
 
 
 def describe_status(st: dict, now: datetime | None = None) -> str:
@@ -83,6 +95,32 @@ def describe_apps(apps: list[dict]) -> str:
     return "\n".join(out)
 
 
+STATES = {"sending": "waiting to be sent", "open": "waiting for an answer", "answered": "answered", "closed": "closed",
+          "refused": "not sent"}
+KEY_STATES = {"sending": "waiting to be sent", "pending": "waiting for you to confirm it in the portal", "confirmed": "confirmed",
+              "rejected": "set aside", "expired": "expired before it was confirmed", "refused": "not accepted"}
+
+
+def describe_requests(r: dict, now: datetime | None = None) -> str:
+    now = now or datetime.now(timezone.utc)
+    out = []
+    for h in r.get("help", []):
+        asked = client.parse_time(h.get("created_at"))
+        out.append(f"{keys.TOPICS.get(h.get('topic', ''), 'Request')}, asked {when(asked, now) if asked else 'just now'}: "
+                   f"{STATES.get(h.get('status', ''), h.get('status', ''))}")
+        if h.get("message"):
+            out.extend("    " + line for line in h["message"].splitlines())
+        if h.get("reply"):
+            out.append(f"  Answer{' from ' + h['replied_by'] if h.get('replied_by') else ''}:")
+            out.extend("    " + line for line in h["reply"].splitlines())
+    for k in r.get("keys", []):
+        line = f"Security key, enrolled {when(client.parse_time(k.get('created_at')) or now, now)}: {KEY_STATES.get(k.get('state', ''), k.get('state', ''))}"
+        if k.get("state") in ("sending", "pending") and k.get("code"):
+            line += f" (code {keys.spaced(k['code'])})"
+        out.append(line)
+    return "\n".join(out) if out else "You have no requests."
+
+
 def parse_when(value: str):
     if value == "now":
         return "now"
@@ -105,6 +143,24 @@ def run(args: argparse.Namespace) -> int:
             app = args.install or args.remove
             (client.install if args.install else client.remove)(app)
             print("Asked. LinTune hears of it at this computer's next check-in, usually within a minute.")
+        elif args.ask_help:
+            message = args.message if args.message is not None else sys.stdin.read()
+            client.ask_for_help(args.ask_help, message)
+            print("Sent. Your IT team hears of it at this computer's next check-in, usually within a minute.")
+        elif args.requests:
+            r = client.requests()
+            print(json.dumps(r, indent=2) if args.json else describe_requests(r))
+        elif args.enrol_key:
+            if os.isatty(sys.stdout.fileno()):
+                print("Touch your security key when it flashes.", flush=True)
+            try:
+                credential = keys.make_credential()
+            except keys.EnrolmentError as e:
+                print(f"lintune-companion: {e}", file=sys.stderr)
+                return 1
+            got = client.enrol_key(credential)
+            where = got["portal"] or "the LinTune portal"
+            print(f"Now sign in to {where} and confirm your key with the code {keys.spaced(got['code'])} within two hours.")
         elif args.restart:
             try:
                 at = parse_when(args.restart)

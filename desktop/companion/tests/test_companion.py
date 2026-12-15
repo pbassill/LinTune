@@ -12,7 +12,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from lintune_companion import cli, client
+import stat
+
+from lintune_companion import cli, client, keys
 from lintune_companion.schedule import restart_choices, when
 
 
@@ -62,6 +64,14 @@ class ClientTest(unittest.TestCase):
                 return {"ok": True, "queued": "ab" * 12}
             if req["op"] == "restart":
                 return {"ok": True, "status": {"restart": {"needed": True, "chosen": req["at"]}}}
+            if req["op"] == "help":
+                return {"ok": True, "queued": "cd" * 12}
+            if req["op"] == "requests":
+                return {"ok": True, "help": [{"id": "x", "topic": "device", "message": "A headset", "status": "answered",
+                                              "reply": "Plug it in again", "replied_by": "Sam", "created_at": "2026-12-14T09:00:00Z"}],
+                        "portal": "https://portal.example.org"}
+            if req["op"] == "enrol-key":
+                return {"ok": True, "queued": "ef" * 12, "code": "ACDEFH", "portal": "https://portal.example.org"}
             return {"ok": False, "error": "unknown request"}
 
         self.service = FakeService(answer)
@@ -88,6 +98,15 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(st["restart"]["chosen"], "2026-12-14T17:30:00Z")
         client.restart("now")
         self.assertEqual(self.service.asked[-1]["at"], "now")
+
+    def test_help_and_keys(self):
+        client.ask_for_help("device", "A headset")
+        self.assertEqual(self.service.asked[-1], {"op": "help", "topic": "device", "message": "A headset"})
+        r = client.requests()
+        self.assertEqual(r["keys"], [])
+        self.assertEqual(r["help"][0]["reply"], "Plug it in again")
+        self.assertEqual(client.enrol_key("cred"), {"code": "ACDEFH", "portal": "https://portal.example.org"})
+        self.assertEqual(self.service.asked[-1], {"op": "enrol-key", "credential": "cred"})
 
     def test_refusals_are_raised(self):
         with self.assertRaisesRegex(client.CompanionError, "unknown request"):
@@ -146,7 +165,50 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(when(now + timedelta(days=3), now), "Thursday 17 December at 09:00")
 
 
+class KeyTest(unittest.TestCase):
+    def fake(self, script: str) -> str:
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "pamu2fcfg")
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + script + "\n")
+        os.chmod(path, stat.S_IRWXU)
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        return path
+
+    def test_the_credential_is_the_last_line_printed(self):
+        path = self.fake('[ "$1 $2 $3 $4" = "-o pam://lintune -i pam://lintune" ] || exit 9; echo "touch it"; echo "alice:abc,def,es256,+presence"')
+        with mock.patch.object(keys, "PAMU2FCFG", path):
+            self.assertEqual(keys.make_credential(), "alice:abc,def,es256,+presence")
+
+    def test_failures_are_explained(self):
+        with mock.patch.object(keys, "PAMU2FCFG", "/nonexistent/pamu2fcfg"):
+            with self.assertRaisesRegex(keys.EnrolmentError, "not installed"):
+                keys.make_credential()
+        path = self.fake('echo "No device found. Aborting." >&2; exit 1')
+        with mock.patch.object(keys, "PAMU2FCFG", path):
+            with self.assertRaisesRegex(keys.EnrolmentError, "No security key was found"):
+                keys.make_credential()
+        path = self.fake("sleep 5")
+        with mock.patch.object(keys, "PAMU2FCFG", path):
+            with self.assertRaisesRegex(keys.EnrolmentError, "not touched in time"):
+                keys.make_credential(timeout=0.2)
+
+    def test_codes_are_spaced_to_read(self):
+        self.assertEqual(keys.spaced("ACDEFH"), "ACD EFH")
+
+
 class CommandLineTest(unittest.TestCase):
+    def test_requests_in_words(self):
+        now = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+        text = cli.describe_requests({"help": [{"id": "x", "topic": "device", "message": "A headset\nUSB", "status": "answered",
+                                                "reply": "Plug it in again", "replied_by": "Sam", "created_at": "2026-12-14T09:00:00Z"}],
+                                      "keys": [{"id": "y", "state": "pending", "code": "ACDEFH", "created_at": "2026-12-14T11:00:00Z"}]}, now)
+        self.assertIn("A device or accessory, asked today at", text)
+        self.assertIn("    USB", text)
+        self.assertIn("  Answer from Sam:", text)
+        self.assertIn("waiting for you to confirm it in the portal (code ACD EFH)", text)
+        self.assertEqual(cli.describe_requests({"help": [], "keys": []}), "You have no requests.")
+
     def test_status_in_words(self):
         now = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
         text = cli.describe_status({"hostname": "ws-1", "managed": True, "tenant": "acme", "healthy": True,
