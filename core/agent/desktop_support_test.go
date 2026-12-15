@@ -125,7 +125,9 @@ func TestDesktopWatch(t *testing.T) {
 
 	// Refused.
 	state, events = "granted", nil
-	d.sleep = func(time.Duration) { answer(SupportAnswer{Session: deskSession, User: "alice", Answer: "refused", At: now}) }
+	d.sleep = func(time.Duration) {
+		answer(SupportAnswer{Session: deskSession, User: "alice", Answer: "refused", At: now})
+	}
 	if _, err := d.consent(); err != errNotAllowed || strings.Join(events, ",") != "asking,refused" {
 		t.Fatalf("refused: %v %v", err, events)
 	}

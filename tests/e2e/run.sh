@@ -813,7 +813,7 @@ expect "bob allows viewing" "SA bob $DSESS && sleep 4 && [ \"\$(q \"select conca
 unlimit; drive desktopcreds "$SID" "$W"
 lintune support forward --listen 127.0.0.1:3391 localhost:8446 "$DCODE" 2>$W/forward.err & FWD=$!
 sleep 1
-expect "forward listens on loopback addresses only" "timeout 5 lintune support forward --listen 0.0.0.0:3392 localhost:8446 $DCODE 2>&1 | grep -q 'loopback address only'"
+expect "forward listens on loopback addresses only" "! timeout 5 lintune support forward --listen 0.0.0.0:3392 localhost:8446 $DCODE >$W/forward-any.err 2>&1 && grep -q 'loopback address only' $W/forward-any.err"
 expect "the sysadmin's client reaches bob's screen through the relay" \
     "[ \"\$(python3 -I -c \"import socket; c = socket.create_connection(('127.0.0.1', 3391)); c.sendall(b'rdp-hello'); print(c.recv(100).decode())\")\" = RDP-HELLO ]"
 wait $RDPID 2>/dev/null || true; wait $FWD 2>/dev/null || true

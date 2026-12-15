@@ -107,8 +107,10 @@ The screenshots show invented demonstration data.
 | One workstation's print queues, its default, and what its agent reported | The desktop companion: the computer's health, and the moment for its restart |
 | ![The companion's applications](docs/images/companion-applications.png) | ![The companion in the VT100 style](docs/images/companion-computer-terminal.png) |
 | Applications a person may install from the companion | The companion in the VT100 style |
-| ![Help from the companion](docs/images/companion-help.png) | |
-| Asking for help from the companion, and reading the answer | |
+| ![Help from the companion](docs/images/companion-help.png) | ![Asked before the screen is shared](docs/images/companion-support.png) |
+| Asking for help from the companion, and reading the answer | Someone from IT asks to see the person's screen, which is shared only if they allow it |
+| ![Support at a person's desktop](docs/images/console-desktop-support.png) | |
+| A workstation's remote support: a session at a person's desktop under way, and how to connect | |
 | ![Applications in the portal](docs/images/portal-applications.png) | |
 | Applications a person may install for themselves | |
 | ![The self-service portal](docs/images/portal-home.png) | ![Portal sign-in](docs/images/portal-sign-in.png) |
