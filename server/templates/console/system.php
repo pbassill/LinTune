@@ -137,6 +137,7 @@ $canGroups = $auth->can('groups.manage');
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/configuration">Configuration</a>
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/disks">Disks</a>
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/printers">Printers</a>
+      <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/sessions">Sign-ins</a>
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/support">Remote support</a><?php if ($auth->can('recordings.view')): ?>
       <a class="btn btn-sm btn-outline-primary text-nowrap" href="/systems/<?= e($s['id']) ?>/recordings">Recordings</a><?php endif; ?></span>
     </div></div>

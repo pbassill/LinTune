@@ -70,6 +70,7 @@ do {
         }
         if ($once || time() - (int) ($v->get('recordings:expired') ?? 0) >= 3600) {
             \LinTune\Domain\Recordings::expire($db);
+            \LinTune\Domain\Sessions::expire($db);
             $v->setex('recordings:expired', 7200, (string) time());
         }
         $sent = (new Notifier($db))->run() + Mail::run($db);

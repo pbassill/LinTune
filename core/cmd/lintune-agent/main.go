@@ -131,6 +131,23 @@ func main() {
 		if err := agent.SupportTunnel(p, os.Args[2]); err != nil {
 			log.Fatal(err)
 		}
+	case "session":
+		// Run as the person, at login (start) and logout (stop), by the user
+		// unit lintune-session.service; see agent/session_helper.go.
+		if len(os.Args) != 3 || (os.Args[2] != "start" && os.Args[2] != "stop") {
+			log.Fatal("usage: lintune-agent session start|stop")
+		}
+		h, err := agent.NewSessionHelper(p)
+		if err != nil {
+			log.Fatal(err)
+		}
+		items, err := h.Run(os.Args[2])
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, it := range items {
+			log.Printf("%s %s %s: %s", it.Phase, it.Kind, it.Name, it.Outcome)
+		}
 	case "version":
 		fmt.Println(agent.Version)
 	default:
@@ -139,7 +156,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: lintune-agent enrol|fetcher|applier|companion|version")
+	fmt.Fprintln(os.Stderr, "usage: lintune-agent enrol|fetcher|applier|companion|session|version")
 	os.Exit(2)
 }
 

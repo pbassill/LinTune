@@ -2,6 +2,24 @@
 
 All notable changes to LinTune are recorded here. Dates are UTC.
 
+## 0.21.0 (2026-12-16): mail, shares and scripts at sign-in
+
+The last two parts of phase 5 of the specification: the helper that applies per-person settings at sign-in, with Thunderbird accounts and login and logout scripts, and network shares. With them, phase 5 is complete.
+
+### Added
+
+- **Session profiles:** under **Systems**, **Sign-in, mail and shares**, a profile names the organisation's mail service and the network shares people should find, and may hold login and logout scripts; it applies to every workstation or to system groups, a group's coming first.
+- **The per-person helper,** `lintune-agent session start|stop`, run as each person by the user unit `lintune-session.service`, which the companion's package enables for every graphical session. At sign-in it adds the person's mail account to Thunderbird once, from their address and name in the directory, with no password; offers each share in the Files sidebar and mounts it where the person's keyring holds their credentials, so that a share's password never sits in a file the system holds; and runs the login scripts. At sign-out it runs the logout scripts.
+- **Gated scripts:** off for an organisation until a global administrator switches them on; every revision stored with its digest and sent only once a global administrator other than its author approves it, each with a fresh second factor; withdrawn at once. A script runs as the person, in a transient unit with `NoNewPrivileges` and a time limit of five seconds to ten minutes. The new permission is `scripts.approve`, for global administrators.
+- **Reports:** what the helper did, with each script's exit status and the start of its output, reaches the console through the companion's service, on the workstation's new **Sign-ins** page and the sign-in page, and each script run is in the audit record as `session_script.ran`. Proposing, approving, rejecting and withdrawing a script and the switch are audited too.
+- **The new resource kind `session_policy`,** which the signing service and the agent check, from which the applier writes each person's settings, readable by root and that person alone.
+- **Migration 0018**, with tables `session_profiles`, `session_profile_assignments`, `session_scripts` and `session_runs`, the column `tenants.session_scripts_enabled`, and grants for them.
+- **Tests:** Go tests of the resource, of each person's file and its ownership, of the helper adding the mail account once, the shares and their removal, the scripts, which leave nothing behind, a profile Thunderbird holds open and a file meant for someone else, and of the companion's report and its bounds; PHP tests of the checks, which match the agent's, and of how profiles combine. The end-to-end test makes a profile with mail, a share and two scripts, finds that their author cannot approve them and that a second administrator can, signs bob in and out with the helper, checks Thunderbird's settings, the bookmark and both scripts' effects and reports in the console, and withdraws it all.
+
+### Changed
+
+- The companion's service takes requests of up to 32 KiB, and the companion call to the agent API up to 2 MiB, to carry session reports.
+
 ## 0.20.0 (2026-12-16): recording of sessions
 
 The ninth part of phase 5 of the specification: recording of sessions on chosen groups of systems.

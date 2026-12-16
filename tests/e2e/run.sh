@@ -889,6 +889,35 @@ worker; F; sleep 2
 DSESS3=$(cut -d. -f1 $W/desktop3.code)
 expect "bob refuses, and nothing is shared" "C --refuse-support $DSESS3 | grep -q Refused && sleep 4 && [ \"\$(q \"select concat(state, ':', consent, ':', rdp_username is null) from support_sessions where id='$DSESS3'\")\" = ended:refused:1 ]"
 unlimit; drive desktopcheck "$SID" "$W"
+# What bob finds set up when he signs in: a mail account in Thunderbird,
+# a share in Files, and a login and a logout script, which run only once
+# another administrator has approved them. The helper runs as bob, as his
+# user unit would run it at login and logout, with none of the runner's own
+# XDG directories.
+echo "== the per-person session helper"
+expect "the companion's package enables the session helper for every graphical session" "[ -f /usr/lib/systemd/user/lintune-session.service ] && [ -L /etc/systemd/user/graphical-session.target.wants/lintune-session.service ]"
+unlimit; drive sessionsetup "$SID" "$W"
+q "select id from session_scripts where state='pending' order by name" > $W/session.ids
+unlimit; drive sessionapprove "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "bob's session file is written, readable by bob and root alone" \
+    "[ \"\$(stat -c '%a %U %G' /var/lib/lintune/session/bob.json)\" = '640 root bob' ] && [ \"\$(stat -c %a /var/lib/lintune/session)\" = 711 ] && jq -e '.user == \"bob\" and .email == \"bob@example.org\" and .mail.imap_host == \"mail.acme.example\" and (.shares | length) == 1 and .login[0].name == \"Greeting\" and .logout[0].name == \"Farewell\"' /var/lib/lintune/session/bob.json >/dev/null"
+expect "no other account here can read bob's file" "! runuser -u lintune -- cat /var/lib/lintune/session/bob.json >/dev/null 2>&1"
+SR() { (cd / && runuser -u bob -- env -u XDG_RUNTIME_DIR -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME=/home/bob LINTUNE_COMPANION_SOCKET=$CS /usr/sbin/lintune-agent session "$1"); }
+expect "the helper does not run as root" "! /usr/sbin/lintune-agent session start 2>/dev/null"
+expect "at login, bob's helper adds his mail account to Thunderbird and the share to Files, and runs the login script" \
+    "SR start 2>$W/session-start.log && P=\$(ls -d /home/bob/.thunderbird/*/ | head -1) && grep -q 'mail.server.server901.hostname\", \"mail.acme.example\"' \$P/prefs.js && grep -q 'useremail\", \"bob@example.org\"' \$P/prefs.js && grep -qx 'smb://files.acme.example/finance Finance' /home/bob/.config/gtk-3.0/bookmarks && [ \"\$(cat /home/bob/.lintune-e2e-login)\" = bob ] && [ \"\$(stat -c %U /home/bob/.lintune-e2e-login)\" = bob ]"
+expect "a second login leaves the account as bob has it" "SR start 2>/dev/null && [ \"\$(grep -c 'server901.hostname' /home/bob/.thunderbird/*/prefs.js)\" = 1 ] && [ \"\$(grep -c Finance /home/bob/.config/gtk-3.0/bookmarks)\" = 1 ]"
+expect "at logout, the logout script runs, and its failure is reported" "SR stop 2>$W/session-stop.log; grep -q 'logout script Farewell: failed' $W/session-stop.log"
+sleep 2; F; sleep 1
+expect "what the helper did reaches the console" \
+    "[ \"\$(q \"select count(*) from session_runs where system_id='$SID' and username='bob' and kind='script' and name='Greeting' and outcome='done' and exit_value = 0\")\" -ge 1 ] && [ \"\$(q \"select concat(outcome, ':', exit_value, ':', trim(trailing '\\n' from output)) from session_runs where system_id='$SID' and name='Farewell' order by id desc limit 1\")\" = 'failed:3:leaving' ]"
+unlimit; drive sessioncheck "$SID" "$W"
+unlimit; drive sessionwithdraw "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once; F
+expect "once the profile goes, bob's session file goes too" "[ ! -e /var/lib/lintune/session/bob.json ]"
+expect "and the helper has nothing to do at the next login" "SR start 2>$W/session-again.log && ! grep -q 'login' $W/session-again.log"
+rm -rf /home/bob/.thunderbird /home/bob/.lintune-e2e-login /home/bob/.config/gtk-3.0/bookmarks /home/bob/.local/state/lintune
 q "update systems set class='$SCLASS' where id='$SID'" >/dev/null
 kill $CPID 2>/dev/null || true; rm -rf /run/lintune-companion-e2e
 unlimit; drive companionwithdraw "$SID" "$W"

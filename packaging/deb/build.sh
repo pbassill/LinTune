@@ -98,6 +98,7 @@ for i in io.lintune.Companion-symbolic io.lintune.Companion-attention-symbolic; 
     install -D -m 0644 "$C/data/$i.svg" "$R/usr/share/icons/hicolor/symbolic/apps/$i.svg"
 done
 for u in lintune-companion.socket lintune-companion.service; do install -D -m 0644 "$REPO/packaging/systemd/$u" "$R/usr/lib/systemd/system/$u"; done
+install -D -m 0644 "$REPO/packaging/systemd/user/lintune-session.service" "$R/usr/lib/systemd/user/lintune-session.service"
 cp "$REPO/LICENSES/Apache-2.0.txt" "$R/usr/share/doc/lintune-companion/"
 finish lintune-companion
 

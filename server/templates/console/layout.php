@@ -10,6 +10,7 @@ $items = [
         'groups' => ['/groups', 'fa-layer-group', 'System groups', 'view'],
         'roles' => ['/roles', 'fa-id-card', 'Roles and standard tooling', 'view'],
         'printers' => ['/printers', 'fa-print', 'Printers', 'view'],
+        'sessions' => ['/session-profiles', 'fa-user-gear', 'Sign-in, mail and shares', 'view'],
         'assets' => ['/asset-register', 'fa-barcode', 'Asset register', 'view'],
         'builds' => ['/builds', 'fa-compact-disc', 'Builds', 'tokens.manage'],
         'tokens' => ['/tokens', 'fa-key', 'Enrolment tokens', 'view'],

@@ -318,3 +318,18 @@ GRANT SELECT ON lintune.session_recordings TO 'lintune_console'@'localhost';
 GRANT SELECT ON lintune.recording_groups TO 'lintune_worker'@'localhost';
 GRANT SELECT, INSERT, DELETE ON lintune.session_recordings TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;
+
+-- Added by migration 0018 (0.21.0): session profiles, login and logout
+-- scripts and what the session helper reports. The console keeps profiles
+-- and scripts and approves revisions; the worker compiles them for
+-- workstations; the agent API records what each person's helper reports.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.session_profiles TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.session_profile_assignments TO 'lintune_console'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON lintune.session_scripts TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.session_runs TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.session_profiles TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.session_profile_assignments TO 'lintune_worker'@'localhost';
+GRANT SELECT ON lintune.session_scripts TO 'lintune_worker'@'localhost';
+GRANT SELECT, DELETE ON lintune.session_runs TO 'lintune_worker'@'localhost';
+GRANT INSERT ON lintune.session_runs TO 'lintune_agent'@'localhost';
+FLUSH PRIVILEGES;

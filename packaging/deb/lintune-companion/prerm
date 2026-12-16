@@ -1,6 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 set -e
+if [ "$1" = remove ]; then
+    systemctl --global disable lintune-session.service >/dev/null 2>&1 || true
+fi
 if [ -d /run/systemd/system ] && [ "$1" = remove ]; then
     deb-systemd-invoke stop lintune-companion.socket lintune-companion.service >/dev/null || true
 fi
