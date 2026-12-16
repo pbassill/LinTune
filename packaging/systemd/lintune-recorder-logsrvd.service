@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The session recorder's log server: sudo's own, which receives what is done
+# through sudo on the systems whose group is recorded, as it happens. It
+# listens on the loopback address alone, behind LinTune's gate, which admits
+# only systems with a certificate from LinTune's authority. The worker takes
+# finished sessions in and removes them from here.
+
+[Unit]
+Description=LinTune session recorder (sudo log server)
+ConditionPathExists=/etc/lintune/recorder/sudo_logsrvd.conf
+Documentation=https://github.com/pbassill/LinTune man:sudo_logsrvd(8)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lintune-recorder
+Group=lintune-recorder
+# Where sudo-rs provides sudo, the original sudo's programs carry .ws.
+ExecStart=/bin/sh -c 'if [ -x /usr/sbin/sudo_logsrvd.ws ]; then exec /usr/sbin/sudo_logsrvd.ws -n -f /etc/lintune/recorder/sudo_logsrvd.conf; fi; exec /usr/sbin/sudo_logsrvd -n -f /etc/lintune/recorder/sudo_logsrvd.conf'
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=lintune-recorder
+RuntimeDirectoryMode=0750
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0007
+ReadOnlyPaths=/etc/lintune/recorder
+ReadWritePaths=/var/lib/lintune-recorder
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

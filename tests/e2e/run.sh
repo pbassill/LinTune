@@ -39,7 +39,7 @@ for i in lintune-agent lintune-console lintune-portal; do APACHE_CONFDIR=/etc/ap
 apache2ctl stop >/dev/null 2>&1 || true
 pkill -f lintune-signer 2>/dev/null || true; pkill -f smtp_sink.py 2>/dev/null || true
 pkill -f lintune-relay 2>/dev/null || true; pkill -f 'lintune-agent support-tunnel' 2>/dev/null || true
-pkill -u lintune-recorder 2>/dev/null || true; rm -f /etc/sudoers.d/zz-lintune-recording
+pkill -u lintune-recorder 2>/dev/null || true; pkill -u lintune-recorder-gate 2>/dev/null || true; rm -f /etc/sudoers.d/zz-lintune-recording
 [ -f "$W/sshd.pid" ] && kill "$(cat "$W/sshd.pid")" 2>/dev/null || true
 valkey-cli -s /run/valkey/valkey-server.sock shutdown nosave >/dev/null 2>&1 || true
 dpkg --purge lintune-companion lintune-agent lintune-server lintune-signer lintune-keytools lintune-relay lintune-recorder >/dev/null 2>&1 || true
@@ -601,15 +601,24 @@ expect "a session ended in the console before it was taken up is never offered t
 
 echo "== recording of sessions"
 dpkg -i "$W"/dist/lintune-recorder_*.deb >/dev/null
-expect "the recorder has an account of its own, and the worker may take its sessions in" \
-    "id lintune-recorder >/dev/null && id -nG lintune-worker | grep -qw lintune-recorder && [ \"\$(stat -c %U:%G:%a /var/lib/lintune-recorder/io)\" = lintune-recorder:lintune-recorder:2770 ]"
-cp tls/server.pem /etc/lintune/recorder/server.pem; cp tls/server.key /etc/lintune/recorder/server.key; cp $S/ca.pem /etc/lintune/recorder/ca.pem
-sed 's/^listen_address = .*/listen_address = 127.0.0.1:8447(tls)/' /usr/share/doc/lintune-recorder/sudo_logsrvd.conf.example > /etc/lintune/recorder/sudo_logsrvd.conf
+expect "the recorder and its gate have accounts of their own, and the worker may take sessions in" \
+    "id lintune-recorder >/dev/null && id lintune-recorder-gate >/dev/null && ! id -nG lintune-recorder-gate | tr ' ' '\\n' | grep -qx lintune-recorder && id -nG lintune-worker | tr ' ' '\\n' | grep -qx lintune-recorder && [ \"\$(stat -c %U:%G:%a /var/lib/lintune-recorder/io)\" = lintune-recorder:lintune-recorder:2770 ]"
+cp tls/server.pem /etc/lintune/recorder-gate/server.pem; cp tls/server.key /etc/lintune/recorder-gate/server.key; cp $S/ca.pem /etc/lintune/recorder-gate/ca.pem
+sed 's/"0.0.0.0:8447"/"127.0.0.1:8447"/' /usr/share/lintune-recorder/gate.json.example > /etc/lintune/recorder-gate/gate.json
+cp /usr/share/lintune-recorder/sudo_logsrvd.conf.example /etc/lintune/recorder/sudo_logsrvd.conf
+chgrp lintune-recorder-gate /etc/lintune/recorder-gate/*; chmod 0640 /etc/lintune/recorder-gate/*
 chgrp lintune-recorder /etc/lintune/recorder/*; chmod 0640 /etc/lintune/recorder/*
 install -d -o lintune-recorder -g lintune-recorder -m 0750 /run/lintune-recorder
-recorder() { setpriv --reuid=lintune-recorder --regid=lintune-recorder --init-groups /usr/sbin/sudo_logsrvd -n -f /etc/lintune/recorder/sudo_logsrvd.conf >> $W/recorder.out 2>&1 & RECPID=$!; sleep 1; }
+expect "the gate will not run as root" "! /usr/sbin/lintune-recorder -config /etc/lintune/recorder-gate/gate.json 2>/dev/null"
+recorder() {
+    setpriv --reuid=lintune-recorder --regid=lintune-recorder --init-groups /usr/sbin/sudo_logsrvd -n -f /etc/lintune/recorder/sudo_logsrvd.conf >> $W/recorder.out 2>&1 & LOGPID=$!
+    setpriv --reuid=lintune-recorder-gate --regid=lintune-recorder-gate --init-groups /usr/sbin/lintune-recorder -config /etc/lintune/recorder-gate/gate.json >> $W/gate.out 2>&1 & RECPID=$!
+    sleep 1
+}
 recorder
-expect "the recorder listens with TLS, as its own account" "listening 8447 && [ \"\$(ps -o uid= -p $RECPID | tr -d ' ')\" = \"\$(id -u lintune-recorder)\" ]"
+expect "the gate listens with TLS, and the log server on the loopback address alone" \
+    "listening 8447 && listening 30343 && grep -qx 'listen_address = 127.0.0.1:30343' /etc/lintune/recorder/sudo_logsrvd.conf && [ \"\$(ps -o uid= -p $RECPID | tr -d ' ')\" = \"\$(id -u lintune-recorder-gate)\" ]"
+expect "the gate turns away a client with no certificate" "timeout 5 openssl s_client -connect 127.0.0.1:8447 -CAfile /etc/lintune/ca.pem </dev/null >/dev/null 2>&1; sleep 1; grep -q '\"event\":\"refused\"' $W/gate.out"
 sed -i "s#'recorder' => ''#'recorder' => 'localhost:8447'#" /etc/lintune/common.php
 unlimit; drive recording "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once
@@ -620,14 +629,15 @@ expect "a command run through sudo runs, and reaches the recorder" \
 worker
 expect "the worker takes the session in, for this system, and removes the recorder's copy" \
     "[ \"\$(q \"select concat(system_id, ':', run_user, ':', complete) from session_recordings where command like '%recorded-by-lintune%'\")\" = \"$SID:nobody:1\" ] && ! find /var/lib/lintune-recorder/io -name log.json -not -path '*/unmatched/*' | grep -q ."
+expect "the gate logs which system sent it, and nothing of what was sent" "grep -q 'acme/$SID' $W/gate.out && ! grep -q recorded-by-lintune $W/gate.out"
 unlimit; drive recordingcheck "$SID" "$W"
-kill $RECPID 2>/dev/null; wait $RECPID 2>/dev/null || true
+kill $RECPID $LOGPID 2>/dev/null; wait $RECPID $LOGPID 2>/dev/null || true
 expect "while the recorder cannot be reached, strict recording refuses privilege" "! sudo -u nobody true 2>/dev/null"
 recorder
 expect "and once it can again, privilege is back" "sudo -u nobody true"
 unlimit; drive recordingoff "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once
-kill $RECPID 2>/dev/null; wait $RECPID 2>/dev/null || true
+kill $RECPID $LOGPID 2>/dev/null; wait $RECPID $LOGPID 2>/dev/null || true
 expect "withdrawn, sudo no longer needs the recorder" "[ ! -e /etc/sudoers.d/zz-lintune-recording ] && sudo -u nobody true"
 
 echo "== adopting an existing system in observe mode"

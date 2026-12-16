@@ -1,26 +1,24 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# The session recorder: sudo's own log server, which receives what is done
-# through sudo on the systems whose group is recorded, as it happens, over
-# TLS. It accepts only systems with a certificate from LinTune's authority.
-# The worker takes finished sessions in and removes them from here.
+# The gate in front of the session recorder. It takes the systems' TLS
+# connections, admits only a client presenting a certificate from LinTune's
+# authority that names a system, and carries each connection to the log
+# server on the loopback address. It holds its TLS key and LinTune's
+# authority's certificate, and cannot read the recordings.
 
 [Unit]
-Description=LinTune session recorder
-ConditionPathExists=/etc/lintune/recorder/sudo_logsrvd.conf
-Documentation=https://github.com/pbassill/LinTune man:sudo_logsrvd(8)
-After=network-online.target
-Wants=network-online.target
+Description=LinTune session recorder (gate)
+ConditionPathExists=/etc/lintune/recorder-gate/gate.json
+Documentation=https://github.com/pbassill/LinTune
+After=network-online.target lintune-recorder-logsrvd.service
+Wants=network-online.target lintune-recorder-logsrvd.service
 
 [Service]
 Type=simple
-User=lintune-recorder
-Group=lintune-recorder
-# Where sudo-rs provides sudo, the original sudo's programs carry .ws.
-ExecStart=/bin/sh -c 'if [ -x /usr/sbin/sudo_logsrvd.ws ]; then exec /usr/sbin/sudo_logsrvd.ws -n -f /etc/lintune/recorder/sudo_logsrvd.conf; fi; exec /usr/sbin/sudo_logsrvd -n -f /etc/lintune/recorder/sudo_logsrvd.conf'
+User=lintune-recorder-gate
+Group=lintune-recorder-gate
+ExecStart=/usr/sbin/lintune-recorder -config /etc/lintune/recorder-gate/gate.json
 Restart=on-failure
 RestartSec=5
-RuntimeDirectory=lintune-recorder
-RuntimeDirectoryMode=0750
 
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -46,10 +44,9 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 SystemCallErrorNumber=EPERM
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-UMask=0007
-ReadOnlyPaths=/etc/lintune/recorder
-ReadWritePaths=/var/lib/lintune-recorder
+RestrictAddressFamilies=AF_INET AF_INET6
+UMask=0077
+ReadOnlyPaths=/etc/lintune/recorder-gate
 LimitNOFILE=4096
 
 [Install]

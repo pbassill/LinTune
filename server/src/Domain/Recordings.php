@@ -343,7 +343,8 @@ final class Recordings
         $st = $db->prepare("SELECT id, tenant_id, class FROM systems WHERE hostname = ? AND status = 'active'");
         $st->execute([$host]);
         $systems = $st->fetchAll();
-        if (count($systems) > 1) {
+        $named = count($systems);
+        if ($named > 1) {
             // Names are not unique: the session is from the one among them
             // that is recorded.
             $systems = array_values(array_filter($systems, function (array $s) use ($db): bool {
@@ -357,7 +358,8 @@ final class Recordings
             $aside = $base . '/unmatched' . $source;
             @mkdir(dirname($aside), 0770, true);
             @rename($session, $aside);
-            error_log('lintune: a recording from ' . $host . ' matches ' . count($systems) . ' systems and was kept aside in ' . $aside);
+            error_log('lintune: a recording from ' . $host . ' could not be placed on one system (' . $named . ' active with that name, '
+                . count($systems) . ' of them recorded) and was kept aside in ' . $aside);
             return false;
         }
         // The environment is left out: it can hold anything.

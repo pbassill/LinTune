@@ -392,12 +392,12 @@ People ask for help from the companion, and their requests wait in the console u
 
 ## 21. Session recording
 
-To record what is done through sudo on chosen groups of systems, install `lintune-recorder` on the LinTune server itself, whose worker takes the recordings in. It runs sudo's own log server, `sudo_logsrvd`, as the account `lintune-recorder`, and adds the worker to that account's group. Give it, in `/etc/lintune/recorder/`, readable by root and the `lintune-recorder` group only:
+To record what is done through sudo on chosen groups of systems, install `lintune-recorder` on the LinTune server itself, whose worker takes the recordings in. It runs two services: sudo's own log server, `sudo_logsrvd`, on the loopback address, as the account `lintune-recorder`, whose group the worker joins; and LinTune's gate in front of it, as the account `lintune-recorder-gate`, which takes the systems' TLS connections. Give the log server `/etc/lintune/recorder/sudo_logsrvd.conf`, from `/usr/share/lintune-recorder/sudo_logsrvd.conf.example`, readable by root and the `lintune-recorder` group only. Give the gate, in `/etc/lintune/recorder-gate/`, readable by root and the `lintune-recorder-gate` group only:
 - the server's TLS certificate and key, as `server.pem` and `server.key`, for the name systems reach the recorder at, which may be the agent address's;
 - LinTune's certificate authority, `ca.pem`;
-- `sudo_logsrvd.conf`, from `/usr/share/doc/lintune-recorder/sudo_logsrvd.conf.example`.
+- `gate.json`, from `/usr/share/lintune-recorder/gate.json.example`.
 
-Open port 8447 to managed systems, and start it with `systemctl enable --now lintune-recorder`. Then set `recorder` in `common.php` to the name and port, such as `agent.lintune.example.org:8447`, and restart the worker so that it joins the recorder's group.
+Open port 8447 to managed systems, and start both with `systemctl enable --now lintune-recorder-logsrvd lintune-recorder`. Then set `recorder` in `common.php` to the name and port, such as `agent.lintune.example.org:8447`, and restart the worker so that it joins the recorder's group.
 
 To record a group, open **Systems**, **Session recording**, choose the group, whether keystrokes are recorded as well as output, and what happens while the recorder cannot be reached: by default privilege is refused, which keeps the record whole; the other choice lets commands run unrecorded. Confirm with your second factor. The group's systems begin recording at their next check-in. Where sudo-rs provides sudo, as from Ubuntu 25.10, the agent switches to the original sudo, which the `sudo` package still installs, for as long as recording is in force.
 

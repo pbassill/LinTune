@@ -1,21 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The LinTune session recorder: sudo's log server, as LinTune runs it. Install
-# as /etc/lintune/recorder/sudo_logsrvd.conf, owned root:lintune-recorder,
-# mode 0640, beside the server's certificate and key for the name systems
-# reach the recorder at, and LinTune's certificate authority, ca.pem. Set
-# recorder in common.php to the same name and port.
+# The LinTune session recorder's log server: sudo's own, as LinTune runs it.
+# Install as /etc/lintune/recorder/sudo_logsrvd.conf, owned
+# root:lintune-recorder, mode 0640. It listens on the loopback address alone:
+# systems reach it through LinTune's gate (lintune-recorder), which takes
+# their TLS connections and admits only systems with a certificate from
+# LinTune's authority.
 
 [server]
-listen_address = *:8447(tls)
+listen_address = 127.0.0.1:30343
 pid_file = /run/lintune-recorder/sudo_logsrvd.pid
 server_log = stderr
-tls_verify = true
-# Only systems with a certificate from LinTune's authority are heard.
-tls_checkpeer = true
-tls_cacert = /etc/lintune/recorder/ca.pem
-tls_cert = /etc/lintune/recorder/server.pem
-tls_key = /etc/lintune/recorder/server.key
 
 [iolog]
 # The worker takes each finished session in from here, and removes it.
