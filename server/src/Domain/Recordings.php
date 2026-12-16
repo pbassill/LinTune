@@ -387,7 +387,7 @@ final class Recordings
         $ms = isset($meta['run_time']) ? (int) ($meta['run_time']['seconds'] ?? 0) * 1000 + intdiv((int) ($meta['run_time']['nanoseconds'] ?? 0), 1000000) : null;
         $clean = fn($v, int $max) => mb_substr(preg_replace('/[\x00-\x1f\x7f]/', ' ', mb_convert_encoding((string) $v, 'UTF-8', 'UTF-8')) ?? '', 0, $max);
         $db->prepare('INSERT INTO session_recordings (id, tenant_id, system_id, hostname, submit_user, run_user, command, cwd, tty, started_at, duration_ms, exit_value,
-                        lines, cols, has_input, complete, size_bytes, data, source, imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+                        term_lines, term_cols, has_input, complete, size_bytes, data, source, imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
             ->execute([Util::uuid(), $systems[0]['tenant_id'], $systems[0]['id'], $clean($host, 255), $clean($meta['submituser'] ?? '', 64), $clean($meta['runuser'] ?? '', 64),
                 $clean($command, 2000), $clean($meta['runcwd'] ?? ($meta['submitcwd'] ?? ''), 500), $clean($meta['ttyname'] ?? '', 100),
                 Util::sql((new \DateTimeImmutable('@' . $started))), $ms, isset($meta['exit_value']) ? (int) $meta['exit_value'] : null,

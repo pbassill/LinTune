@@ -86,7 +86,7 @@ final class RecordingsTest extends TestCase
         $db->exec("INSERT INTO group_members VALUES ('g1', 's6')");
         $db->exec("INSERT INTO recording_groups VALUES ('t1', 'g1', 0, 1)");
         $db->exec('CREATE TABLE session_recordings (id TEXT, tenant_id TEXT, system_id TEXT, hostname TEXT, submit_user TEXT, run_user TEXT, command TEXT, cwd TEXT, tty TEXT,
-                   started_at TEXT, duration_ms INTEGER, exit_value INTEGER, lines INTEGER, cols INTEGER, has_input INTEGER, complete INTEGER, size_bytes INTEGER, data BLOB,
+                   started_at TEXT, duration_ms INTEGER, exit_value INTEGER, term_lines INTEGER, term_cols INTEGER, has_input INTEGER, complete INTEGER, size_bytes INTEGER, data BLOB,
                    source TEXT UNIQUE, imported_at TEXT)');
         $this->dir = sys_get_temp_dir() . '/lt-rec-' . bin2hex(random_bytes(4));
         $base = $this->dir . '/io';
