@@ -15,6 +15,8 @@ return array_replace_recursive(require __DIR__ . '/common.php', [
             'password' => '',
         ],
     ],
+    // The session recorder's directory, where the worker finds finished sessions.
+    'recordings_dir' => '/var/lib/lintune-recorder/io',
     // The same notification key as in console.php.
     'notify_key' => '',
     // Advisory data. Each feed is an https:// address or, for an installation

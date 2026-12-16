@@ -39,14 +39,15 @@ for i in lintune-agent lintune-console lintune-portal; do APACHE_CONFDIR=/etc/ap
 apache2ctl stop >/dev/null 2>&1 || true
 pkill -f lintune-signer 2>/dev/null || true; pkill -f smtp_sink.py 2>/dev/null || true
 pkill -f lintune-relay 2>/dev/null || true; pkill -f 'lintune-agent support-tunnel' 2>/dev/null || true
+pkill -u lintune-recorder 2>/dev/null || true; rm -f /etc/sudoers.d/zz-lintune-recording
 [ -f "$W/sshd.pid" ] && kill "$(cat "$W/sshd.pid")" 2>/dev/null || true
 valkey-cli -s /run/valkey/valkey-server.sock shutdown nosave >/dev/null 2>&1 || true
-dpkg --purge lintune-companion lintune-agent lintune-server lintune-signer lintune-keytools lintune-relay >/dev/null 2>&1 || true
+dpkg --purge lintune-companion lintune-agent lintune-server lintune-signer lintune-keytools lintune-relay lintune-recorder >/dev/null 2>&1 || true
 # What the companion's installation recommended, which would otherwise make
 # this machine a desktop, and so a workstation, in the next run.
 apt-get -y -q purge gnome-shell-extension-appindicator pamu2fcfg gnome-remote-desktop >/dev/null 2>&1 || true
 apt-get -y -q autoremove --purge >/dev/null 2>&1 || true
-rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /run/lintune-companion-e2e /etc/apache2-lintune-* /var/log/apache2-lintune-* \
+rm -rf "$W" /etc/lintune /var/lib/lintune /var/lib/lintune-signer /var/lib/lintune-recorder /run/lintune-recorder /run/lintune-companion-e2e /etc/apache2-lintune-* /var/log/apache2-lintune-* \
        /etc/apt/sources.list.d/lintune.sources /etc/apt/apt.conf.d/60lintune /usr/share/keyrings/lintune-archive-keyring.gpg
 rm -f /etc/apache2/sites-enabled/lintune-* /etc/apache2/sites-available/lintune-*; sed -i '/^Listen 844[345]$/d' /etc/apache2/ports.conf
 # Accounts and privilege a previous run gave this machine.
@@ -597,6 +598,37 @@ expect "the tunnel has gone" "! pgrep -u lintune -f 'lintune-agent support-tunne
 unlimit; drive supportcheck "$SID" "$W"
 worker; F
 expect "a session ended in the console before it was taken up is never offered to the system" "[ \"\$(q \"select count(*) from support_sessions where system_id='$SID' and accepted_at is not null\")\" = 1 ]"
+
+echo "== recording of sessions"
+dpkg -i "$W"/dist/lintune-recorder_*.deb >/dev/null
+expect "the recorder has an account of its own, and the worker may take its sessions in" \
+    "id lintune-recorder >/dev/null && id -nG lintune-worker | grep -qw lintune-recorder && [ \"\$(stat -c %U:%G:%a /var/lib/lintune-recorder/io)\" = lintune-recorder:lintune-recorder:2770 ]"
+cp tls/server.pem /etc/lintune/recorder/server.pem; cp tls/server.key /etc/lintune/recorder/server.key; cp $S/ca.pem /etc/lintune/recorder/ca.pem
+sed 's/^listen_address = .*/listen_address = 127.0.0.1:8447(tls)/' /usr/share/doc/lintune-recorder/sudo_logsrvd.conf.example > /etc/lintune/recorder/sudo_logsrvd.conf
+chgrp lintune-recorder /etc/lintune/recorder/*; chmod 0640 /etc/lintune/recorder/*
+install -d -o lintune-recorder -g lintune-recorder -m 0750 /run/lintune-recorder
+recorder() { setpriv --reuid=lintune-recorder --regid=lintune-recorder --init-groups /usr/sbin/sudo_logsrvd -n -f /etc/lintune/recorder/sudo_logsrvd.conf >> $W/recorder.out 2>&1 & RECPID=$!; sleep 1; }
+recorder
+expect "the recorder listens with TLS, as its own account" "listening 8447 && [ \"\$(ps -o uid= -p $RECPID | tr -d ' ')\" = \"\$(id -u lintune-recorder)\" ]"
+sed -i "s#'recorder' => ''#'recorder' => 'localhost:8447'#" /etc/lintune/common.php
+unlimit; drive recording "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once
+expect "the system sends what is done through sudo to the recorder, with its own certificate" \
+    "visudo -cf /etc/sudoers.d/zz-lintune-recording >/dev/null && grep -q 'log_servers = localhost:8447(tls)' /etc/sudoers.d/zz-lintune-recording && grep -q '^Defaults log_input' /etc/sudoers.d/zz-lintune-recording && [ \"\$(stat -c %a /etc/sudoers.d/zz-lintune-recording)\" = 440 ]"
+expect "a command run through sudo runs, and reaches the recorder" \
+    "[ \"\$(LINTUNE_E2E_SECRET=hunter2 sudo -u nobody sh -c 'echo recorded-by-lintune')\" = recorded-by-lintune ] && sleep 2 && find /var/lib/lintune-recorder/io -name log.json | grep -q ."
+worker
+expect "the worker takes the session in, for this system, and removes the recorder's copy" \
+    "[ \"\$(q \"select concat(system_id, ':', run_user, ':', complete) from session_recordings where command like '%recorded-by-lintune%'\")\" = \"$SID:nobody:1\" ] && ! find /var/lib/lintune-recorder/io -name log.json -not -path '*/unmatched/*' | grep -q ."
+unlimit; drive recordingcheck "$SID" "$W"
+kill $RECPID 2>/dev/null; wait $RECPID 2>/dev/null || true
+expect "while the recorder cannot be reached, strict recording refuses privilege" "! sudo -u nobody true 2>/dev/null"
+recorder
+expect "and once it can again, privilege is back" "sudo -u nobody true"
+unlimit; drive recordingoff "$SID" "$W"
+worker; F; /usr/sbin/lintune-agent applier-once
+kill $RECPID 2>/dev/null; wait $RECPID 2>/dev/null || true
+expect "withdrawn, sudo no longer needs the recorder" "[ ! -e /etc/sudoers.d/zz-lintune-recording ] && sudo -u nobody true"
 
 echo "== adopting an existing system in observe mode"
 drive observe "$SID" "$W"

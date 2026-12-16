@@ -19,6 +19,7 @@ $items = [
         'exceptions' => ['/configuration/exceptions', 'fa-scale-balanced', 'Exceptions', 'view'],
         'disks' => ['/disk-encryption', 'fa-hard-drive', 'Disk encryption', 'view'],
         'support' => ['/support', 'fa-headset', 'Remote support', 'view'],
+        'recordings' => ['/recordings', 'fa-video', 'Session recording', 'view'],
         'help' => ['/help-requests', 'fa-life-ring', 'Help requests', 'view'],
     ]],
     'software' => [null, 'fa-cubes', 'Applications', 'view', [

@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The LinTune session recorder: sudo's log server, as LinTune runs it. Install
+# as /etc/lintune/recorder/sudo_logsrvd.conf, owned root:lintune-recorder,
+# mode 0640, beside the server's certificate and key for the name systems
+# reach the recorder at, and LinTune's certificate authority, ca.pem. Set
+# recorder in common.php to the same name and port.
+
+[server]
+listen_address = *:8447(tls)
+pid_file = /run/lintune-recorder/sudo_logsrvd.pid
+server_log = stderr
+tls_verify = true
+# Only systems with a certificate from LinTune's authority are heard.
+tls_checkpeer = true
+tls_cacert = /etc/lintune/recorder/ca.pem
+tls_cert = /etc/lintune/recorder/server.pem
+tls_key = /etc/lintune/recorder/server.key
+
+[iolog]
+# The worker takes each finished session in from here, and removes it.
+iolog_dir = /var/lib/lintune-recorder/io/%{hostname}
+iolog_file = %{seq}
+iolog_compress = true
+iolog_flush = true
+iolog_mode = 0660
+# What is typed at a password prompt is left out of the keystrokes.
+log_passwords = false
+
+[eventlog]
+# Each command run through sudo is also written to the system log, for the SIEM.
+log_type = syslog
+log_exit = true
+
+[syslog]
+facility = authpriv
