@@ -24,7 +24,7 @@ var SupportedKinds = map[string]bool{
 	resources.KindRootPolicy: true, resources.KindSSHPolicy: true,
 	resources.KindLoginPolicy: true, resources.KindBreakglass: true, resources.KindPatchPolicy: true,
 	resources.KindOSSettings: true, resources.KindDiskEncryption: true, resources.KindAppConfig: true,
-	resources.KindPrinters: true,
+	resources.KindPrinters: true, resources.KindSessionRecording: true,
 }
 
 type applierState struct {
@@ -128,6 +128,7 @@ func (a *Applier) Step() (*Result, error) {
 			a.disksTick(current.Resources, false)
 			a.appConfigTick(0, nil, false)
 			a.printersTick(0, nil, false)
+			a.recordingTick(current.Resources, false)
 			a.patchTick(current.Resources)
 		}
 		return nil, nil
@@ -342,5 +343,7 @@ func (a *Applier) apply(gen uint64, list []protocol.Resource) []ResourceResult {
 	// Applications are configured once they are installed, and print queues
 	// added once CUPS is.
 	out = append(out, a.appConfigTick(gen, list, true)...)
-	return append(out, a.printersTick(gen, list, true)...)
+	out = append(out, a.printersTick(gen, list, true)...)
+	// Recording last, once sudo's roles are in place.
+	return append(out, a.recordingTick(list, true)...)
 }

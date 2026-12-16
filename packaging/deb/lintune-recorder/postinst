@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -e
+if [ "$1" = configure ]; then
+    for u in lintune-recorder lintune-recorder-gate; do
+        if ! getent passwd "$u" >/dev/null; then
+            adduser --system --group --home /nonexistent --no-create-home --shell /usr/sbin/nologin --quiet "$u"
+        fi
+    done
+    install -d -m 0755 /etc/lintune
+    install -d -m 0750 -o root -g lintune-recorder /etc/lintune/recorder
+    install -d -m 0750 -o root -g lintune-recorder-gate /etc/lintune/recorder-gate
+    install -d -m 0750 -o lintune-recorder -g lintune-recorder /var/lib/lintune-recorder
+    install -d -m 2770 -o lintune-recorder -g lintune-recorder /var/lib/lintune-recorder/io
+    # The worker takes finished sessions in and removes the recorder's copy.
+    if getent passwd lintune-worker >/dev/null; then
+        adduser --quiet lintune-worker lintune-recorder >/dev/null
+    fi
+    for u in lintune-recorder-logsrvd.service lintune-recorder.service; do
+        deb-systemd-helper unmask "$u" >/dev/null || true
+        deb-systemd-helper enable "$u" >/dev/null || true
+    done
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+fi
+exit 0

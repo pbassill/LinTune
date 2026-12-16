@@ -870,6 +870,37 @@ else:
               and 'ended by the person' in h and 'Zq3VtY8mN2pK7rLs9wXcE2Ee' not in h)
         s, h, _ = call('/audit')
         check('allowing, control and refusal are in the audit record', 'support.allowed' in h and 'support.control_allowed' in h and 'support.refused' in h)
+    elif cmd == 'recording':
+        s, h, _ = call('/recordings'); csrf = field(h, '_csrf')
+        check('the session recording page renders, with its recorder', s == 200 and 'Groups recorded' in h and 'No group is recorded' in h and 'not configured' not in h)
+        s, h, hd = call('/groups', {'_csrf': csrf, 'name': 'Recorded servers', 'description': 'End-to-end test of session recording'})
+        rg = hd.get('Location', '').split('/')[2].split('?')[0]
+        s, h, _ = call('/systems/' + sid + '/groups', {'_csrf': csrf, 'op': 'add', 'group_id': rg})
+        check('the system joins a group to be recorded', s == 303)
+        s, h, _ = call('/recordings/groups', {'_csrf': csrf, 'group': rg, 'input': '1', 'strict': '1'})
+        check('recording a group needs a fresh second factor', s == 400 and 'authenticator code' in h)
+        s, h, hd = call('/recordings/groups', {'_csrf': csrf, 'group': rg, 'input': '1', 'strict': '1', 'code': fresh(st['secret'])})
+        check('the group is recorded, with keystrokes, refusing privilege without the recorder', s == 303 and 'recording-on' in hd.get('Location', ''))
+        s, h, _ = call('/recordings')
+        check('and listed so', 'Recorded servers' in h and 'Output and keystrokes' in h and 'Privilege is refused' in h)
+        st['recorded_group'] = rg; json.dump(st, open(STATE, 'w'))
+    elif cmd == 'recordingcheck':
+        s, h, _ = call('/recordings')
+        m = re.search(r'href="/recordings/([0-9a-f-]{36})"', h)
+        check('the recording is listed, who ran what as whom', s == 200 and m is not None and 'recorded-by-lintune' in h and '>nobody<' in h)
+        rid = m.group(1) if m else ''
+        s, h, _ = call('/systems/' + sid + '/recordings'); check('and on the system\'s own list', s == 200 and rid in h)
+        s, h, hd = call('/recordings/' + rid)
+        check('it plays back, with its transcript, and nothing of the environment', s == 200 and 'lt-recording' in h and 'player.js' in h
+              and 'recorded-by-lintune' in h and 'LINTUNE_E2E_SECRET' not in h and hd.get('Cache-Control') == 'no-store')
+        r = op.open(BASE + '/recordings/' + rid + '/download'); body = r.read()
+        check('it downloads for sudoreplay', r.status == 200 and r.headers.get('Content-Type') == 'application/gzip' and body[:2] == b'\x1f\x8b')
+        s, h, _ = call('/audit'); check('viewing and downloading are in the audit record', 'recording.viewed' in h and 'recording.downloaded' in h and 'recording.enabled' in h)
+    elif cmd == 'recordingoff':
+        s, h, _ = call('/recordings'); csrf = field(h, '_csrf')
+        s, h, hd = call('/recordings/groups/' + st['recorded_group'] + '/stop', {'_csrf': csrf, 'code': fresh(st['secret'])})
+        check('recording is stopped for the group', s == 303 and 'recording-off' in hd.get('Location', ''))
+        s, h, _ = call('/recordings'); check('and the recordings are kept', 'No group is recorded' in h and 'recorded-by-lintune' in h)
     elif cmd == 'roles':
         s, h, _ = call('/roles')
         check('the roles are listed', s == 200 and all(n in h for n in ('Office workstation', 'Penetration testing workstation', 'SOC workstation', 'Key issuing station', 'Cracking server')))

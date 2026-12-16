@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The gate in front of the session recorder. It takes the systems' TLS
+# connections, admits only a client presenting a certificate from LinTune's
+# authority that names a system, and carries each connection to the log
+# server on the loopback address. It holds its TLS key and LinTune's
+# authority's certificate, and cannot read the recordings.
+
+[Unit]
+Description=LinTune session recorder (gate)
+ConditionPathExists=/etc/lintune/recorder-gate/gate.json
+Documentation=https://github.com/pbassill/LinTune
+After=network-online.target lintune-recorder-logsrvd.service
+Wants=network-online.target lintune-recorder-logsrvd.service
+
+[Service]
+Type=simple
+User=lintune-recorder-gate
+Group=lintune-recorder-gate
+ExecStart=/usr/sbin/lintune-recorder -config /etc/lintune/recorder-gate/gate.json
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6
+UMask=0077
+ReadOnlyPaths=/etc/lintune/recorder-gate
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target
