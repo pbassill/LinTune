@@ -260,6 +260,8 @@ func validateSoftware(kind, id string, spec []byte) (any, error) {
 		return validateAppConfig(id, spec)
 	case KindPrinters:
 		return validatePrinters(id, spec)
+	case KindSessionRecording:
+		return validateSessionRecording(id, spec)
 	}
 	return nil, fmt.Errorf("unknown resource kind %q", kind)
 }

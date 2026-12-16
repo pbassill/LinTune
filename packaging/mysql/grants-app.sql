@@ -308,3 +308,13 @@ GRANT SELECT, UPDATE ON lintune.u2f_enrolments TO 'lintune_portal'@'localhost';
 GRANT SELECT ON lintune.help_requests TO 'lintune_worker'@'localhost';
 GRANT SELECT, UPDATE ON lintune.u2f_enrolments TO 'lintune_worker'@'localhost';
 FLUSH PRIVILEGES;
+
+-- Added by migration 0017 (0.20.0): recording of sessions. The console
+-- chooses the groups recorded and plays recordings back; the worker compiles
+-- the policy, takes in what the recorder received, and removes recordings
+-- past their time. Nothing changes a recording once taken in.
+GRANT SELECT, INSERT, UPDATE, DELETE ON lintune.recording_groups TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.session_recordings TO 'lintune_console'@'localhost';
+GRANT SELECT ON lintune.recording_groups TO 'lintune_worker'@'localhost';
+GRANT SELECT, INSERT, DELETE ON lintune.session_recordings TO 'lintune_worker'@'localhost';
+FLUSH PRIVILEGES;

@@ -44,6 +44,8 @@ final class Compiler
         $disks = [];
         $appcfg = [];
         $printers = [];
+        $recording = [];
+        $recorder = Recordings::recorder();
         $refused = [];
         $seen = [];
         $compiled = [];
@@ -102,6 +104,11 @@ final class Compiler
                 if (Printers::agentSupports($s['agent_version'])) {
                     $printers[$s['tenant_id']] ??= Printers::load($this->db, $s['tenant_id']);
                     array_push($resources, ...Printers::build($printers[$s['tenant_id']], $s['id'], $groups));
+                }
+                // Recording of sessions, for agents that send them.
+                if (Recordings::agentSupports($s['agent_version'])) {
+                    $recording[$s['tenant_id']] ??= Recordings::load($this->db, $s['tenant_id']);
+                    array_push($resources, ...Recordings::build($recording[$s['tenant_id']], $groups, $recorder));
                 }
                 // Applications are configured by agents that understand it.
                 if (AppConfig::agentSupports($s['agent_version'])) {

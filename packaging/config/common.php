@@ -27,6 +27,12 @@ return [
     // connect to. Use the agent address's name, whose certificate the relay
     // presents.
     'support_relay' => 'agent.lintune.example.org:8446',
+    // The session recorder's name and port, which systems in a recorded group
+    // send what is done through sudo to. Use a name its certificate carries.
+    // Leave empty where no recorder is installed.
+    'recorder' => '',
+    // How many days recordings are kept.
+    'recording_retention_days' => 365,
 
     // Email notifications are sent by SMTP to this relay. A relay other than
     // this machine must offer STARTTLS.

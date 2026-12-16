@@ -87,7 +87,9 @@ final class SecurityKeysTest extends TestCase
     {
         $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
         $d = openssl_pkey_get_details($key)['ec'];
-        return ['key' => $key, 'x' => $d['x'], 'y' => $d['y'], 'id' => random_bytes(32), 'count' => 0];
+        // OpenSSL drops a coordinate's leading zero bytes; an authenticator
+        // always sends all 32, as COSE requires.
+        return ['key' => $key, 'x' => str_pad($d['x'], 32, "\0", STR_PAD_LEFT), 'y' => str_pad($d['y'], 32, "\0", STR_PAD_LEFT), 'id' => random_bytes(32), 'count' => 0];
     }
 
     private static function derCert(string $pem): string

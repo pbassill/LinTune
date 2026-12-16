@@ -20,6 +20,9 @@ RestartSec=10
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict
+# The session recorder's directory, which the worker empties as it takes
+# finished sessions in; absent where no recorder is installed.
+ReadWritePaths=-/var/lib/lintune-recorder/io
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

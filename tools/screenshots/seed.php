@@ -426,7 +426,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.19.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.20.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
@@ -762,6 +762,56 @@ if ($ws14 !== null) {
                         null, null, null, 3389, $fp, 'lintune', sodium_crypto_box_seal('k7Qe2VwXz9Lm4TnB8pRs1HcJ', $pub), $pub]);
     }
 }
+// Session recording: the web servers are recorded, keystrokes and all, and
+// two sessions on web-slo-01 have been taken in.
+$db->prepare('DELETE FROM recording_groups WHERE tenant_id = ?')->execute([$tenant]);
+$db->prepare('DELETE FROM session_recordings WHERE tenant_id = ?')->execute([$tenant]);
+$db->prepare('INSERT INTO recording_groups (tenant_id, system_group_id, record_input, strict, created_by, created_by_name, created_at) VALUES (?,?,?,?,?,?,?)')
+    ->execute([$tenant, $web, 1, 1, $actor['id'], $actor['username'], $ago('20 days')]);
+$db->prepare('INSERT INTO recording_groups (tenant_id, system_group_id, record_input, strict, created_by, created_by_name, created_at) VALUES (?,?,?,?,?,?,?)')
+    ->execute([$tenant, $soc, 0, 0, $actor['id'], $actor['username'], $ago('9 days')]);
+$recording = function (string $host, string $user, string $runas, array $argv, string $cwd, string $when, array $chunks, string $keys, int $exit) use ($db, $tenant, $sysId, $ago): void {
+    $sys = $sysId($host);
+    if ($sys === null) {
+        return;
+    }
+    $timing = "5 0.0 30 110\n";
+    $out = '';
+    $t = 0.0;
+    foreach ($chunks as [$delay, $text]) {
+        $timing .= sprintf("4 %.3f %d\n", $delay, strlen($text));
+        $out .= $text;
+        $t += $delay;
+    }
+    if ($keys !== '') {
+        $timing .= sprintf("3 %.3f %d\n", 0.1, strlen($keys));
+    }
+    $started = $ago($when);
+    $meta = ['timestamp' => ['seconds' => strtotime($started . ' UTC'), 'nanoseconds' => 0], 'submituser' => $user, 'runuser' => $runas, 'command' => '/usr/bin/' . $argv[0],
+        'runargv' => $argv, 'runcwd' => $cwd, 'ttyname' => '/dev/pts/2', 'submithost' => $host, 'lines' => 30, 'columns' => 110,
+        'run_time' => ['seconds' => (int) $t, 'nanoseconds' => 0], 'exit_value' => $exit];
+    $data = gzencode(\LinTune\Domain\Recordings::tar(['log.json' => json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), 'timing' => gzencode($timing),
+        'ttyout' => gzencode($out), 'ttyin' => gzencode($keys)]));
+    $db->prepare('INSERT INTO session_recordings (id, tenant_id, system_id, hostname, submit_user, run_user, command, cwd, tty, started_at, duration_ms, exit_value, term_lines, term_cols,
+                  has_input, complete, size_bytes, data, source, imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([Util::uuid(), $tenant, $sys, $host, $user, $runas, '/usr/bin/' . implode(' ', $argv), $cwd, '/dev/pts/2', $started, (int) ($t * 1000), $exit, 30, 110,
+            $keys !== '' ? 1 : 0, 1, strlen($data), $data, '/' . $host . '/' . bin2hex(random_bytes(3)), $started]);
+};
+$since = gmdate('D Y-m-d H:i:s', strtotime($ago('35 minutes') . ' UTC') + 9);
+$p = "\e]0;root@web-slo-01: /etc/apache2\x07\e[01;31mroot@web-slo-01\e[00m:\e[01;34m/etc/apache2\e[00m# ";
+$recording('web-slo-01', 'peter-adm', 'root', ['bash', '-l'], '/etc/apache2', '35 minutes', [
+    [0.2, $p], [1.4, "a2enmod headers\r\n"], [0.3, "Enabling module headers.\r\nTo activate the new configuration, you need to run:\r\n  systemctl restart apache2\r\n" . $p],
+    [2.1, "apachectl configtest\r\n"], [0.6, "Syntax OK\r\n" . $p], [1.8, "systemctl restart apache2\r\n"], [1.2, $p],
+    [2.4, "systemctl --no-pager status apache2 | head -4\r\n"],
+    [0.4, "\e[0;1;32m●\e[0m apache2.service - The Apache HTTP Server\r\n     Loaded: loaded (/usr/lib/systemd/system/apache2.service; enabled; preset: enabled)\r\n     Active: \e[0;1;32mactive (running)\e[0m since {$since} UTC; 3s ago\r\n       Docs: https://httpd.apache.org/docs/2.4/\r\n" . $p],
+    [3.0, "exit\r\n"], [0.1, "logout\r\n"],
+], "a2enmod headers\rapachectl configtest\rsystemctl restart apache2\rsystemctl --no-pager status apache2 | head -4\rexit\r", 0);
+$recording('web-slo-01', 'dana-adm', 'root', ['journalctl', '-u', 'php8.3-fpm', '--since', 'today', '--no-pager', '-n', '3'], '/home/dana-adm', '2 days', [
+    [0.3, "Dec 14 08:01:12 web-slo-01 php-fpm8.3[912]: [WARNING] [pool www] server reached pm.max_children setting (20), consider raising it\r\n"],
+    [0.0, "Dec 14 08:01:40 web-slo-01 php-fpm8.3[912]: [WARNING] [pool www] server reached pm.max_children setting (20), consider raising it\r\n"],
+    [0.0, "Dec 14 09:12:03 web-slo-01 systemd[1]: Reloading php8.3-fpm.service - The PHP 8.3 FastCGI Process Manager...\r\n"],
+], '', 0);
+
 // Printers: driverless ones for the offices and an older laser in the post room, and what ws-dux-014 reported of them.
 $db->exec("DELETE FROM printers WHERE tenant_id = '$tenant'");
 $printer = function (string $name, string $desc, string $loc, string $uri, string $driver, array $where) use ($db, $tenant, $actor, $ago): void {

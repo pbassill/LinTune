@@ -63,6 +63,15 @@ do {
             $beat = json_decode((string) $v->get('worker:heartbeat'), true) ?: [];
             $v->setex('worker:heartbeat', 180, json_encode(['at' => gmdate('Y-m-d\TH:i:s\Z'), 'unix' => time()] + $beat));
         }
+        // Sessions the recorder has finished are taken in; old ones go.
+        $taken = \LinTune\Domain\Recordings::import($db);
+        if ($taken > 0) {
+            fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " took in {$taken} session recording(s)\n");
+        }
+        if ($once || time() - (int) ($v->get('recordings:expired') ?? 0) >= 3600) {
+            \LinTune\Domain\Recordings::expire($db);
+            $v->setex('recordings:expired', 7200, (string) time());
+        }
         $sent = (new Notifier($db))->run() + Mail::run($db);
         if ($sent > 0) {
             fwrite(STDOUT, gmdate('Y-m-d\TH:i:s\Z') . " sent {$sent} notification(s)\n");

@@ -19,7 +19,7 @@ mkdir -p "$S/status" "$S/companion" "$S/companion-in" "$ROOT/home" "$ROOT/run"
 NOW=$(date -u +%s)
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
 cat > "$S/status/fetcher.json" <<JSON
-{"system_id":"x","tenant":"Acme Engineering","server_status":"active","last_heartbeat":"$(iso $((NOW-40)))","agent_version":"0.19.0"}
+{"system_id":"x","tenant":"Acme Engineering","server_status":"active","last_heartbeat":"$(iso $((NOW-40)))","agent_version":"0.20.0"}
 JSON
 cat > "$S/status/restart.json" <<JSON
 {"needed":true,"since":"$(iso $((NOW-20*3600)))","due":"$(iso $((NOW+52*3600)))","class":"workstation"}

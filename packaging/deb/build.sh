@@ -13,6 +13,8 @@
 #   lintune-server    the control plane (console, agent API, worker)      AGPL-3.0-or-later
 #   lintune-signer    the signing service                                 AGPL-3.0-or-later
 #   lintune-keytools  the offline key ceremony tool                       AGPL-3.0-or-later
+#   lintune-relay     the support relay                                   AGPL-3.0-or-later
+#   lintune-recorder  the session recorder (sudo's log server)            AGPL-3.0-or-later
 
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -118,6 +120,21 @@ install -D -m 0755 "$WORK/bin/lintune-relay" "$R/usr/sbin/lintune-relay"
 install -D -m 0644 "$REPO/packaging/systemd/lintune-relay.service" "$R/usr/lib/systemd/system/lintune-relay.service"
 install -D -m 0644 "$REPO/packaging/config/relay.json.example" "$R/usr/share/doc/lintune-relay/relay.json.example"
 finish lintune-relay
+
+# lintune-recorder
+stage lintune-recorder "$ARCH" "LinTune session recorder
+ Receives what is done through sudo on the systems whose group is recorded,
+ as it happens: sudo's own log server, on the loopback address, behind a gate
+ that admits only systems with a certificate from LinTune's authority.
+ Install it beside the LinTune server, whose worker takes finished sessions
+ in." "adduser, sudo (>= 1.9)"
+R=$WORK/lintune-recorder
+install -D -m 0755 "$WORK/bin/lintune-recorder" "$R/usr/sbin/lintune-recorder"
+install -D -m 0644 "$REPO/packaging/systemd/lintune-recorder.service" "$R/usr/lib/systemd/system/lintune-recorder.service"
+install -D -m 0644 "$REPO/packaging/systemd/lintune-recorder-logsrvd.service" "$R/usr/lib/systemd/system/lintune-recorder-logsrvd.service"
+install -D -m 0644 "$REPO/packaging/config/sudo_logsrvd.conf.example" "$R/usr/share/lintune-recorder/sudo_logsrvd.conf.example"
+install -D -m 0644 "$REPO/packaging/config/recorder-gate.json.example" "$R/usr/share/lintune-recorder/gate.json.example"
+finish lintune-recorder
 
 # lintune-keytools
 stage lintune-keytools "$ARCH" "LinTune offline key ceremony tool

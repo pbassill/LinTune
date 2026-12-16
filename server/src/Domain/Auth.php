@@ -228,10 +228,10 @@ final class Auth
 
     /** Roles and what each may do in this release. */
     public const PERMISSIONS = [
-        'global_admin'  => ['view', 'systems.manage', 'tokens.manage', 'groups.manage', 'admins.manage', 'audit.view', 'users.manage', 'access.manage', 'access.approve', 'keys.manage', 'breakglass.request', 'apps.manage', 'config.manage', 'support.open', 'help.answer'],
+        'global_admin'  => ['view', 'systems.manage', 'tokens.manage', 'groups.manage', 'admins.manage', 'audit.view', 'users.manage', 'access.manage', 'access.approve', 'keys.manage', 'breakglass.request', 'apps.manage', 'config.manage', 'support.open', 'help.answer', 'recordings.view', 'recordings.manage'],
         'systems_admin' => ['view', 'systems.manage', 'tokens.manage', 'groups.manage', 'breakglass.request', 'apps.manage', 'config.manage', 'support.open', 'help.answer'],
         'user_admin'    => ['view', 'users.manage', 'keys.manage', 'help.answer'],
-        'auditor'       => ['view', 'audit.view'],
+        'auditor'       => ['view', 'audit.view', 'recordings.view'],
     ];
 
     public function can(string $permission): bool

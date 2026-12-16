@@ -1,0 +1,7 @@
+{
+  "listen": "0.0.0.0:8447",
+  "cert": "/etc/lintune/recorder-gate/server.pem",
+  "key": "/etc/lintune/recorder-gate/server.key",
+  "ca": "/etc/lintune/recorder-gate/ca.pem",
+  "backend": "127.0.0.1:30343"
+}
