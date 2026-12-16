@@ -797,12 +797,13 @@ $recording = function (string $host, string $user, string $runas, array $argv, s
         ->execute([Util::uuid(), $tenant, $sys, $host, $user, $runas, '/usr/bin/' . implode(' ', $argv), $cwd, '/dev/pts/2', $started, (int) ($t * 1000), $exit, 30, 110,
             $keys !== '' ? 1 : 0, 1, strlen($data), $data, '/' . $host . '/' . bin2hex(random_bytes(3)), $started]);
 };
+$since = gmdate('D Y-m-d H:i:s', strtotime($ago('35 minutes') . ' UTC') + 9);
 $p = "\e]0;root@web-slo-01: /etc/apache2\x07\e[01;31mroot@web-slo-01\e[00m:\e[01;34m/etc/apache2\e[00m# ";
 $recording('web-slo-01', 'peter-adm', 'root', ['bash', '-l'], '/etc/apache2', '35 minutes', [
     [0.2, $p], [1.4, "a2enmod headers\r\n"], [0.3, "Enabling module headers.\r\nTo activate the new configuration, you need to run:\r\n  systemctl restart apache2\r\n" . $p],
     [2.1, "apachectl configtest\r\n"], [0.6, "Syntax OK\r\n" . $p], [1.8, "systemctl restart apache2\r\n"], [1.2, $p],
     [2.4, "systemctl --no-pager status apache2 | head -4\r\n"],
-    [0.4, "\e[0;1;32m●\e[0m apache2.service - The Apache HTTP Server\r\n     Loaded: loaded (/usr/lib/systemd/system/apache2.service; enabled; preset: enabled)\r\n     Active: \e[0;1;32mactive (running)\e[0m since Wed 2026-12-16 09:14:52 UTC; 3s ago\r\n       Docs: https://httpd.apache.org/docs/2.4/\r\n" . $p],
+    [0.4, "\e[0;1;32m●\e[0m apache2.service - The Apache HTTP Server\r\n     Loaded: loaded (/usr/lib/systemd/system/apache2.service; enabled; preset: enabled)\r\n     Active: \e[0;1;32mactive (running)\e[0m since {$since} UTC; 3s ago\r\n       Docs: https://httpd.apache.org/docs/2.4/\r\n" . $p],
     [3.0, "exit\r\n"], [0.1, "logout\r\n"],
 ], "a2enmod headers\rapachectl configtest\rsystemctl restart apache2\rsystemctl --no-pager status apache2 | head -4\rexit\r", 0);
 $recording('web-slo-01', 'dana-adm', 'root', ['journalctl', '-u', 'php8.3-fpm', '--since', 'today', '--no-pager', '-n', '3'], '/home/dana-adm', '2 days', [
