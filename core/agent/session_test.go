@@ -221,7 +221,7 @@ func TestSessionHelper(t *testing.T) {
 	// Logout.
 	reported = nil
 	items, _ = h.Run("stop")
-	if len(items) != 1 || items[0].Name != "Tidy" || items[0].Outcome != "failed" || items[0].Exit != 3 || items[0].Output != "tidying\n" {
+	if len(items) != 1 || items[0].Name != "Tidy" || items[0].Outcome != "failed" || items[0].Exit == nil || *items[0].Exit != 3 || items[0].Output != "tidying\n" {
 		t.Fatalf("logout: %+v", items)
 	}
 	if left, _ := filepath.Glob(filepath.Join(home, "lintune-*.sh")); len(left) != 0 {

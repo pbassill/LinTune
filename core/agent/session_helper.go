@@ -39,8 +39,8 @@ type SessionItem struct {
 	Kind     string `json:"kind"`  // script, share or mail
 	Name     string `json:"name"`
 	Revision int    `json:"revision,omitempty"`
-	Outcome  string `json:"outcome"` // done, failed, skipped
-	Exit     int    `json:"exit,omitempty"`
+	Outcome  string `json:"outcome"`        // done, failed, skipped
+	Exit     *int   `json:"exit,omitempty"` // for scripts: their exit status, -1 if stopped
 	Output   string `json:"output,omitempty"`
 }
 
@@ -201,7 +201,7 @@ func (h *SessionHelper) scripts(phase string, list []resources.SessionScript) []
 			output, code, err = h.run(limit, s.Interpreter, path)
 		}
 		_ = os.Remove(path)
-		item.Exit = code
+		item.Exit = &code
 		item.Output = clip(output, sessionMaxOutput)
 		switch {
 		case err != nil && code == 0:

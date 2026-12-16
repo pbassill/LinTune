@@ -910,7 +910,7 @@ expect "a second login leaves the account as bob has it" "SR start 2>/dev/null &
 expect "at logout, the logout script runs, and its failure is reported" "SR stop 2>$W/session-stop.log; grep -q 'logout script Farewell: failed' $W/session-stop.log"
 sleep 2; F; sleep 1
 expect "what the helper did reaches the console" \
-    "[ \"\$(q \"select count(*) from session_runs where system_id='$SID' and username='bob' and kind='script' and name='Greeting' and outcome='done'\")\" -ge 1 ] && [ \"\$(q \"select concat(outcome, ':', exit_value, ':', output) from session_runs where system_id='$SID' and name='Farewell' order by id desc limit 1\")\" = 'failed:3:leaving' ]"
+    "[ \"\$(q \"select count(*) from session_runs where system_id='$SID' and username='bob' and kind='script' and name='Greeting' and outcome='done' and exit_value = 0\")\" -ge 1 ] && [ \"\$(q \"select concat(outcome, ':', exit_value, ':', trim(trailing '\\n' from output)) from session_runs where system_id='$SID' and name='Farewell' order by id desc limit 1\")\" = 'failed:3:leaving' ]"
 unlimit; drive sessioncheck "$SID" "$W"
 unlimit; drive sessionwithdraw "$SID" "$W"
 worker; F; /usr/sbin/lintune-agent applier-once; F
