@@ -46,8 +46,9 @@ type SessionItem struct {
 
 // Limits of what the helper reports.
 const (
-	sessionMaxItems  = 12
-	sessionMaxOutput = 1000
+	sessionMaxItems   = 12
+	sessionMaxOutput  = 1000
+	sessionMaxWaiting = 4
 )
 
 // SessionHelper is the helper for one person.
@@ -556,7 +557,21 @@ func (c *Companion) sessionReport(name string, items []SessionItem) error {
 		}
 		items[i].Output = clip(it.Output, sessionMaxOutput)
 	}
-	_, err := c.enqueue(CompanionRequest{User: name, Kind: "session", Report: items}, nil)
+	// A person signing in and out while the computer is away from LinTune
+	// keeps their last few reports waiting, not so many that a request for
+	// help could not be queued.
+	var waiting []string
+	for _, r := range c.outbox(c.results()) {
+		if r.User == name && r.Kind == "session" {
+			waiting = append(waiting, r.ID)
+		}
+	}
+	var replaces func(CompanionRequest) bool
+	if len(waiting) >= sessionMaxWaiting {
+		oldest := waiting[0]
+		replaces = func(r CompanionRequest) bool { return r.ID == oldest }
+	}
+	_, err := c.enqueue(CompanionRequest{User: name, Kind: "session", Report: items}, replaces)
 	return err
 }
 

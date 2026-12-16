@@ -370,7 +370,7 @@ final class Sessions
     }
 
     /** Records what a person's session helper did, as the companion passed it on. */
-    public static function record(PDO $db, array $system, array $person, mixed $report): void
+    public static function record(PDO $db, array $system, array $person, string $ref, mixed $report): void
     {
         if (!is_array($report) || !array_is_list($report) || $report === [] || count($report) > 12) {
             throw new HttpError(400, 'The report could not be read.');
@@ -387,10 +387,11 @@ final class Sessions
                        is_int($it['exit'] ?? null) ? $it['exit'] : null, $output];
         }
         $now = Util::sql();
-        $ins = $db->prepare('INSERT INTO session_runs (tenant_id, system_id, username, phase, kind, name, revision, outcome, exit_value, output, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
-        foreach ($rows as $r) {
-            $ins->execute([$system['tenant_id'], $system['id'], $person['username'], ...$r, $now]);
-            if ($r[1] === 'script') {
+        // Recorded once however often the computer sends it.
+        $ins = $db->prepare('INSERT IGNORE INTO session_runs (tenant_id, system_id, username, agent_ref, item, phase, kind, name, revision, outcome, exit_value, output, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        foreach ($rows as $i => $r) {
+            $ins->execute([$system['tenant_id'], $system['id'], $person['username'], $ref, $i, ...$r, $now]);
+            if ($ins->rowCount() === 1 && $r[1] === 'script') {
                 Audit::record($db, $system['tenant_id'], 'system', $system['id'], (string) ($system['hostname'] ?? ''), 'session_script.ran', 'system', $system['id'],
                     ['user' => $person['username'], 'phase' => $r[0], 'script' => $r[2], 'revision' => $r[3], 'outcome' => $r[4], 'exit' => $r[5], 'output' => mb_substr($r[6], 0, 500)], '');
             }

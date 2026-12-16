@@ -72,7 +72,7 @@ final class Companion
                 match ($kind) {
                     'help' => self::help_request($db, $system, $person, $r),
                     'key' => self::enrol($db, $system, $person, $r),
-                    'session' => Sessions::record($db, $system, $person, $r['report'] ?? null),
+                    'session' => Sessions::record($db, $system, $person, $r['id'], $r['report'] ?? null),
                 };
             } catch (HttpError $e) {
                 return $refuse($e->getMessage());

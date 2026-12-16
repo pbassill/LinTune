@@ -304,7 +304,8 @@ final class AgentApi
     private function companion(Request $q): Response
     {
         $s = $this->system($q);
-        if (strlen($q->body) > 64 * 1024) {
+        // Fifty requests of at most 32 KiB each, as the agent bounds them.
+        if (strlen($q->body) > 2 * 1024 * 1024) {
             throw new HttpError(413, 'too many requests at once');
         }
         return Response::json(\LinTune\Domain\Companion::sync($this->db, $s, $q->json(), (string) \LinTune\Core\Config::get('portal_url', '')));

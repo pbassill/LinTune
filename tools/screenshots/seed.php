@@ -426,7 +426,7 @@ $f['privileged']['firmware'] = ['available' => true, 'devices' => [
 $db->prepare('UPDATE system_facts SET facts = ? WHERE system_id = ?')->execute([Util::json($f), $wsId]);
 // Configuration: two profiles, assigned; one server's reported states and what its agent noticed.
 $db->exec("DELETE FROM config_profiles WHERE tenant_id = '$tenant'");
-$db->exec("UPDATE systems SET agent_version = '0.20.0' WHERE tenant_id = '$tenant' AND status = 'active'");
+$db->exec("UPDATE systems SET agent_version = '0.21.0' WHERE tenant_id = '$tenant' AND status = 'active'");
 $profile = function (string $name, string $desc, array $revisions) use ($db, $tenant, $actor, $ago): string {
     $id = Util::uuid();
     $db->prepare('INSERT INTO config_profiles (id, tenant_id, name, description, revision, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
@@ -839,5 +839,47 @@ if ($rep) {
         ['kind' => 'printer', 'id' => 'Reception', 'outcome' => 'unchanged', 'detail' => 'ipps://print-rec.acme.example/ipp/print'],
         ['kind' => 'printer', 'id' => '(default)', 'outcome' => 'changed', 'detail' => 'Duxford-Colour is the default printer']);
     $db->prepare('UPDATE reports SET result = ? WHERE id = ?')->execute([json_encode($res), $rep['id']]);
+}
+// Sign-in, mail and shares: one profile for everyone, one for the SOC, an
+// approved login script and a revision of it awaiting peter's approval, and
+// what the helpers on two workstations reported.
+$db->exec("DELETE FROM session_runs WHERE tenant_id = '$tenant'");
+$db->exec("DELETE FROM session_profiles WHERE tenant_id = '$tenant'");
+$db->exec("UPDATE tenants SET session_scripts_enabled = 1 WHERE id = '$tenant'");
+$sessionProfile = function (string $name, string $desc, ?array $mail, array $shares, array $where) use ($db, $tenant, $actor, $ago): string {
+    $id = Util::uuid();
+    $db->prepare('INSERT INTO session_profiles (id, tenant_id, name, description, mail_label, imap_host, imap_port, imap_security, smtp_host, smtp_port, smtp_security, mail_login,
+                  shares_json, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([$id, $tenant, $name, $desc, $mail[0] ?? null, $mail[1] ?? null, $mail ? 993 : null, $mail ? 'ssl' : null, $mail[1] ?? null, $mail ? 587 : null,
+                   $mail ? 'starttls' : null, $mail ? 'email' : null, json_encode($shares), $actor['id'], $ago('9 days'), $ago('2 days')]);
+    foreach ($where as [$type, $target]) {
+        $db->prepare('INSERT INTO session_profile_assignments (id, tenant_id, profile_id, target_type, target_id, created_by, created_at) VALUES (?,?,?,?,?,?,?)')
+            ->execute([Util::uuid(), $tenant, $id, $type, $target, $actor['id'], $ago('9 days')]);
+    }
+    return $id;
+};
+$everyone = $sessionProfile('Everyone', 'Company mail and the shared drives', ['Acme mail', 'mail.acme.example'],
+    [['name' => 'Company', 'url' => 'smb://files.acme.example/company'], ['name' => 'Projects', 'url' => 'davs://cloud.acme.example/remote.php/dav/files/projects']], [['tenant', null]]);
+$sessionProfile('Security operations', 'Case files for the SOC', null, [['name' => 'Cases', 'url' => 'smb://files-soc.acme.example/cases']], [['group', $soc]]);
+$script = function (string $phase, string $name, int $rev, string $body, string $state, array $author, ?array $decider, string $when) use ($db, $tenant, $everyone, $ago): void {
+    $db->prepare('INSERT INTO session_scripts (id, tenant_id, profile_id, phase, name, revision, interpreter, timeout_seconds, body, sha256, state, author_id, author_name, created_at,
+                  decided_by, decided_by_name, decided_at, reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        ->execute([Util::uuid(), $tenant, $everyone, $phase, $name, $rev, '/bin/sh', 60, $body, hash('sha256', $body), $state, $author['id'], $author['username'], $ago($when),
+                   $decider['id'] ?? null, $decider['username'] ?? null, $decider ? $ago($when) : null, '']);
+};
+$v1 = "#!/bin/sh\n# Point the browser's downloads at the synchronised folder.\nmkdir -p \"\$HOME/Nextcloud/Downloads\"\necho \"downloads ready\"\n";
+$v2 = "#!/bin/sh\n# Point the browser's downloads at the synchronised folder,\n# and keep a week of them.\nmkdir -p \"\$HOME/Nextcloud/Downloads\"\nfind \"\$HOME/Nextcloud/Downloads\" -type f -mtime +7 -delete\necho \"downloads ready\"\n";
+$script('login', 'Downloads folder', 1, $v1, 'approved', $actor, $dana, '6 days');
+$script('login', 'Downloads folder', 2, $v2, 'pending', $dana, null, '40 minutes');
+$wsList = $db->query("SELECT id, hostname FROM systems WHERE tenant_id = '$tenant' AND class = 'workstation' AND status = 'active' ORDER BY hostname LIMIT 2")->fetchAll();
+$run = $db->prepare('INSERT INTO session_runs (tenant_id, system_id, username, agent_ref, item, phase, kind, name, revision, outcome, exit_value, output, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+foreach ($wsList as $n => $w) {
+    $who = $n === 0 ? 'priya' : 'tom';
+    $ref = bin2hex(random_bytes(12));
+    $when = $ago(($n * 50 + 12) . ' minutes');
+    $run->execute([$tenant, $w['id'], $who, $ref, 0, 'login', 'mail', 'Acme mail', null, $n === 0 ? 'done' : 'skipped', null, $n === 0 ? 'added to Thunderbird' : 'already set up', $when]);
+    $run->execute([$tenant, $w['id'], $who, $ref, 1, 'login', 'share', 'Company', null, 'done', null, 'mounted', $when]);
+    $run->execute([$tenant, $w['id'], $who, $ref, 2, 'login', 'share', 'Projects', null, $n === 0 ? 'skipped' : 'done', null, $n === 0 ? 'offered in Files; not mounted until the keyring holds credentials for it' : 'mounted', $when]);
+    $run->execute([$tenant, $w['id'], $who, $ref, 3, 'login', 'script', 'Downloads folder', 1, 'done', 0, 'downloads ready', $when]);
 }
 echo "seeded\n";

@@ -13,6 +13,7 @@ $manages = [
     ['fa-gears', 'Application configuration', 'built', 'Set keys in an application\'s own configuration file, or place whole files and templates, with secrets sealed to each machine. Every change is checked before it applies.'],
     ['fa-window-maximize', 'Desktops, browsers and documents', 'built', 'Set the desktop, the browsers, Thunderbird and LibreOffice from typed policy people cannot change: approved extensions only, no remote content in mail, no macros.'],
     ['fa-id-card', 'Roles and standard tooling', 'built', 'Office, penetration testing and SOC workstations ready to adopt, each with every tool its people need and where it comes from.'],
+    ['fa-user-gear', 'Mail and shares at sign-in', 'built', 'Each person finds their mail account in Thunderbird and the team\'s shares in Files when they sign in, with their passwords kept in their own keyring, and approved login scripts run as them.'],
     ['fa-headset', 'Remote support', 'built', 'Reach any machine through a relay for a session you open, or help someone at their desktop once they allow it, with nothing listening on the network, every session in the audit record and privileged work recorded where you choose.'],
     ['fa-shield-halved', 'Security controls', 'planned', 'USB device control, malware protection, and the Wazuh agent deployed and kept in step.'],
 ];
@@ -110,7 +111,7 @@ $tags = ['built' => 'Available now', 'next' => 'Being built', 'planned' => 'Plan
   <div class="lt-wrap lt-status-grid">
     <div>
       <h2>Progress</h2>
-      <p class="lt-intro">LinTune is built in ten phases, each published as it is finished. Version 0.20.0 completes the fourth and brings remote support, at the command line and, with the person's agreement, at their desktop, recording of sessions on chosen groups of systems, desktop settings, typed policy for the browsers, mail and office suite, roles with their standard tooling, printers and the desktop companion, with its requests for help and enrolment of security keys, in the fifth.</p>
+      <p class="lt-intro">LinTune is built in ten phases, each published as it is finished. Version 0.21.0 completes the fifth: remote support, at the command line and, with the person's agreement, at their desktop, recording of sessions on chosen groups of systems, desktop settings, typed policy for the browsers, mail and office suite, roles with their standard tooling, printers, the desktop companion, and each person's mail account, network shares and approved scripts set up as they sign in. The sixth, security controls, is next.</p>
       <p><a href="<?= Site::e($config['github']) ?>/blob/main/docs/STATUS.md">Read exactly what works today</a></p>
     </div>
     <ol class="lt-phases">
@@ -118,7 +119,7 @@ $tags = ['built' => 'Available now', 'next' => 'Being built', 'planned' => 'Plan
       <li class="lt-done">People, security keys and privilege</li>
       <li class="lt-done">Applications, daily patching and vulnerabilities</li>
       <li class="lt-done">Configuration, standards and disk encryption</li>
-      <li class="lt-now">Workstation tooling and remote support</li>
+      <li class="lt-done">Workstation tooling and remote support</li>
       <li>Security controls and Wazuh</li>
       <li>Assurance reports and approvals</li>
       <li>Servers and sites</li>

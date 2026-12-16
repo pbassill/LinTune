@@ -2,4 +2,4 @@
 """The LinTune desktop companion."""
 
 APP_ID = "io.lintune.Companion"
-VERSION = "0.20.0"
+VERSION = "0.21.0"

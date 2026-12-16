@@ -253,4 +253,16 @@ func TestCompanionSessionReport(t *testing.T) {
 			t.Fatalf("accepted %+v", bad)
 		}
 	}
+	// Signing in and out many times away from LinTune keeps the last few
+	// reports, and leaves room for a request for help.
+	for i := 0; i < 8; i++ {
+		if a := c.respond("alice", 1000, companionAsk{Op: "session-report", Report: ok}); !a.OK {
+			t.Fatalf("report %d: %+v", i, a)
+		}
+	}
+	q = nil
+	_ = readJSON(c.p.CompanionOutbox(), &q)
+	if len(q) != sessionMaxWaiting {
+		t.Fatalf("%d reports waiting, want %d", len(q), sessionMaxWaiting)
+	}
 }

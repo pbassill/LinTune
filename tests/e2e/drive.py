@@ -870,6 +870,59 @@ else:
               and 'ended by the person' in h and 'Zq3VtY8mN2pK7rLs9wXcE2Ee' not in h)
         s, h, _ = call('/audit')
         check('allowing, control and refusal are in the audit record', 'support.allowed' in h and 'support.control_allowed' in h and 'support.refused' in h)
+    elif cmd == 'sessionsetup':
+        s, h, _ = call('/session-profiles'); csrf = field(h, '_csrf')
+        check('the sign-in page renders, with scripts off', s == 200 and 'Login and logout scripts are off' in h)
+        s, h, hd = call('/session-profiles', {'_csrf': csrf, 'name': 'E2E sign-in', 'description': 'End-to-end test of the session helper'})
+        pid = hd.get('Location', '').split('/')[2].split('?')[0]; check('a session profile is made', s == 303 and len(pid) == 36)
+        st['session_profile'] = pid
+        form = {'_csrf': csrf, 'name': 'E2E sign-in', 'description': 'End-to-end test of the session helper', 'mail_label': 'Acme mail',
+                'imap_host': 'mail.acme.example', 'imap_port': '993', 'imap_security': 'ssl', 'smtp_host': 'mail.acme.example', 'smtp_port': '587',
+                'smtp_security': 'starttls', 'mail_login': 'email'}
+        s, h, _ = call('/session-profiles/' + pid, {**form, 'shares': 'Finance = smb://bob:secret@files.acme.example/finance'})
+        check('a share with a password in its address is refused', s == 400 and 'no user name or password' in h)
+        s, h, hd = call('/session-profiles/' + pid, {**form, 'shares': 'Finance = smb://files.acme.example/finance'})
+        check('the mail service and a share are saved', s == 303 and 'session-saved' in hd.get('Location', ''))
+        script = {'_csrf': csrf, 'phase': 'login', 'name': 'Greeting', 'interpreter': '/bin/sh', 'timeout': '30',
+                  'body': '#!/bin/sh\nid -un > "$HOME/.lintune-e2e-login"\necho "greeted $(id -un)"\n'}
+        s, h, _ = call('/session-profiles/' + pid + '/scripts', script); check('a script is not proposed without the second factor', s == 400)
+        s, h, hd = call('/session-profiles/' + pid + '/scripts', {**script, 'code': fresh(st['secret'])})
+        check('a login script is proposed for approval', s == 303 and 'script-proposed' in hd.get('Location', ''))
+        s, h, hd = call('/session-profiles/' + pid + '/scripts', {**script, 'phase': 'logout', 'name': 'Farewell', 'body': '#!/bin/sh\necho leaving\nexit 3\n', 'code': fresh(st['secret'])})
+        check('a logout script is proposed for approval', s == 303)
+        s, h, _ = call('/session-profiles/' + pid); ids = re.findall(r'class="badge text-bg-warning">Pending</span>', h)
+        check('both wait for another administrator, and peter is offered no approval of his own', len(ids) == 2 and '/decide"' not in h and 'Waiting for a global administrator other than peter' in h)
+        s, h, _ = call('/session-profiles/' + pid + '/assignments', {'_csrf': csrf, 'target': 'tenant'}); check('the profile applies to every workstation', s == 303)
+        s, h, _ = call('/session-scripts-switch', {'_csrf': csrf, 'on': '1', 'code': fresh(st['secret'])}); check('scripts are switched on', s == 303)
+    elif cmd == 'sessionapprove':
+        pid = st['session_profile']
+        ids = open(os.path.join(WORK, 'session.ids')).read().split()
+        s, h, _ = call('/session-profiles/' + pid); csrf = field(h, '_csrf')
+        s, h, _ = call('/session-scripts/' + ids[0] + '/decide', {'_csrf': csrf, 'profile': pid, 'decision': 'approve', 'code': fresh(st['secret'])})
+        check('peter cannot approve his own script', s == 403)
+        jar.clear(); dk = SoftKey(st['dana_key']); signin(NEW_PW, None, 'dana', dk)
+        s, h, _ = call('/session-profiles/' + pid); csrf = field(h, '_csrf')
+        check('dana is offered the approval', all(('/session-scripts/' + i + '/decide') in h for i in ids))
+        ok = all(call('/session-scripts/' + i + '/decide', {'_csrf': csrf, 'profile': pid, 'decision': 'approve', **dk.get(stepup_options(call('/session-profiles/' + pid)[1])[0], BASE)})[0] == 303 for i in ids)
+        check('dana approves both with her security key', ok and len(ids) == 2)
+        s, h, _ = call('/session-profiles/' + pid); check('they are in force', h.count('revision 1 in force') == 2)
+        st['dana_key'] = dk.dump()
+    elif cmd == 'sessioncheck':
+        pid = st['session_profile']
+        s, h, _ = call('/systems/' + sid + '/sessions')
+        check('the workstation\'s sign-ins show the mail account, the share and both scripts, with their output', s == 200 and 'Mail account: Acme mail' in h
+              and 'Share: Finance' in h and 'Script: Greeting' in h and 'greeted bob' in h and 'Script: Farewell' in h and 'exit 3' in h)
+        s, h, _ = call('/session-profiles'); check('the sign-in page lists them too', 'greeted bob' in h and 'E2E sign-in' in h)
+        s, h, _ = call('/audit')
+        check('proposal, approval, the switch and each script run are in the audit record', all(a in h for a in ['session_script.proposed', 'session_script.approved', 'session_scripts.enabled', 'session_script.ran']))
+    elif cmd == 'sessionwithdraw':
+        pid = st['session_profile']
+        s, h, _ = call('/session-profiles/' + pid); csrf = field(h, '_csrf')
+        for phase, name in (('login', 'Greeting'), ('logout', 'Farewell')):
+            s, h, _ = call('/session-profiles/' + pid + '/scripts/withdraw', {'_csrf': csrf, 'phase': phase, 'name': name})
+        s, h, _ = call('/session-profiles/' + pid); check('both scripts are withdrawn', h.count('Withdrawn</span>') == 2 and 'in force' not in h.replace('no revision in force', ''))
+        s, h, _ = call('/session-scripts-switch', {'_csrf': csrf, 'on': '0', 'code': fresh(st['secret'])}); check('scripts are switched off again', s == 303)
+        s, h, _ = call('/session-profiles/' + pid + '/delete', {'_csrf': csrf}); check('the profile is deleted', s == 303)
     elif cmd == 'recording':
         s, h, _ = call('/recordings'); csrf = field(h, '_csrf')
         check('the session recording page renders, with its recorder', s == 200 and 'Groups recorded' in h and 'No group is recorded' in h and 'not configured' not in h)

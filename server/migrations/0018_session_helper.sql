@@ -76,6 +76,8 @@ CREATE TABLE session_runs (
   tenant_id    CHAR(36)     NOT NULL,
   system_id    CHAR(36)     NOT NULL,
   username     VARCHAR(32)  NOT NULL,
+  agent_ref    CHAR(24)     NOT NULL,
+  item         TINYINT      NOT NULL,
   phase        ENUM('login','logout') NOT NULL,
   kind         ENUM('script','share','mail') NOT NULL,
   name         VARCHAR(60)  NOT NULL,
@@ -84,6 +86,7 @@ CREATE TABLE session_runs (
   exit_value   INT          NULL,
   output       TEXT         NOT NULL,
   at           DATETIME(6)  NOT NULL,
+  UNIQUE KEY session_runs_once (system_id, agent_ref, item),
   KEY session_runs_system (system_id, at),
   KEY session_runs_tenant (tenant_id, at)
 ) ENGINE=InnoDB;
