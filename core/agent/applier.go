@@ -24,7 +24,7 @@ var SupportedKinds = map[string]bool{
 	resources.KindRootPolicy: true, resources.KindSSHPolicy: true,
 	resources.KindLoginPolicy: true, resources.KindBreakglass: true, resources.KindPatchPolicy: true,
 	resources.KindOSSettings: true, resources.KindDiskEncryption: true, resources.KindAppConfig: true,
-	resources.KindPrinters: true, resources.KindSessionRecording: true,
+	resources.KindPrinters: true, resources.KindSessionRecording: true, resources.KindSessionPolicy: true,
 }
 
 type applierState struct {
@@ -344,6 +344,8 @@ func (a *Applier) apply(gen uint64, list []protocol.Resource) []ResourceResult {
 	// added once CUPS is.
 	out = append(out, a.appConfigTick(gen, list, true)...)
 	out = append(out, a.printersTick(gen, list, true)...)
+	// Each person's session settings, once their account is in place.
+	out = append(out, a.sessionTick(gen, list)...)
 	// Recording last, once sudo's roles are in place.
 	return append(out, a.recordingTick(list, true)...)
 }

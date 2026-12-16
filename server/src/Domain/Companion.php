@@ -57,19 +57,23 @@ final class Companion
         $refuse = fn(string $why) => ['outcome' => 'refused', 'detail' => $why, 'at' => gmdate('Y-m-d\TH:i:s\Z')];
         $user = $r['user'] ?? null;
         $kind = $r['kind'] ?? null;
-        if (!is_string($user) || !preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $user) || !in_array($kind, ['install', 'remove', 'help', 'key'], true)) {
+        if (!is_string($user) || !preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $user) || !in_array($kind, ['install', 'remove', 'help', 'key', 'session'], true)) {
             return $refuse('The request could not be read.');
         }
         if ($system['status'] !== 'active') {
             return $refuse('This computer is not active in LinTune.');
         }
-        if ($kind === 'help' || $kind === 'key') {
+        if ($kind === 'help' || $kind === 'key' || $kind === 'session') {
             $person = self::personHere($db, $system, $user);
             if ($person === null) {
                 return $refuse('LinTune does not know you as a person with an account on this computer.');
             }
             try {
-                $kind === 'help' ? self::help_request($db, $system, $person, $r) : self::enrol($db, $system, $person, $r);
+                match ($kind) {
+                    'help' => self::help_request($db, $system, $person, $r),
+                    'key' => self::enrol($db, $system, $person, $r),
+                    'session' => Sessions::record($db, $system, $person, $r['report'] ?? null),
+                };
             } catch (HttpError $e) {
                 return $refuse($e->getMessage());
             }

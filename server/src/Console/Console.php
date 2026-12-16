@@ -44,6 +44,7 @@ final class Console
     use PrinterPages;
     use HelpPages;
     use RecordingPages;
+    use SessionPages;
 
     private const PRE_COOKIE = '__Host-lintune_pre';
 
@@ -147,6 +148,7 @@ final class Console
         $this->printerRoutes($r);
         $this->helpRoutes($r);
         $this->recordingRoutes($r);
+        $this->sessionRoutes($r);
         $r->add('GET', '/profile', fn() => $this->profile());
         $r->add('POST', '/profile/theme', fn() => $this->saveTheme());
         $r->add('POST', '/profile/password', fn() => $this->changePassword());
@@ -170,7 +172,7 @@ final class Console
         return new Response(View::render($template, $vars + [
             'alertCounts' => $alerts,
             'title' => $title, 'nav' => $nav, 'auth' => $this->auth, 'admin' => $this->auth->admin,
-            'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? self::IDENTITY_MESSAGES[$m] ?? self::KEY_MESSAGES[$m] ?? self::APP_MESSAGES[$m] ?? self::PATCH_MESSAGES[$m] ?? self::VULN_MESSAGES[$m] ?? self::CONFIG_MESSAGES[$m] ?? self::STANDARD_MESSAGES[$m] ?? self::DISK_MESSAGES[$m] ?? self::APPCFG_MESSAGES[$m] ?? self::SUPPORT_MESSAGES[$m] ?? self::PRINTER_MESSAGES[$m] ?? self::HELP_MESSAGES[$m] ?? self::RECORDING_MESSAGES[$m] ?? null,
+            'csrf' => $this->auth->csrf(), 'flash' => self::MESSAGES[$m] ?? self::IDENTITY_MESSAGES[$m] ?? self::KEY_MESSAGES[$m] ?? self::APP_MESSAGES[$m] ?? self::PATCH_MESSAGES[$m] ?? self::VULN_MESSAGES[$m] ?? self::CONFIG_MESSAGES[$m] ?? self::STANDARD_MESSAGES[$m] ?? self::DISK_MESSAGES[$m] ?? self::APPCFG_MESSAGES[$m] ?? self::SUPPORT_MESSAGES[$m] ?? self::PRINTER_MESSAGES[$m] ?? self::HELP_MESSAGES[$m] ?? self::RECORDING_MESSAGES[$m] ?? self::SESSION_MESSAGES[$m] ?? null,
             'pendingApprovals' => $this->auth->fullyAuthenticated() ? $this->access()->pendingCount() : 0,
             'openHelp' => $this->auth->fullyAuthenticated() ? (new \LinTune\Domain\HelpDesk($this->db, $this->auth->admin['tenant_id']))->openCount() : 0,
         ]));
