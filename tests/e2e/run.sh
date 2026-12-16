@@ -455,10 +455,14 @@ F; worker
 expect "and reported" "[ \"\$(q \"select group_concat(distinct cast(kind as char) order by cast(kind as char)) from config_events where system_id='$SID'\")\" = corrected,drift ]"
 # The firewall: provisional until the system checks in; reversed if it cannot.
 unlimit; drive configfirewall "$SID" "$W"
+# Where systemd runs the agent's own services, they would check in by
+# themselves in the middle of the guard time: they wait while it is tested.
+if [ -d /run/systemd/system ]; then systemctl stop lintune-fetcher.service lintune-applier.service 2>/dev/null || true; fi
 worker; F; LINTUNE_GUARD_SECONDS=5 /usr/sbin/lintune-agent applier-once
 expect "the firewall table is loaded, provisionally" "nft list table inet lintune | grep -q 'the agent API' && jq -e '.settings[] | select(.id==\"firewall.inbound\" and .state==\"provisional\")' /var/lib/lintune/results/settings.json >/dev/null"
 sleep 6; LINTUNE_GUARD_SECONDS=5 /usr/sbin/lintune-agent applier-once
 expect "with no check-in in time, it is reversed" "! nft list table inet lintune >/dev/null 2>&1 && [ ! -e /etc/lintune/firewall.nft ]"
+if [ -d /run/systemd/system ]; then systemctl start lintune-fetcher.service lintune-applier.service 2>/dev/null || true; fi
 q "UPDATE systems SET desired_generation = desired_generation + 1 WHERE id = '$SID'"
 worker; F; LINTUNE_GUARD_SECONDS=300 /usr/sbin/lintune-agent applier-once; F; LINTUNE_GUARD_SECONDS=300 /usr/sbin/lintune-agent applier-once
 expect "after a check-in it is kept" "nft list table inet lintune | grep -q 'administration over SSH' && jq -e '.events[] | select(.kind==\"confirmed\")' /var/lib/lintune/results/settings.json >/dev/null"
