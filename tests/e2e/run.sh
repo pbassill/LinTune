@@ -892,7 +892,8 @@ unlimit; drive desktopcheck "$SID" "$W"
 # What bob finds set up when he signs in: a mail account in Thunderbird,
 # a share in Files, and a login and a logout script, which run only once
 # another administrator has approved them. The helper runs as bob, as his
-# user unit would run it at login and logout.
+# user unit would run it at login and logout, with none of the runner's own
+# XDG directories.
 echo "== the per-person session helper"
 expect "the companion's package enables the session helper for every graphical session" "[ -f /usr/lib/systemd/user/lintune-session.service ] && [ -L /etc/systemd/user/graphical-session.target.wants/lintune-session.service ]"
 unlimit; drive sessionsetup "$SID" "$W"
@@ -902,7 +903,7 @@ worker; F; /usr/sbin/lintune-agent applier-once; F
 expect "bob's session file is written, readable by bob and root alone" \
     "[ \"\$(stat -c '%a %U %G' /var/lib/lintune/session/bob.json)\" = '640 root bob' ] && [ \"\$(stat -c %a /var/lib/lintune/session)\" = 711 ] && jq -e '.user == \"bob\" and .email == \"bob@example.org\" and .mail.imap_host == \"mail.acme.example\" and (.shares | length) == 1 and .login[0].name == \"Greeting\" and .logout[0].name == \"Farewell\"' /var/lib/lintune/session/bob.json >/dev/null"
 expect "no other account here can read bob's file" "! runuser -u lintune -- cat /var/lib/lintune/session/bob.json >/dev/null 2>&1"
-SR() { (cd / && runuser -u bob -- env -u XDG_RUNTIME_DIR HOME=/home/bob LINTUNE_COMPANION_SOCKET=$CS /usr/sbin/lintune-agent session "$1"); }
+SR() { (cd / && runuser -u bob -- env -u XDG_RUNTIME_DIR -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME=/home/bob LINTUNE_COMPANION_SOCKET=$CS /usr/sbin/lintune-agent session "$1"); }
 expect "the helper does not run as root" "! /usr/sbin/lintune-agent session start 2>/dev/null"
 expect "at login, bob's helper adds his mail account to Thunderbird and the share to Files, and runs the login script" \
     "SR start 2>$W/session-start.log && P=\$(ls -d /home/bob/.thunderbird/*/ | head -1) && grep -q 'mail.server.server901.hostname\", \"mail.acme.example\"' \$P/prefs.js && grep -q 'useremail\", \"bob@example.org\"' \$P/prefs.js && grep -qx 'smb://files.acme.example/finance Finance' /home/bob/.config/gtk-3.0/bookmarks && [ \"\$(cat /home/bob/.lintune-e2e-login)\" = bob ] && [ \"\$(stat -c %U /home/bob/.lintune-e2e-login)\" = bob ]"
