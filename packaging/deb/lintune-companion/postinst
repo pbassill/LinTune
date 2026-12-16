@@ -9,6 +9,8 @@ if [ "$1" = configure ]; then
     # fetcher leaves for the service. Set-group so new files keep the group.
     install -d -o lintune-companion -g lintune -m 2750 /var/lib/lintune/companion
     install -d -o lintune -g lintune-companion -m 2750 /var/lib/lintune/companion-in
+    # The session helper, for everyone who signs in to the desktop.
+    systemctl --global enable lintune-session.service >/dev/null 2>&1 || true
     deb-systemd-helper unmask lintune-companion.socket >/dev/null || true
     deb-systemd-helper enable lintune-companion.socket >/dev/null || true
     if [ -d /run/systemd/system ]; then

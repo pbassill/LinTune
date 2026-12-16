@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# The LinTune session helper, run as the person signing in to the desktop.
+# At login it adds their mail account to Thunderbird once, offers the
+# organisation's shares and mounts those whose credentials their keyring
+# holds, and runs the approved login scripts; at logout, the logout scripts.
+# It reads only the person's own settings, which the agent leaves for them.
+
+[Unit]
+Description=LinTune session settings
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionPathExists=/var/lib/lintune/session
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/lintune-agent session start
+ExecStop=/usr/sbin/lintune-agent session stop
+TimeoutStartSec=15min
+TimeoutStopSec=15min
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

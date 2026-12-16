@@ -58,7 +58,7 @@ func (p Paths) CompanionSocket() string { return p.j("/run/lintune-companion.soc
 
 // Limits on what the service will hold.
 const (
-	companionMaxRequest  = 16384
+	companionMaxRequest  = 32768
 	companionMaxQueued   = 50
 	companionMaxPerUser  = 10
 	companionRequestLife = 7 * 24 * time.Hour
@@ -80,6 +80,8 @@ type CompanionRequest struct {
 	// type in the portal to confirm it.
 	Credential string `json:"credential,omitempty"`
 	Code       string `json:"code,omitempty"`
+	// What the session helper did at login or logout.
+	Report []SessionItem `json:"report,omitempty"`
 }
 
 // CompanionResult is what the server made of a request.
@@ -154,18 +156,19 @@ type CompanionApp struct {
 }
 
 type companionAsk struct {
-	Op          string `json:"op"`
-	Application string `json:"application_id,omitempty"`
-	At          string `json:"at,omitempty"`
-	Topic       string `json:"topic,omitempty"`
-	Message     string `json:"message,omitempty"`
-	Credential  string `json:"credential,omitempty"`
-	Session     string `json:"session,omitempty"`
-	Answer      string `json:"answer,omitempty"`
-	Port        int    `json:"port,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-	Username    string `json:"username,omitempty"`
-	Password    string `json:"password,omitempty"`
+	Op          string        `json:"op"`
+	Application string        `json:"application_id,omitempty"`
+	At          string        `json:"at,omitempty"`
+	Topic       string        `json:"topic,omitempty"`
+	Message     string        `json:"message,omitempty"`
+	Credential  string        `json:"credential,omitempty"`
+	Session     string        `json:"session,omitempty"`
+	Answer      string        `json:"answer,omitempty"`
+	Port        int           `json:"port,omitempty"`
+	Fingerprint string        `json:"fingerprint,omitempty"`
+	Username    string        `json:"username,omitempty"`
+	Password    string        `json:"password,omitempty"`
+	Report      []SessionItem `json:"report,omitempty"`
 }
 
 type companionAnswer struct {
@@ -343,6 +346,11 @@ func (c *Companion) respond(name string, uid int, ask companionAsk) companionAns
 		}
 		_, _, portal := c.requests(name)
 		return companionAnswer{OK: true, Queued: id, Code: code, Portal: portal}
+	case "session-report":
+		if err := c.sessionReport(name, ask.Report); err != nil {
+			return companionAnswer{Error: err.Error()}
+		}
+		return companionAnswer{OK: true}
 	case "support":
 		return companionAnswer{OK: true, Support: c.supportAsks(name)}
 	case "support-answer":
